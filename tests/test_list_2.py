@@ -7,9 +7,10 @@ Extended Tests for TypedList - 2
 # pyright: reportGeneralTypeIssues = false
 # pyright: reportInvalidTypeArguments = false
 
-from typing import Any, Literal, TypeVar
+from typing import Any, Literal, Union
 
 import pytest
+from typing_extensions import TypeVar
 
 from typingkit.core.list import ItemError, LengthError, TypedList
 
@@ -102,3 +103,43 @@ class TestEdgeCases:
 
         lst = Outer([Inner([1, 2]), Inner([3, 4])])
         assert len(lst) == 2
+
+
+T = TypeVar("T")
+IntByDefault = TypeVar("IntByDefault", default=int)
+
+
+class TestItemTypeForms:
+    """Item types that aren't plain classes."""
+
+    @pytest.mark.parametrize(
+        ("item_type", "good", "bad"),
+        [
+            (int | str, [1, "a"], [1.5]),
+            (Union[int, str], [1, "a"], [1.5]),  # noqa: UP007
+            (int | None, [1, None], ["a"]),
+            (float | str, [1, 1.5, "a"], [None]),
+            (list[int] | int, [[1], 1], ["a"]),
+            (int | Any, [1, "a"], None),
+            (None, [None], [1]),
+            (Literal[1, 2], [1, 2], [3]),
+            (Literal["a"], ["a"], ["b"]),
+            (Literal[1], [1], [True]),
+            (Literal[1] | str, [1, "a"], [2]),
+            (T, [1, "a"], None),
+            (int | T, [1, "a"], None),
+            (IntByDefault, [1], ["a"]),
+        ],
+        ids=str,
+    )
+    def test_item_type(self, item_type: Any, good: list[Any], bad: Any) -> None:
+        List: Any = TypedList[int, item_type]
+        assert List(good) == good
+        if bad is not None:
+            with pytest.raises(ItemError, match="Item at index 0"):
+                List(bad)
+
+    def test_error_names_the_expected_type(self) -> None:
+        List: Any = TypedList[int, Literal[1, 2]]
+        with pytest.raises(ItemError, match=r"Literal\[1, 2\]"):
+            List([3])

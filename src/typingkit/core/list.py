@@ -10,10 +10,11 @@ import numbers
 from collections.abc import Iterable
 from dataclasses import dataclass
 from types import GenericAlias
-from typing import Any, Callable, Self, cast, get_origin, override
+from typing import Any, Callable, Literal, Self, cast, get_args, get_origin, override
 
-from typing_extensions import TypeVar
+from typing_extensions import NoDefault, TypeVar
 
+from typingkit._compat import is_union_origin
 from typingkit.core._options import RuntimeOptions
 from typingkit.core._validators import LengthError, validate_length
 from typingkit.core.generics import RuntimeGeneric, get_runtime_args, mapping_from_alias
@@ -49,13 +50,26 @@ _NUMERIC_TOWER: dict[type, type] = {
 }
 
 
-def _is_assignable(value: Any, expected_type: type) -> bool:
+def _is_assignable(value: Any, expected_type: Any) -> bool:
     if expected_type is Any:
         return True
+    if expected_type is None:
+        return value is None
+    if isinstance(expected_type, TypeVar):
+        # Unbound: fall back to its default, or accept anything
+        default = getattr(expected_type, "__default__", NoDefault)
+        return default is NoDefault or _is_assignable(value, default)
     abstract = _NUMERIC_TOWER.get(expected_type)
     if abstract is not None:
         return isinstance(value, abstract)
     origin = get_origin(expected_type)
+    if is_union_origin(origin):
+        return any(_is_assignable(value, arg) for arg in get_args(expected_type))
+    if origin is Literal:
+        # Compare types too, since True == 1
+        return any(
+            type(value) is type(arg) and value == arg for arg in get_args(expected_type)
+        )
     try:
         return isinstance(value, origin if origin is not None else expected_type)
     except TypeError:
@@ -65,8 +79,9 @@ def _is_assignable(value: Any, expected_type: type) -> bool:
 def _validate_items(items: Iterable[Any], item_type: Any) -> None:
     for index, item in enumerate(items):
         if not _is_assignable(item, item_type):
+            expected = item_type.__name__ if isinstance(item_type, type) else item_type
             raise ItemError(
-                f"Item at index {index}: expected {item_type.__name__!r},"
+                f"Item at index {index}: expected {str(expected)!r},"
                 + f" got {type(item).__name__!r}"
             )
 
