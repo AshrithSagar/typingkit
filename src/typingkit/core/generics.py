@@ -568,6 +568,7 @@ class _RuntimeGenericAlias(GenericAlias):
     @override
     def __getitem__(self, typeargs: Any) -> Self:
         """Support progressive binding: ``MyClass[T][int]`` -> ``MyClass[int]``."""
+        typeargs = _resolve_runtime_ctx(typeargs)
         return type(self).from_generic_alias(super().__getitem__(typeargs))
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:

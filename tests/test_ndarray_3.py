@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 from typing_extensions import TypeVar
 
+from typingkit.core import RuntimeGeneric
 from typingkit.numpy._typed.context import enforce_shapes
 from typingkit.numpy._typed.dimexpr import Add, Mul, Sub
 from typingkit.numpy._typed.helpers import FIVE, ONE, THREE, TWO
@@ -324,3 +325,30 @@ class TestDimensionErrors:
         ops: Any = Ops()
         with pytest.raises(DimensionError):
             ops.f(np.zeros(3))
+
+
+DimSpace = TypeVar("DimSpace", bound=int, default=int)
+PointsAlias: Any = TypedNDArray[tuple[N, DimSpace]]  # type: ignore[valid-type]
+
+
+class TestBindingInClasses:
+    """TypeVars bound by a ``RuntimeGeneric`` reach the arrays it constructs."""
+
+    class Direct(RuntimeGeneric[N, DimSpace]):
+        def __init__(self, points: Any) -> None:
+            self.points = TypedNDArray[tuple[N, DimSpace]](points)
+
+    class ThroughAlias(RuntimeGeneric[N, DimSpace]):
+        def __init__(self, points: Any) -> None:
+            self.points = PointsAlias[N, DimSpace](points)  # type: ignore[misc]
+
+    @pytest.mark.parametrize("cls", [Direct, ThroughAlias])
+    def test_bindings_are_enforced(self, cls: Any) -> None:
+        class TwoDimensional(cls[N, TWO]): ...  # type: ignore[misc, valid-type]
+
+        curve: Any = TwoDimensional
+        assert curve[int](np.zeros((5, 2))).points.shape == (5, 2)
+        with pytest.raises(DimensionError):
+            curve[int](np.zeros((5, 3)))
+        with pytest.raises(DimensionError):
+            curve[THREE](np.zeros((5, 2)))
