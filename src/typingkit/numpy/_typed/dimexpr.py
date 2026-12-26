@@ -4,6 +4,8 @@ DimExpr
 """
 # src/typingkit/numpy/_typed/dimexpr.py
 
+# pyright: reportPrivateUsage = false
+
 import math
 from typing import (
     Any,
@@ -16,6 +18,8 @@ from typing import (
     get_origin,
     override,
 )
+
+from typingkit.core.generics import _substitute
 
 Arg1 = TypeVar("Arg1", bound=int)
 Arg2 = TypeVar("Arg2", bound=int)
@@ -162,7 +166,8 @@ def _resolve_dim(tp: Any) -> Any:
 
                     parameters = getattr(origin, "__parameters__", ())
                     param_map = dict(zip(parameters, args))
-                    substituted = tuple(param_map.get(a, a) for a in base_args)
+                    # Recursive, since args can nest: Sub is Add[Arg1, Neg[Arg2]]
+                    substituted = tuple(_substitute(a, param_map) for a in base_args)
 
                     return _resolve_dim(base_origin[substituted])  # pyright: ignore[reportInvalidTypeArguments]
 
