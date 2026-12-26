@@ -128,7 +128,7 @@ class RuntimeOptions:
         effective = class_options
         if not global_default_runtime_options.validate and effective.validate:
             effective = replace(effective, validate=False)
-        if not global_default_runtime_options.propagate and effective.validate:
+        if not global_default_runtime_options.propagate and effective.propagate:
             effective = replace(effective, propagate=False)
 
         scoped = _scoped_options.get()

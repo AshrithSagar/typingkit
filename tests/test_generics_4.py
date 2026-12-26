@@ -29,7 +29,11 @@ from typing import Any, Literal, TypeVarTuple, Unpack
 import pytest
 from typing_extensions import TypeVar
 
-from typingkit.core._options import RuntimeOptions
+from typingkit.core._options import (
+    RuntimeOptions,
+    reset_global_default_runtime_options,
+    set_global_default_runtime_options,
+)
 from typingkit.core._validators import LengthError
 from typingkit.core.dict import TypedDict, TypedDictOptions
 from typingkit.core.generics import (
@@ -93,6 +97,14 @@ class TestRuntimeOptions:
             resolved = RuntimeOptions.resolve(opts)
             assert resolved.validate is False
             assert resolved.propagate is True  # not overridden
+
+    def test_resolve_applies_global_propagate_when_not_validating(self):
+        set_global_default_runtime_options(RuntimeOptions(propagate=False))
+        try:
+            resolved = RuntimeOptions.resolve(RuntimeOptions(validate=False))
+        finally:
+            reset_global_default_runtime_options()
+        assert resolved == RuntimeOptions(validate=False, propagate=False)
 
     def test_resolve_scoped_does_not_clobber_domain_fields(self):
         @dataclass(frozen=True)
