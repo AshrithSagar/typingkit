@@ -68,10 +68,16 @@ class TestEvaluation:
             # User-defined
             (Diff3[EIGHT, ONE], 4),
             (SwappedSub[ONE, FIVE], 4),
+            # Several allowed values, distributed as the mypy plugin does
+            (Literal[3, 4], Literal[3, 4]),
+            (Add[Literal[1, 2], THREE], Literal[4, 5]),
+            (Add[Literal[1, 2], Literal[1, 2]], Literal[2, 3, 4]),
+            (Sub[Literal[5, 6], ONE], Literal[4, 5]),
+            (Mul[Literal[1, 2], Literal[0]], 0),
         ],
         ids=str,
     )
-    def test_concrete(self, expr: Any, expected: int) -> None:
+    def test_concrete(self, expr: Any, expected: Any) -> None:
         assert _resolve_dim(expr) == expected
 
     def test_symbolic_stays_unevaluated(self) -> None:
@@ -87,3 +93,11 @@ class TestShapeValidation:
         assert Array(np.zeros(3)).shape == (3,)
         with pytest.raises(ShapeError):
             Array(np.zeros(99))
+
+    @pytest.mark.parametrize("dim", [Literal[3, 4], Add[Literal[1, 2], TWO]], ids=str)
+    def test_any_allowed_value_is_accepted(self, dim: Any) -> None:
+        Array: Any = TypedNDArray[tuple[dim]]
+        assert Array(np.zeros(3)).shape == (3,)
+        assert Array(np.zeros(4)).shape == (4,)
+        with pytest.raises(ShapeError, match="expected one of {3, 4}, got 5"):
+            Array(np.zeros(5))

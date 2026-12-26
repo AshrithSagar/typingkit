@@ -7,6 +7,7 @@ DimExpr
 # pyright: reportPrivateUsage = false
 
 import math
+from itertools import product
 from typing import (
     Any,
     Generic,
@@ -23,6 +24,8 @@ from typingkit.core.generics import _substitute
 
 Arg1 = TypeVar("Arg1", bound=int)
 Arg2 = TypeVar("Arg2", bound=int)
+
+_LITERAL: Any = Literal  # For building Literals at runtime
 
 
 ## Base
@@ -137,10 +140,10 @@ def _resolve_dim(tp: Any) -> Any:
 
     origin = get_origin(tp)
 
-    # Literal[N]
+    # Literal[N] -> N, Literal[M, N] -> unchanged, any of the values is allowed
     if origin is Literal:
-        # [TODO] How should we handle multiple args case?
-        return get_args(tp)[0]
+        args = get_args(tp)
+        return args[0] if len(args) == 1 else tp
 
     # TypeAliasType
     if isinstance(origin, TypeAliasType):
@@ -153,9 +156,15 @@ def _resolve_dim(tp: Any) -> Any:
         # Case 1: class defines its own expr
         if "expr" in origin.__dict__:
             values = tuple(_resolve_dim(arg) for arg in args)
-            if not all(isinstance(v, int) for v in values):
+            choices = [
+                get_args(v) if get_origin(v) is Literal else (v,) for v in values
+            ]
+            if not all(isinstance(c, int) for options in choices for c in options):
                 return origin[values]  # pyright: ignore[reportInvalidTypeArguments]
-            return origin.expr(values)
+            # Distribute over multi-valued Literals, as the mypy plugin does:
+            # Add[Literal[1, 2], Literal[3]] -> Literal[4, 5]
+            results = tuple(dict.fromkeys(origin.expr(c) for c in product(*choices)))
+            return results[0] if len(results) == 1 else _LITERAL[results]
 
         # Case 2: subclassing
         if hasattr(origin, "__orig_bases__"):
