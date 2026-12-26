@@ -22,6 +22,7 @@ from typing import (
 
 from typing_extensions import TypeVar
 
+from typingkit.numpy._typed.dimexpr import DimExpr, _resolve_dim
 from typingkit.numpy._typed.ndarray import (
     DimensionError,
     _validate_shape,
@@ -60,7 +61,15 @@ def _extract_shape_dims(annotation: Any) -> tuple[Any, ...] | None:
     if get_origin(shape_spec) is not tuple:
         return None
 
-    return get_args(shape_spec)
+    return tuple(_evaluate_dimexpr(dim) for dim in get_args(shape_spec))
+
+
+def _evaluate_dimexpr(dim: Any) -> Any:
+    """Evaluate ``dim`` if it is a ``DimExpr``; other dimensions are left as they are."""
+    origin = get_origin(dim)
+    if isinstance(origin, type) and issubclass(origin, DimExpr):
+        return _resolve_dim(dim)
+    return dim
 
 
 def _validate_and_bind(

@@ -7,14 +7,15 @@ Extended Tests for TypedNDArray - 3
 # pyright: reportGeneralTypeIssues = false
 # pyright: reportInvalidTypeArguments = false
 
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 import pytest
 from typing_extensions import TypeVar
 
 from typingkit.numpy._typed.context import enforce_shapes
-from typingkit.numpy._typed.helpers import FIVE, THREE, TWO
+from typingkit.numpy._typed.dimexpr import Add, Mul, Sub
+from typingkit.numpy._typed.helpers import FIVE, ONE, THREE, TWO
 from typingkit.numpy._typed.ndarray import DimensionError, ShapeError, TypedNDArray
 
 N = TypeVar("N", bound=int, default=int)
@@ -245,3 +246,51 @@ class TestDTypeTypeVar:
 
         arr = Array_i32([1, 2, 3], dtype=np.int32)
         assert arr.dtype == np.int32
+
+
+class TestDimExprAnnotations:
+    """DimExpr annotations are evaluated by ``enforce_shapes``."""
+
+    class Ops:
+        @enforce_shapes
+        def concrete(self, a: TypedNDArray[tuple[Add[ONE, TWO]]]) -> None: ...
+
+        @enforce_shapes
+        def several(self, a: TypedNDArray[tuple[Add[Literal[1, 2], TWO]]]) -> None: ...
+
+        @enforce_shapes
+        def mixed(self, a: TypedNDArray[tuple[N, Sub[FIVE, TWO]]]) -> None: ...
+
+        @enforce_shapes
+        def returns(self, n: int) -> TypedNDArray[tuple[Mul[TWO, TWO]]]:
+            return np.zeros(n)  # type: ignore[return-value]  # pyright: ignore[reportReturnType]
+
+        @enforce_shapes
+        def symbolic(self, a: TypedNDArray[tuple[Add[N, ONE]]]) -> None: ...
+
+    def test_accepts_matching_shapes(self) -> None:
+        ops: Any = self.Ops()
+        ops.concrete(np.zeros(3))
+        ops.several(np.zeros(3))
+        ops.several(np.zeros(4))
+        ops.mixed(np.zeros((7, 3)))
+        assert ops.returns(4).shape == (4,)
+
+    @pytest.mark.parametrize(
+        ("method", "arg"),
+        [
+            ("concrete", np.zeros(99)),
+            ("several", np.zeros(5)),
+            ("mixed", np.zeros((7, 5))),
+            ("returns", 5),
+        ],
+        ids=["concrete", "several", "mixed", "returns"],
+    )
+    def test_rejects_wrong_shapes(self, method: str, arg: Any) -> None:
+        with pytest.raises(ShapeError):
+            getattr(self.Ops(), method)(arg)
+
+    def test_symbolic_expression_is_not_checked(self) -> None:
+        # Relating dimensions through a TypeVar isn't supported yet
+        ops: Any = self.Ops()
+        ops.symbolic(np.zeros(3))
