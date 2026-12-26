@@ -9,7 +9,9 @@ import copy
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from types import GenericAlias
-from typing import Any, Self, TypeVar, cast, overload, override
+from typing import Any, Self, cast, overload, override
+
+from typing_extensions import TypeVar
 
 from typingkit.core._options import RuntimeOptions
 from typingkit.core._validators import LengthError, validate_length

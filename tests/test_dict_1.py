@@ -5,9 +5,10 @@ Tests for TypedDict core functionality - 1
 
 # pyright: reportGeneralTypeIssues = false
 
-from typing import Literal, TypeVar
+from typing import Literal
 
 import pytest
+from typing_extensions import TypeVar
 
 from typingkit.core._validators import LengthError
 from typingkit.core.dict import TypedDict

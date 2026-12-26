@@ -24,9 +24,10 @@ Covers:
 import asyncio
 from dataclasses import dataclass
 from types import GenericAlias
-from typing import Any, Literal, TypeVar, TypeVarTuple, Unpack
+from typing import Any, Literal, TypeVarTuple, Unpack
 
 import pytest
+from typing_extensions import TypeVar
 
 from typingkit.core._options import RuntimeOptions
 from typingkit.core._validators import LengthError

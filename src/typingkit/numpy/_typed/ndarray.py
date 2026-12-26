@@ -39,10 +39,14 @@ subsequent ``__array_finalize__`` calls from slicing / further views see
 
 # pyright: reportPrivateUsage = false
 
+# Names like ``np._OrderKACF`` exist only in numpy's stubs, so annotations here must
+# never be evaluated at runtime. Python 3.14+ is lazy by default; this covers 3.12/3.13.
+from __future__ import annotations
+
 import builtins
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from types import GenericAlias, UnionType
+from types import GenericAlias
 from typing import (
     Any,
     Literal,
@@ -50,7 +54,6 @@ from typing import (
     Protocol,
     Self,
     TypeAlias,
-    TypeVar,
     TypeVarTuple,
     cast,
     get_args,
@@ -63,7 +66,9 @@ from typing import Literal as L
 import numpy as np
 import numpy._typing as npt_
 import numpy.typing as npt
+from typing_extensions import TypeVar
 
+from typingkit._compat import is_union_origin
 from typingkit.core._options import RuntimeOptions
 from typingkit.core.generics import RuntimeGeneric, get_runtime_args
 
@@ -183,7 +188,7 @@ def _validate_dtype(
                 return None
 
             # np.dtype[A | B | ...]
-            elif get_origin(exp) is UnionType:
+            elif is_union_origin(get_origin(exp)):
                 args = get_args(exp)
                 for arg in args:
                     if actual == arg:

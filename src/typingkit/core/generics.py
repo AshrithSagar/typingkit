@@ -41,7 +41,6 @@ from types import GenericAlias, get_original_bases
 from typing import (
     Any,
     Generic,
-    NoDefault,
     Self,
     TypeAliasType,
     TypeVar,
@@ -54,8 +53,9 @@ from typing import (
     override,
 )
 
-from typing_extensions import TypeForm
+from typing_extensions import NoDefault, TypeForm
 
+from typingkit._compat import subscript_origin
 from typingkit.core._options import RuntimeOptions, global_default_runtime_options
 
 __all__ = [
@@ -249,7 +249,7 @@ def _substitute(tp: Any, mapping: dict[Any, Any]) -> Any:
         return tp
 
     try:
-        return origin[resolved[0] if len(resolved) == 1 else tuple(resolved)]
+        return subscript_origin(origin, tuple(resolved))
     except TypeError:
         return tp
 
@@ -276,7 +276,7 @@ def _resolve_runtime_ctx(tp: Any) -> Any:
         return tp
 
     try:
-        return origin[resolved_args[0] if len(resolved_args) == 1 else resolved_args]
+        return subscript_origin(origin, resolved_args)
     except TypeError:
         return tp
 

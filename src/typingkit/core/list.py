@@ -10,7 +10,9 @@ import numbers
 from collections.abc import Iterable
 from dataclasses import dataclass
 from types import GenericAlias
-from typing import Any, Callable, Self, TypeVar, cast, get_origin, override
+from typing import Any, Callable, Self, cast, get_origin, override
+
+from typing_extensions import TypeVar
 
 from typingkit.core._options import RuntimeOptions
 from typingkit.core._validators import LengthError, validate_length

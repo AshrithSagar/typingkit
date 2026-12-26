@@ -7,9 +7,10 @@ Tests for RuntimeGeneric core functionality - 1
 # pyright: reportInvalidTypeArguments = false
 # pyright: reportUnknownVariableType = false
 
-from typing import Any, TypeVar, TypeVarTuple
+from typing import Any, TypeVarTuple
 
 import pytest
+from typing_extensions import TypeVar
 
 from typingkit.core.generics import RuntimeGeneric, get_runtime_args
 

@@ -7,10 +7,9 @@ Tests for TypedNDArray core functionality - 1
 # pyright: reportInvalidTypeArguments = false
 # pyright: reportPrivateUsage = false
 
-from typing import TypeVar
-
 import numpy as np
 import pytest
+from typing_extensions import TypeVar
 
 from typingkit.numpy._typed.helpers import FIVE, FOUR, THREE, TWO
 from typingkit.numpy._typed.ndarray import (

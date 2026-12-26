@@ -10,10 +10,11 @@ Define your array shapes using TypeVars and get both IDE autocomplete and runtim
 The following imports are assumed wherever required.
 
 ```python
-from typing import Generic, Literal, TypeAlias, TypeVar, reveal_type
+from typing import Generic, Literal, TypeAlias, reveal_type
 
 import numpy as np
 import numpy.typing as npt
+from typing_extensions import TypeVar  # or from typing, on Python 3.13+
 
 from typingkit._typed import TypedNDArray
 from typingkit._typed.context import enforce_shapes

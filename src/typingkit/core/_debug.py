@@ -7,7 +7,7 @@ Debugging utilities
 from typing import Any, TypeVar, get_args, get_origin
 
 from rich.tree import Tree
-from typing_extensions import TypeForm
+from typing_extensions import NoDefault, TypeForm
 
 
 def diagnostic(obj: object | TypeForm[Any], pfx: str | None = None) -> Tree:
@@ -24,7 +24,8 @@ def diagnostic(obj: object | TypeForm[Any], pfx: str | None = None) -> Tree:
         case TypeVar():
             tree.add(diagnostic(obj.__bound__, "__bound__:"))
             tree.add(diagnostic(obj.__constraints__, "__constraints__:"))
-            tree.add(diagnostic(obj.__default__, "__default__:"))
+            default = getattr(obj, "__default__", NoDefault)  # Missing on 3.12
+            tree.add(diagnostic(default, "__default__:"))
             tree.add(diagnostic(obj.__covariant__, "__covariant__:"))
             tree.add(diagnostic(obj.__contravariant__, "__contravariant__:"))
 

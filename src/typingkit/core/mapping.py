@@ -6,7 +6,9 @@ A Protocol for length-tracked mappings.
 # src/typingkit/core/mapping.py
 
 from collections.abc import Iterator
-from typing import Any, Protocol, TypeVar
+from typing import Any, Protocol
+
+from typing_extensions import TypeVar
 
 __all__ = [
     "TypedMapping",

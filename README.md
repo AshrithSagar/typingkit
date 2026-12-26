@@ -33,7 +33,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 <summary>Install the package</summary>
 
 The dependencies are listed in the [pyproject.toml](pyproject.toml) file.
-At present, the only required dependency is `numpy`.
+Requires Python 3.12+. The only required dependencies are `numpy` and `typing-extensions`.
 
 Install the package from the PyPI release:
 
@@ -56,9 +56,10 @@ uv add git+https://github.com/AshrithSagar/typingkit.git@main
 ## Usage
 
 ```python
-from typing import Literal, TypeAlias, TypeVar
+from typing import Any, Literal, TypeAlias
 
 import numpy as np
+from typing_extensions import TypeVar  # or from typing, on Python 3.13+
 from typingkit.numpy import TypedNDArray as NDArray
 
 # Shape variables are just regular TypeVars

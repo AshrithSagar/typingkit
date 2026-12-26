@@ -15,9 +15,10 @@ Extended coverage: dataclasses, propagation, substitution, mapping, MRO, aliases
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from types import GenericAlias
-from typing import Any, Literal, TypeVar, TypeVarTuple, get_args, get_origin
+from typing import Any, Literal, TypeVarTuple, get_args, get_origin
 
 import pytest
+from typing_extensions import TypeVar
 
 from typingkit.core.generics import (
     RuntimeGeneric,

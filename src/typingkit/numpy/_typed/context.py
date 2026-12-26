@@ -15,11 +15,12 @@ from typing import (
     Callable,
     Concatenate,
     ParamSpec,
-    TypeVar,
     get_args,
     get_origin,
     get_type_hints,
 )
+
+from typing_extensions import TypeVar
 
 from typingkit.numpy._typed.ndarray import (
     DimensionError,

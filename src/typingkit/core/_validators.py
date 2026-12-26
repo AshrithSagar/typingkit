@@ -5,8 +5,10 @@ Runtime validators
 # src/typingkit/core/_validators.py
 
 from collections.abc import Sized
-from types import NoneType, UnionType
+from types import NoneType
 from typing import Any, Literal, TypeVar, get_args, get_origin
+
+from typingkit._compat import is_union_origin
 
 __all__ = [
     "LengthError",
@@ -54,7 +56,7 @@ def _coerce_length(length: Any) -> Any:
         return _coerce_union_args(get_args(length))
 
     # X | Y | Z  ->  union of coerced results
-    if origin is UnionType:
+    if is_union_origin(origin):
         return _coerce_union_args(get_args(length))
 
     # Concrete int (e.g. Literal[3] already resolved, or bare 3)

@@ -3,9 +3,9 @@ name = "typingkit"
 version = "0.2.9"
 description = "Python strong typing suite, along with Typed NumPy: Static shape typing and runtime shape validation."
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.12"
 authors = [{ name = "Ashrith Sagar", email = "ashrith9sagar@gmail.com" }]
-dependencies = ["numpy>=2.2"]
+dependencies = ["numpy>=2.2", "typing-extensions>=4.13"]
 
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]

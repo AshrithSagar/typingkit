@@ -4,9 +4,10 @@ Helpers for TypedNDArray
 """
 # src/typingkit/numpy/_typed/helpers.py
 
-from typing import Literal, TypeAlias, TypeVar
+from typing import Literal, TypeAlias
 
 import numpy as np
+from typing_extensions import TypeVar
 
 from typingkit.numpy._typed.ndarray import TypedNDArray
 

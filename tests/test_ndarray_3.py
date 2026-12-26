@@ -7,10 +7,11 @@ Extended Tests for TypedNDArray - 3
 # pyright: reportGeneralTypeIssues = false
 # pyright: reportInvalidTypeArguments = false
 
-from typing import Literal, TypeVar
+from typing import Literal
 
 import numpy as np
 import pytest
+from typing_extensions import TypeVar
 
 from typingkit.numpy._typed.context import enforce_shapes
 from typingkit.numpy._typed.helpers import FIVE, THREE, TWO
