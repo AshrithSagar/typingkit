@@ -74,6 +74,12 @@ class TypeInfo:
 class AnyType: ...
 
 
+class RawExpressionType: ...
+
+
+class UnboundType: ...
+
+
 def get_proper_type(tp: Any) -> Any:
     return tp
 
@@ -85,6 +91,8 @@ mypy_types.UnionType = UnionType
 mypy_types.TypeVarType = TypeVarType
 mypy_types.Instance = Instance
 mypy_types.AnyType = AnyType
+mypy_types.RawExpressionType = RawExpressionType
+mypy_types.UnboundType = UnboundType
 mypy_types.TypeOfAny = type("TypeOfAny", (), {})
 mypy_types.ProperType = object
 mypy_types.Type = object
@@ -117,7 +125,6 @@ spec.loader.exec_module(mod)  # type: ignore[union-attr]
 
 _extract_literal_ints = mod._extract_literal_ints
 _cartesian = mod._cartesian
-_try_reduce = mod._try_reduce
 _make_union = mod._make_union
 _DIMEXPR_EVALUATORS = mod._DIMEXPR_EVALUATORS
 
@@ -158,6 +165,10 @@ CUBED_INFO = make_dimexpr_info("typingkit.numpy._typed.dimexpr.Cubed")
 LOG_INFO = make_dimexpr_info("typingkit.numpy._typed.dimexpr.Log")
 
 INT_INFO = TypeInfo(fullname="builtins.int")
+
+
+def _try_reduce(fullname: str, args: list[Any], ctx: Any) -> Any:
+    return mod._try_reduce(fullname, args, ctx, Instance(type=INT_INFO))
 
 
 def lit(n: int) -> LiteralType:
@@ -385,5 +396,6 @@ check(
 
 print(f"\n{'─' * 50}")
 print(f"  {passed} passed  {failed} failed")
-if failed == 0:
-    print("  All good")
+if failed:
+    sys.exit(1)
+print("  All good")
