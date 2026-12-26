@@ -1,6 +1,6 @@
-# Using `typed-numpy`
+# Using `typingkit.numpy`
 
-`typed-numpy` provides runtime shape validation for NumPy arrays with static type hints.
+`typingkit.numpy` provides runtime shape validation for NumPy arrays with static type hints.
 Define your array shapes using TypeVars and get both IDE autocomplete and runtime checks.
 
 <details>
@@ -10,14 +10,14 @@ Define your array shapes using TypeVars and get both IDE autocomplete and runtim
 The following imports are assumed wherever required.
 
 ```python
-from typing import Generic, Literal, TypeAlias, reveal_type
+from typing import Literal, TypeAlias, reveal_type
 
 import numpy as np
 import numpy.typing as npt
 from typing_extensions import TypeVar  # or from typing, on Python 3.13+
 
-from typingkit._typed import TypedNDArray
-from typingkit._typed.context import enforce_shapes
+from typingkit.core import RuntimeGeneric
+from typingkit.numpy import TypedNDArray, enforce_shapes
 ```
 
 </details>
@@ -79,10 +79,11 @@ arr2 = ArrayNx2([[1, 2, 3], [4, 5, 6], [7, 8, 9]])  # 3x3 array => Fails
 
 ### Binding TypeVars in classes
 
-You can bind TypeVars progressively through class hierarchies:
+You can bind TypeVars progressively through class hierarchies.
+Inherit from `RuntimeGeneric` instead of `Generic` to have the bindings enforced at runtime:
 
 ```python
-class Curve(Generic[NumPoints, DimSpace]):
+class Curve(RuntimeGeneric[NumPoints, DimSpace]):
     def __init__(self, points: npt.ArrayLike) -> None:
         # Bind both TypeVars using bracket notation
         self.points = Points[NumPoints, DimSpace](points)
@@ -101,18 +102,21 @@ class Curve3D(Curve[NumPoints, ThreeD]):
 
 
 # Any Nx2 array-like passes in Curve2D:
-curve_1 = Curve2D([[1, 2], [3, 4], [5, 6]])  # Passes
-curve_2 = Curve2D(np.random.random((5, 2)))  # Passes
+curve_1 = Curve2D[int]([[1, 2], [3, 4], [5, 6]])  # Passes
+curve_2 = Curve2D[int](np.random.random((5, 2)))  # Passes
 
 # Shape mismatches fail at runtime:
-curve_3 = Curve2D([[1, 2, 3], [4, 5, 6], [7, 8, 9]])
+curve_3 = Curve2D[int]([[1, 2, 3], [4, 5, 6], [7, 8, 9]])
 # ShapeError: 3x3 doesn't match Nx2
 
-curve_4 = Curve2D(np.random.random((5, 3)))
+curve_4 = Curve2D[int](np.random.random((5, 3)))
 # ShapeError: 5x3 doesn't match Nx2
 
-reveal_type(curve_4.points)  # "TypedNDArray[tuple[int, Literal[2]], dtype[Any]]"
+reveal_type(curve_2.points)  # "TypedNDArray[tuple[int, Literal[2]], dtype[Any]]"
 ```
+
+**Note:** Bindings are enforced only when the class is subscripted, as in `Curve2D[int](...)`.
+A bare `Curve2D(...)` accepts any shape.
 
 **Note:** The runtime type is always `TypedNDArray`, but static type checkers (mypy, Pylance) show the specialized generic types.
 
@@ -134,6 +138,8 @@ img = Image256x256(np.random.random((256, 256, 3)))  # Passes
 def dot_product(a: Vector[N], b: Vector[N]) -> float:
     return float(np.dot(a, b))
 ```
+
+The first argument must be passed by position.
 
 ### Matrix-vector multiplication with shape constraints
 
