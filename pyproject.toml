@@ -8,21 +8,21 @@ authors = [{ name = "Ashrith Sagar", email = "ashrith9sagar@gmail.com" }]
 dependencies = ["numpy>=2.2"]
 
 [build-system]
-requires = ["uv_build>=0.12.5,<0.13.0"]
+requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
 dev = ["rich>=15.0.0"]
-lint = ["ruff>=0.16.3"]
-test = ["pytest>=9.1.1", "pytest-memray>=1.10.0"]
+lint = ["ruff>=0.17.8"]
+test = ["pytest>=9.2.0", "pytest-memray>=1.11.0"]
 typecheck = [
-    "basedpyright>=1.39.10",
-    "mypy[mypyc]>=2.3.1",
-    "pycroscope>=0.4.0",
-    "pyrefly>=1.2.0",
-    "pyright>=1.1.411",
-    "ty>=0.0.72",
-    "zuban>=0.9.1",
+    "basedpyright>=1.40.3",
+    "mypy[mypyc]>=2.5.0",
+    "pycroscope>=0.5.0",
+    "pyrefly>=1.5.3",
+    "pyright>=1.1.414",
+    "ty>=1.5.0",
+    "zuban>=0.11.2",
 ]
 
 [tool.basedpyright]
