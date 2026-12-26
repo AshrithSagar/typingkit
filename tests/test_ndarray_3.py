@@ -294,3 +294,33 @@ class TestDimExprAnnotations:
         # Relating dimensions through a TypeVar isn't supported yet
         ops: Any = self.Ops()
         ops.symbolic(np.zeros(3))
+
+
+class TestDimensionErrors:
+    """Every wrong dimension size is a ``DimensionError``."""
+
+    @pytest.mark.parametrize(
+        ("shape", "actual"),
+        [
+            (tuple[Literal[3]], (4,)),
+            (tuple[Literal[3, 5]], (4,)),
+            (tuple[Add[ONE, TWO]], (4,)),
+            (tuple[N, N], (3, 4)),  # type: ignore[valid-type]
+        ],
+        ids=str,
+    )
+    def test_construction(self, shape: Any, actual: tuple[int, ...]) -> None:
+        Array: Any = TypedNDArray[shape]
+        with pytest.raises(DimensionError):
+            Array(np.zeros(actual))
+
+    def test_bound_typevar(self) -> None:
+        class Ops:
+            @enforce_shapes
+            def f(self, a: TypedNDArray[tuple[N]]) -> None:
+                Array: Any = TypedNDArray
+                Array[tuple[N]](np.zeros(5))  # type: ignore[valid-type]
+
+        ops: Any = Ops()
+        with pytest.raises(DimensionError):
+            ops.f(np.zeros(3))

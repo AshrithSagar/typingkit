@@ -260,7 +260,7 @@ def _validate_shape(expected: _AnyShape, actual: _Shape) -> None:
             if exp in bindings:
                 prev_index, prev_value = bindings[exp]
                 if prev_value != act:
-                    raise ShapeError(
+                    raise DimensionError(
                         "Inconsistent dimensions.\n"
                         + f"Found Dimension {prev_index} to be {prev_value} and Dimension {idx} to be {act}"
                         + f" but both were constrained to the same TypeVar {exp}."
@@ -271,7 +271,9 @@ def _validate_shape(expected: _AnyShape, actual: _Shape) -> None:
         # (Concrete) int
         elif isinstance(exp, int):
             if exp != act:
-                raise ShapeError(f"Shape mismatch: expected {expected}, got {actual}")
+                raise DimensionError(
+                    f"Shape mismatch: expected {expected}, got {actual}"
+                )
 
         # Relaxed dimension
         elif exp is int or exp is Any:
@@ -297,14 +299,14 @@ def _validate_shape_against_contexts(shape_spec: _AnyShape, actual: _Shape) -> N
         # Check method_context first before class_context
         expected_dim = method_context.get(dim) or class_context.get(dim)
         if expected_dim is not None and actual_dim != expected_dim:
-            raise ShapeError(
+            raise DimensionError(
                 f"TypeVar {dim} mismatch at dimension {idx}: "
                 + f"expected {expected_dim}, got {actual_dim}"
             )
         # Consistency check
         if dim in typevar_bindings:
             if actual_dim != typevar_bindings[dim]:
-                raise ShapeError(
+                raise DimensionError(
                     f"TypeVar {dim} inconsistent: dimension {idx} is {actual_dim}, "
                     + f"but previous occurrence required {typevar_bindings[dim]}"
                 )
