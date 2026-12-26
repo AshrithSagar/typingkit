@@ -57,8 +57,9 @@ __all__ = [
 
 # ── Scoped override ───────────────────────────────────────────────────────────
 
-_scoped_options: ContextVar[RuntimeOptions | None] = ContextVar(
-    "_scoped_options", default=None
+# Only the options passed to ``scoped()``, so the others keep their values.
+_scoped_overrides: ContextVar[dict[str, Any] | None] = ContextVar(
+    "_scoped_overrides", default=None
 )
 
 
@@ -101,9 +102,8 @@ class RuntimeOptions:
         """
         Context manager for temporary option overrides.
 
-        Merges `overrides` into the currently-active scoped options (or the
-        sentinel ``RuntimeOptions()`` if none is active), so nested scopes
-        compose correctly::
+        Only the options given are changed.  They add to those of any enclosing
+        scope, so nested scopes compose correctly::
 
             with RuntimeOptions.scoped(validate=False):
                 with RuntimeOptions.scoped(propagate=False):
@@ -119,9 +119,7 @@ class RuntimeOptions:
         Return the effective options for a call, merging scoped overrides.
 
         Scoped options (from ``RuntimeOptions.scoped(...)``) always win over
-        class-level options.  Only the fields present in *class_options*'s
-        type are considered from the scoped override, so domain-specific
-        fields on a subclass are not accidentally clobbered.
+        class-level options, but only for the options that were passed to it.
         """
         # Global default acts as a master override — if it disables validation,
         # nothing can re-enable it except explicitly passing scoped().
@@ -131,22 +129,8 @@ class RuntimeOptions:
         if not global_default_runtime_options.propagate and effective.propagate:
             effective = replace(effective, propagate=False)
 
-        scoped = _scoped_options.get()
-        if scoped is None:
-            return effective
-
-        # Apply only the base RuntimeOptions fields from the scoped override;
-        # domain-specific fields on class_options are preserved.
-        base_fields = {"validate", "propagate"}
-        overrides: dict[str, Any] = {}
-        for field in base_fields:
-            scoped_val = getattr(scoped, field, None)
-            effective_val = getattr(effective, field, None)
-            if scoped_val is not None and scoped_val != effective_val:
-                overrides[field] = scoped_val
-        if not overrides:
-            return effective
-        return replace(effective, **overrides)
+        overrides = _scoped_overrides.get()
+        return replace(effective, **overrides) if overrides else effective
 
 
 # ── Context manager implementation ────────────────────────────────────────────
@@ -159,17 +143,17 @@ class _RuntimeOptionsScopedCtx:
 
     def __init__(self, overrides: dict[str, Any]) -> None:
         self._overrides: dict[str, Any] = overrides
-        self._token: Token[RuntimeOptions | None] | None = None
+        self._token: Token[dict[str, Any] | None] | None = None
 
     def __enter__(self) -> RuntimeOptions:
-        current = _scoped_options.get() or RuntimeOptions()
-        merged = replace(current, **self._overrides)
-        self._token = _scoped_options.set(merged)  # type: ignore[assignment]
-        return merged
+        overrides = (_scoped_overrides.get() or {}) | self._overrides
+        options = replace(RuntimeOptions(), **overrides)  # Rejects unknown options
+        self._token = _scoped_overrides.set(overrides)
+        return options
 
     def __exit__(self, *_: Any) -> None:
         if self._token is not None:
-            _scoped_options.reset(self._token)
+            _scoped_overrides.reset(self._token)
             self._token = None
 
     # Support async with as well

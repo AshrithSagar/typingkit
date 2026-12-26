@@ -140,6 +140,33 @@ class TestScopedOptions:
             assert resolved.validate is False
             assert resolved.propagate is True
 
+    def test_only_changes_the_options_given(self):
+        with RuntimeOptions.scoped(propagate=False):
+            resolved = RuntimeOptions.resolve(RuntimeOptions(validate=False))
+            assert resolved == RuntimeOptions(validate=False, propagate=False)
+        with RuntimeOptions.scoped(validate=True):
+            resolved = RuntimeOptions.resolve(RuntimeOptions(propagate=False))
+            assert resolved == RuntimeOptions(validate=True, propagate=False)
+
+    def test_given_options_win_over_class_and_global(self):
+        with RuntimeOptions.scoped(validate=True):
+            assert RuntimeOptions.resolve(RuntimeOptions(validate=False)).validate
+            set_global_default_runtime_options(RuntimeOptions(validate=False))
+            try:
+                assert RuntimeOptions.resolve(RuntimeOptions()).validate
+            finally:
+                reset_global_default_runtime_options()
+
+    def test_inner_scope_wins(self):
+        with RuntimeOptions.scoped(validate=False):
+            with RuntimeOptions.scoped(validate=True):
+                assert RuntimeOptions.resolve(RuntimeOptions()).validate
+
+    def test_unknown_option_raises(self):
+        with pytest.raises(TypeError):
+            with RuntimeOptions.scoped(nope=True):
+                ...
+
     def test_exception_restores(self):
         try:
             with RuntimeOptions.scoped(validate=False):
