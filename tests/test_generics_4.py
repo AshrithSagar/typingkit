@@ -542,3 +542,41 @@ class TestInheritanceChain:
 
         assert Leaf._runtime_options_.propagate is True
         assert Base._runtime_options_.propagate is False
+
+
+# ── Classmethods called through an alias ──────────────────────────────────────
+
+
+class TestAliasClassmethods:
+    class Tagged(RuntimeGeneric[T]):
+        seen: Any = None
+
+        def __runtime_generic_validate__(self, alias):
+            self.seen = alias
+
+        @classmethod
+        def make(cls):
+            """Construct an instance."""
+            assert isinstance(cls, type)  # The class itself, not the alias
+            return cls()
+
+        @classmethod
+        def name(cls):
+            return cls.__name__
+
+        @staticmethod
+        def static():
+            return 1
+
+    def test_result_is_validated_against_the_alias(self):
+        assert self.Tagged[int].make().seen == self.Tagged[int]
+
+    def test_plain_class_is_not_validated(self):
+        assert self.Tagged.make().seen is None
+
+    def test_other_results_pass_through(self):
+        assert self.Tagged[int].name() == "Tagged"
+        assert self.Tagged[int].static() == 1
+
+    def test_metadata_is_kept(self):
+        assert self.Tagged[int].make.__doc__ == "Construct an instance."

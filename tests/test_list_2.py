@@ -12,6 +12,7 @@ from typing import Any, Literal, Union
 import pytest
 from typing_extensions import TypeVar
 
+from typingkit.core import RuntimeOptions
 from typingkit.core.list import ItemError, LengthError, TypedList
 
 
@@ -143,3 +144,29 @@ class TestItemTypeForms:
         List: Any = TypedList[int, Literal[1, 2]]
         with pytest.raises(ItemError, match=r"Literal\[1, 2\]"):
             List([3])
+
+
+class TestFullThroughAlias:
+    """``TypedList[...].full`` validates like ``TypedList[...](...)`` does."""
+
+    def test_valid(self) -> None:
+        List3: Any = TypedList[Literal[3], int]
+        assert List3.full(3, 0) == [0, 0, 0]
+
+    def test_wrong_length(self) -> None:
+        List3: Any = TypedList[Literal[3], int]
+        with pytest.raises(LengthError):
+            List3.full(5, 0)
+
+    def test_wrong_item_type(self) -> None:
+        List3: Any = TypedList[Literal[3], int]
+        with pytest.raises(ItemError):
+            List3.full(3, "x")
+
+    def test_unspecialised_is_unconstrained(self) -> None:
+        assert TypedList.full(2, "x") == ["x", "x"]
+
+    def test_respects_scoped_options(self) -> None:
+        List3: Any = TypedList[Literal[3], int]
+        with RuntimeOptions.scoped(validate=False):
+            assert len(List3.full(5, "x")) == 5

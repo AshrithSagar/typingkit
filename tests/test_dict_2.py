@@ -92,3 +92,16 @@ class TestEdgeCases:
         )
 
         assert len(d) == 2
+
+
+class TestFullThroughAlias:
+    """``TypedDict[...].full`` validates like ``TypedDict[...](...)`` does."""
+
+    def test_valid(self) -> None:
+        Dict2: Any = TypedDict[Literal[2], str, int]
+        assert Dict2.full(["a", "b"], 0) == {"a": 0, "b": 0}
+
+    def test_wrong_length(self) -> None:
+        Dict2: Any = TypedDict[Literal[2], str, int]
+        with pytest.raises(LengthError):
+            Dict2.full(["a", "b", "c"], 0)

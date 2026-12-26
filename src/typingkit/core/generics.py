@@ -35,9 +35,9 @@ from collections import deque
 from collections.abc import Iterable
 from contextvars import ContextVar
 from dataclasses import fields, is_dataclass
-from functools import lru_cache
+from functools import lru_cache, wraps
 from itertools import chain
-from types import GenericAlias, get_original_bases
+from types import GenericAlias, MethodType, get_original_bases
 from typing import (
     Any,
     Generic,
@@ -377,6 +377,12 @@ def mapping_from_alias(alias: Any, cls: Any) -> dict[Any, Any]:
     bindings for ``cls``. Always returns a fresh dict (safe to mutate).
     """
     origin = get_origin(alias) or alias
+    if origin is cls:
+        try:
+            return dict(_cached_alias_info(alias)[1])
+        except TypeError:
+            pass  # unhashable alias — fall through
+
     parameters: tuple[Any, ...] = getattr(origin, "__parameters__", ())
     mapping, _ = _build_mapping(parameters, get_args(alias))
     _augment_with_inherited(cls, mapping)
@@ -538,6 +544,9 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
                 val.__runtime_generic_post_init__(resolved)
 
 
+_alias_getattribute = GenericAlias.__getattribute__
+
+
 class _RuntimeGenericAlias(GenericAlias):
     """
     Deferred constructor returned by ``__class_getitem__``.
@@ -570,6 +579,34 @@ class _RuntimeGenericAlias(GenericAlias):
         """Support progressive binding: ``MyClass[T][int]`` -> ``MyClass[int]``."""
         typeargs = _resolve_runtime_ctx(typeargs)
         return type(self).from_generic_alias(super().__getitem__(typeargs))
+
+    @override
+    def __getattribute__(self, name: str, /) -> Any:
+        """
+        Validate instances made by classmethods, so ``MyList[int].full(...)`` is
+        checked like ``MyList[int](...)``. ``GenericAlias`` forwards attributes to
+        the origin class, which knows nothing about the alias.
+        """
+        # On the hot path of every construction, so keep the common exit cheap
+        attr = _alias_getattribute(self, name)
+        if type(attr) is not MethodType or name.startswith("_"):
+            return attr
+
+        if attr.__self__ is not get_origin(self):
+            return attr
+        origin: Any = attr.__self__
+
+        @wraps(attr)
+        def classmethod_through_alias(*args: Any, **kwargs: Any) -> Any:
+            obj = attr(*args, **kwargs)
+            if (
+                isinstance(obj, origin)
+                and RuntimeOptions.resolve(_get_class_options(origin)).validate
+            ):
+                obj.__runtime_generic_post_init__(self)
+            return obj
+
+        return classmethod_through_alias
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         origin = get_origin(self)
