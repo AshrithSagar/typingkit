@@ -1,6 +1,7 @@
 """
 Debugging utilities
 =======
+Needs ``rich``, from the ``debug`` extra: ``pip install typingkit[debug]``.
 """
 # src/typingkit/core/_debug.py
 

@@ -837,6 +837,11 @@ dependencies = [
     { name = "typing-extensions" },
 ]
 
+[package.optional-dependencies]
+debug = [
+    { name = "rich" },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "rich" },
@@ -861,8 +866,10 @@ typecheck = [
 [package.metadata]
 requires-dist = [
     { name = "numpy", specifier = ">=2.2" },
+    { name = "rich", marker = "extra == 'debug'", specifier = ">=15.0.0" },
     { name = "typing-extensions", specifier = ">=4.13" },
 ]
+provides-extras = ["debug"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "rich", specifier = ">=15.0.0" }]

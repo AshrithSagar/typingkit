@@ -7,6 +7,9 @@ requires-python = ">=3.12"
 authors = [{ name = "Ashrith Sagar", email = "ashrith9sagar@gmail.com" }]
 dependencies = ["numpy>=2.2", "typing-extensions>=4.13"]
 
+[project.optional-dependencies]
+debug = ["rich>=15.0.0"]
+
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
