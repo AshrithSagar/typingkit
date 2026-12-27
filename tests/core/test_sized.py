@@ -74,6 +74,7 @@ class TestLengths:
             # These allow any
             (int, [0, 3], [], ""),
             (Any, [0, 3], [], ""),
+            (Literal[2] | int, [0, 3], [], ""),
             (N, [0, 3], [], ""),
             (AtLeast, [0, 3], [], ""),
             (AtMost[N], [0, 3], [], ""),

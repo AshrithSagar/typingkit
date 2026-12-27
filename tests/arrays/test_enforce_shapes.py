@@ -89,7 +89,7 @@ class TestArrays:
         assert add(zeros(4), b=zeros(4)) == "called"  # Another call, so other sizes
         assert add(b=zeros(0), a=zeros(0)) == "called"
         for wrong in (0, 4):
-            with pytest.raises(DimensionError):
+            with pytest.raises(DimensionError, match="`b` dimension 0.*method-level"):
                 add(zeros(3), zeros(wrong))
             with pytest.raises(DimensionError):
                 add(b=zeros(3), a=zeros(wrong))
@@ -397,7 +397,7 @@ class TestInstance:
         second.add(zeros(4))
         first.other(zeros(4))
         first.other(zeros(5))
-        with pytest.raises(DimensionError):
+        with pytest.raises(DimensionError, match="class-level"):
             first.add(zeros(4))
         with ThreadPoolExecutor(1) as pool, pytest.raises(DimensionError):
             pool.submit(first.add, zeros(4)).result()

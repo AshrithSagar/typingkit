@@ -4,6 +4,7 @@ Tests for changing the Sized containers after they are created
 # tests/core/test_changes.py
 
 import copy
+import operator
 import pickle
 import re
 from collections.abc import Callable
@@ -13,6 +14,7 @@ import pytest
 
 from typingkit.core import (
     AtMost,
+    Between,
     ItemError,
     LengthError,
     RuntimeOptions,
@@ -29,18 +31,6 @@ AnyLength: Any = SizedList[int, int]
 Few: Any = SizedList[AtMost[Literal[4]], int]
 
 
-def iadd(x: Any, value: Any) -> None:
-    x += value
-
-
-def imul(x: Any, value: Any) -> None:
-    x *= value
-
-
-def ior(x: Any, value: Any) -> None:
-    x |= value
-
-
 LIST_RESIZES: dict[str, Change] = {
     "append": lambda x: x.append(4),
     "extend": lambda x: x.extend(iter([4, 5])),
@@ -53,8 +43,8 @@ LIST_RESIZES: dict[str, Change] = {
     "delete": lambda x: x.__delitem__(0),
     "delete slice": lambda x: x.__delitem__(slice(0, 2)),
     "set slice": lambda x: x.__setitem__(slice(0, 2), [7]),
-    "iadd": lambda x: iadd(x, [4]),
-    "imul": lambda x: imul(x, 2),
+    "iadd": lambda x: operator.iadd(x, [4]),
+    "imul": lambda x: operator.imul(x, 2),
 }
 LIST_KEEPS_LENGTH: dict[str, Change] = {
     "set": lambda x: x.__setitem__(0, 9),
@@ -65,7 +55,7 @@ LIST_KEEPS_LENGTH: dict[str, Change] = {
     "reverse": lambda x: x.reverse(),
     "extend by nothing": lambda x: x.extend([]),
     "delete nothing": lambda x: x.__delitem__(slice(0, 0)),
-    "imul by one": lambda x: imul(x, 1),
+    "imul by one": lambda x: operator.imul(x, 1),
 }
 LIST_WRONG_ITEMS: dict[str, Change] = {
     "append": lambda x: x.append("a"),
@@ -73,14 +63,13 @@ LIST_WRONG_ITEMS: dict[str, Change] = {
     "insert": lambda x: x.insert(0, "a"),
     "set": lambda x: x.__setitem__(0, "a"),
     "set slice": lambda x: x.__setitem__(slice(0, 1), ["a"]),
-    "iadd": lambda x: iadd(x, ["a"]),
+    "iadd": lambda x: operator.iadd(x, ["a"]),
 }
 
 
-def changed(contents: Any, change: Change) -> Any:
-    """What the builtin does."""
-    change(contents)
-    return contents
+def changed(contents: Any, change: Change) -> tuple[Any, Any]:
+    """What ``change`` returns, and the contents after it."""
+    return change(contents), contents
 
 
 class TestList:
@@ -162,8 +151,8 @@ class TestDict:
         "delete": lambda x: x.__delitem__("a"),
         "update": lambda x: x.update({"a": 5, "c": 3}),
         "update keywords": lambda x: x.update(c=3),
-        "ior": lambda x: ior(x, {"c": 3}),
-        "ior pairs": lambda x: ior(x, [("c", 3)]),
+        "ior": lambda x: operator.ior(x, {"c": 3}),
+        "ior pairs": lambda x: operator.ior(x, [("c", 3)]),
         "setdefault": lambda x: x.setdefault("c", 3),
         "pop": lambda x: x.pop("a"),
         "popitem": lambda x: x.popitem(),
@@ -172,7 +161,7 @@ class TestDict:
     KEEPS_LENGTH: dict[str, Change] = {
         "set": lambda x: x.__setitem__("a", 9),
         "update": lambda x: x.update({"a": 8, "b": 9}),
-        "ior": lambda x: ior(x, {"a": 9}),
+        "ior": lambda x: operator.ior(x, {"a": 9}),
         "setdefault": lambda x: x.setdefault("a", 9),
         "pop missing": lambda x: x.pop("z", None),
     }
@@ -180,7 +169,7 @@ class TestDict:
         "key": lambda x: x.__setitem__(1, 1),
         "value": lambda x: x.__setitem__("a", "x"),
         "update": lambda x: x.update(a="x"),
-        "ior": lambda x: ior(x, {"a": "x"}),
+        "ior": lambda x: operator.ior(x, {"a": "x"}),
         "setdefault": lambda x: x.setdefault("c"),
     }
 
@@ -208,6 +197,17 @@ class TestDict:
         with pytest.raises(ItemError):
             change(scores)
         assert scores == {"a": 1}
+
+    def test_limits(self) -> None:
+        few: Any = SizedDict[Between[Literal[1], Literal[3]], str, int](a=1)
+        few.update(a=2, b=3, c=4)
+        with pytest.raises(LengthError, match="1 to 3, got 5"):
+            few.update(a=2, d=5, e=6)
+        few.popitem()
+        few.pop("b")
+        with pytest.raises(LengthError, match="1 to 3, got 0"):
+            few.popitem()
+        assert few == {"a": 2}
 
     def test_builtin_errors(self) -> None:
         with pytest.raises(KeyError):
@@ -274,6 +274,12 @@ class TestOptions:
             with pytest.raises(LengthError):
                 Three([1])
         assert three == [1, 2, 3, "a"]
+
+    def test_propagate_off(self) -> None:
+        rows: Any = SizedList[int, SizedList[Literal[2], int]]([])
+        with RuntimeOptions.scoped(propagate=False):
+            rows.append(SizedList([1]))
+        assert rows == [[1]]
 
     def test_only_length_or_only_items(self) -> None:
         three = Three([1, 2, 3])

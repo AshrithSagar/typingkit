@@ -339,7 +339,12 @@ class TestBuildMapping:
 
     @pytest.mark.parametrize(
         ("params", "args"),
-        [((), (int,)), ((A, B), (int, str, float)), ((A, B), (int,))],
+        [
+            ((), (int,)),
+            ((A, B), (int, str, float)),
+            ((A, B), (int,)),
+            ((A, Ts, B), (int,)),
+        ],
         ids=str,
     )
     def test_wrong_number_of_arguments(self, params: Any, args: Any) -> None:

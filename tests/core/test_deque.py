@@ -4,6 +4,7 @@ Tests for SizedDeque
 # tests/core/test_deque.py
 
 import copy
+import operator
 import pickle
 from collections import deque
 from collections.abc import Callable
@@ -27,22 +28,14 @@ Window: Any = SizedDeque[Literal[3], int]
 AnyLength: Any = SizedDeque[int, int]
 
 
-def iadd(x: Any, value: Any) -> None:
-    x += value
-
-
-def imul(x: Any, value: Any) -> None:
-    x *= value
-
-
 GROWS: dict[str, Change] = {
     "append": lambda x: x.append(4),
     "appendleft": lambda x: x.appendleft(4),
     "extend": lambda x: x.extend(iter([4, 5])),
     "extendleft": lambda x: x.extendleft([4, 5]),
     "extend itself": lambda x: x.extend(x),
-    "iadd": lambda x: iadd(x, [4]),
-    "imul": lambda x: imul(x, 2),
+    "iadd": lambda x: operator.iadd(x, [4]),
+    "imul": lambda x: operator.imul(x, 2),
     "rotate": lambda x: x.rotate(1),
     "set": lambda x: x.__setitem__(-1, 9),
 }
@@ -51,7 +44,7 @@ SHRINKS: dict[str, Change] = {
     "popleft": lambda x: x.popleft(),
     "remove": lambda x: x.remove(2),
     "delete": lambda x: x.__delitem__(0),
-    "imul by zero": lambda x: imul(x, 0),
+    "imul by zero": lambda x: operator.imul(x, 0),
     "clear": lambda x: x.clear(),
 }
 WRONG_ITEMS: dict[str, Change] = {
@@ -64,9 +57,9 @@ WRONG_ITEMS: dict[str, Change] = {
 }
 
 
-def changed(contents: Any, change: Change) -> Any:
-    change(contents)
-    return contents
+def changed(contents: Any, change: Change) -> tuple[Any, Any]:
+    """What ``change`` returns, and the contents after it."""
+    return change(contents), contents
 
 
 def test_maxlen_comes_from_the_type() -> None:

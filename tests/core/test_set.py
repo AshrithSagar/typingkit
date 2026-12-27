@@ -4,6 +4,7 @@ Tests for SizedSet and SizedFrozenSet
 # tests/core/test_set.py
 
 import copy
+import operator
 import pickle
 from collections.abc import Callable
 from typing import Any, Literal
@@ -27,22 +28,6 @@ Pair: Any = SizedSet[Literal[2], int]
 AnyLength: Any = SizedSet[int, int]
 
 
-def ior(x: Any, value: Any) -> None:
-    x |= value
-
-
-def iand(x: Any, value: Any) -> None:
-    x &= value
-
-
-def isub(x: Any, value: Any) -> None:
-    x -= value
-
-
-def ixor(x: Any, value: Any) -> None:
-    x ^= value
-
-
 RESIZES: dict[str, Change] = {
     "add": lambda x: x.add(3),
     "discard": lambda x: x.discard(1),
@@ -52,30 +37,30 @@ RESIZES: dict[str, Change] = {
     "intersection_update": lambda x: x.intersection_update([1]),
     "difference_update": lambda x: x.difference_update([1], [2]),
     "symmetric_difference_update": lambda x: x.symmetric_difference_update([1]),
-    "ior": lambda x: ior(x, {3}),
-    "iand": lambda x: iand(x, {1}),
-    "isub": lambda x: isub(x, {1}),
-    "ixor": lambda x: ixor(x, {3}),
-    "isub itself": lambda x: isub(x, x),
+    "ior": lambda x: operator.ior(x, {3}),
+    "iand": lambda x: operator.iand(x, {1}),
+    "isub": lambda x: operator.isub(x, {1}),
+    "ixor": lambda x: operator.ixor(x, {3}),
+    "isub itself": lambda x: operator.isub(x, x),
 }
 KEEPS_LENGTH: dict[str, Change] = {
     "add present": lambda x: x.add(1),
     "discard missing": lambda x: x.discard(9),
     "update": lambda x: x.update([1, 2]),
-    "ixor": lambda x: ixor(x, {2, 3}),
+    "ixor": lambda x: operator.ixor(x, {2, 3}),
     "nothing": lambda x: x.update(),
 }
 WRONG_ITEMS: dict[str, Change] = {
     "add": lambda x: x.add("a"),
     "update": lambda x: x.update([1, "a"]),
-    "ior": lambda x: ior(x, {"a"}),
-    "ixor": lambda x: ixor(x, {"a"}),
+    "ior": lambda x: operator.ior(x, {"a"}),
+    "ixor": lambda x: operator.ixor(x, {"a"}),
 }
 
 
-def changed(contents: Any, change: Change) -> Any:
-    change(contents)
-    return contents
+def changed(contents: Any, change: Change) -> tuple[Any, Any]:
+    """What ``change`` returns, and the contents after it."""
+    return change(contents), contents
 
 
 class TestSet:
@@ -99,9 +84,9 @@ class TestSet:
         "change", [*RESIZES.values(), *KEEPS_LENGTH.values()], ids=str
     )
     def test_any_length_behaves_like_set(self, change: Change) -> None:
-        result = changed(AnyLength([1, 2]), change)
-        assert type(result) is SizedSet
-        assert result == changed({1, 2}, change)
+        returned, items = changed(AnyLength([1, 2]), change)
+        assert type(items) is SizedSet
+        assert (returned, items) == changed({1, 2}, change)
 
     @pytest.mark.parametrize("change", WRONG_ITEMS.values(), ids=WRONG_ITEMS)
     def test_wrong_items(self, change: Change) -> None:
@@ -122,7 +107,7 @@ class TestSet:
         with pytest.raises(KeyError):
             AnyLength().pop()
         with pytest.raises(TypeError):
-            ior(AnyLength(), [1])
+            operator.ior(AnyLength(), [1])
 
     @pytest.mark.parametrize(
         "duplicate",
