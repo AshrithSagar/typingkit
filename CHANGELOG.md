@@ -7,6 +7,7 @@ Changes that may break code are marked with **Breaking**.
 
 - Fix annotations that Python first reads while an object with type arguments is made, which then kept those arguments.
   A constructor of `Curve[Literal[3]]` that calls a method with `enforce_shapes` made that one refuse the arrays of a `Curve[Literal[4]]`.
+- Fix the error for a limit with several sizes, such as `AtMost[Literal[2, 4]]`.
 
 ## 0.2.25
 

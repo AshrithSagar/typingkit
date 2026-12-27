@@ -101,6 +101,11 @@ class TestLengths:
         with pytest.raises(TypeError, match="empty"):
             filled(of(container, Between[Literal[4], Literal[2]]), 3)
 
+    @pytest.mark.parametrize("limit", [Literal[2, 4], AtLeast[Literal[2]]], ids=str)
+    def test_limit_that_is_not_one_size(self, container: Any, limit: Any) -> None:
+        with pytest.raises(TypeError, match="Expected a single size as a limit"):
+            filled(of(container, AtMost[limit]), 3)
+
     def test_without_type_arguments(self, container: Any) -> None:
         made = filled(container, 3)
         assert type(made) is container and len(made) == 3

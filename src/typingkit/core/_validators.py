@@ -103,8 +103,8 @@ def _single_length(bound: Any) -> int | None:
     constraint = None if bound is None else length_constraint(bound)
     if constraint is None:
         return None
-    ((low, high),) = constraint
-    if low != high:
+    low, high = constraint[0]
+    if len(constraint) > 1 or low != high:
         raise TypeError(f"Expected a single size as a limit, got {bound}")
     return low
 
