@@ -192,7 +192,8 @@ SizedList[Literal[3], int]([1, 2])  # Raises: LengthError
 SizedList[Literal[2], int]([1, "a"])  # Raises: ItemError
 
 SizedTuple[Literal[2], int | str]([1, "a"])  # Passes
-SizedDict[Literal[1], str, int]({"a": 1})  # Passes: only the length is checked
+SizedDict[Literal[1], str, int]({"a": 1})  # Passes
+SizedDict[Literal[1], str, int]({1: "a"})  # Raises: ItemError
 ```
 
 A list or dict isn't checked again when it changes, so prefer `SizedTuple` when the length matters.

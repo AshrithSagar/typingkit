@@ -10,7 +10,8 @@ from typing import Any, Literal, TypeVar
 
 import pytest
 
-from typingkit.core.dict import LengthError, SizedDict
+from typingkit.core.dict import ItemError, LengthError, SizedDict, SizedDictOptions
+from typingkit.core.list import SizedList
 
 
 class TestDeferredBinding:
@@ -105,3 +106,31 @@ class TestFullThroughAlias:
         Dict2: Any = SizedDict[Literal[2], str, int]
         with pytest.raises(LengthError):
             Dict2.full(["a", "b", "c"], 0)
+
+
+class TestItemTypes:
+    """Keys and values are checked like the items of a ``SizedList``."""
+
+    Scores: Any = SizedDict[int, str, int | None]
+
+    def test_valid(self) -> None:
+        assert self.Scores({"a": 1, "b": None}) == {"a": 1, "b": None}
+        assert self.Scores(a=1) == {"a": 1}
+
+    def test_wrong_key(self) -> None:
+        with pytest.raises(ItemError, match="Key 1: expected 'str', got 'int'"):
+            self.Scores({1: 1})
+
+    def test_wrong_value(self) -> None:
+        with pytest.raises(ItemError, match="Value of key 'b'.* got 'str'"):
+            self.Scores({"a": 1, "b": "x"})
+
+    def test_nested_values(self) -> None:
+        Rows: Any = SizedDict[int, str, SizedList[Literal[2], int]]
+        assert Rows({"a": SizedList([1, 2])}) == {"a": [1, 2]}
+        with pytest.raises(LengthError):
+            Rows({"a": SizedList([1])})
+
+    def test_can_be_turned_off(self) -> None:
+        with SizedDictOptions.scoped(validate_item_type=False):
+            assert self.Scores({1: "x"}) == {1: "x"}

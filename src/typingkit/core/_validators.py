@@ -7,7 +7,7 @@ Runtime validators
 import numbers
 from collections.abc import Iterable, Sized
 from types import NoneType
-from typing import Any, Literal, TypeVar, get_args, get_origin
+from typing import Any, Literal, NoReturn, TypeVar, get_args, get_origin
 
 from typing_extensions import NoDefault
 
@@ -17,6 +17,7 @@ from typingkit.core.sizes import get_size_bounds, is_size_range
 __all__ = [
     "ItemError",
     "validate_items",
+    "validate_mapping",
     "LengthError",
     "validate_length",
 ]
@@ -156,11 +157,22 @@ def _is_assignable(value: Any, expected_type: Any) -> bool:
         return False
 
 
-def validate_items(items: Iterable[Any], item_type: Any) -> None:
-    for index, item in enumerate(items):
+def _raise_item_error(what: str, item: Any, item_type: Any) -> NoReturn:
+    expected = item_type.__name__ if isinstance(item_type, type) else item_type
+    raise ItemError(f"{what}: expected {str(expected)!r}, got {type(item).__name__!r}")
+
+
+def validate_items(items: Iterable[Any], item_type: Any, start: int = 0) -> None:
+    for index, item in enumerate(items, start):
         if not _is_assignable(item, item_type):
-            expected = item_type.__name__ if isinstance(item_type, type) else item_type
-            raise ItemError(
-                f"Item at index {index}: expected {str(expected)!r},"
-                + f" got {type(item).__name__!r}"
-            )
+            _raise_item_error(f"Item at index {index}", item, item_type)
+
+
+def validate_mapping(
+    pairs: Iterable[tuple[Any, Any]], key_type: Any, value_type: Any
+) -> None:
+    for key, value in pairs:
+        if not _is_assignable(key, key_type):
+            _raise_item_error(f"Key {key!r}", key, key_type)
+        if not _is_assignable(value, value_type):
+            _raise_item_error(f"Value of key {key!r}", value, value_type)

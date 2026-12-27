@@ -1,7 +1,7 @@
 """
 SizedDict
 =======
-A dict subclass with runtime length enforcement.
+A dict subclass with runtime length, key and value type enforcement.
 """
 # src/typingkit/core/dict.py
 
@@ -15,12 +15,18 @@ from typing_extensions import TypeVar
 
 from typingkit._deprecated import deprecated_names
 from typingkit.core._options import RuntimeOptions
-from typingkit.core._validators import LengthError, validate_length
+from typingkit.core._validators import (
+    ItemError,
+    LengthError,
+    validate_length,
+    validate_mapping,
+)
 from typingkit.core.generics import RuntimeGeneric, get_runtime_args
 
 __all__ = [
     "SizedDict",
     "SizedDictOptions",
+    "ItemError",
     "LengthError",
 ]
 
@@ -34,6 +40,7 @@ IMMUTABLES = (int, float, str, bool, tuple, frozenset, bytes, type(None))
 @dataclass(frozen=True)
 class SizedDictOptions(RuntimeOptions):
     validate_length: bool = True
+    validate_item_type: bool = True  # Of both keys and values
 
 
 _DEFAULT_DICT_OPTIONS = SizedDictOptions()
@@ -45,24 +52,37 @@ class SizedDict(
     options=_DEFAULT_DICT_OPTIONS,
 ):
     """
-    A ``dict`` subclass with optional runtime length enforcement.
+    A ``dict`` subclass with runtime key and value type, and optional length,
+    enforcement.
 
     Usage::
 
-        SizedDict[Literal[2], str, int]({"a": 1, "b": 2})  # length checked
+        SizedDict[Literal[2], str, int]({"a": 1, "b": 2})  # length and types checked
         SizedDict[int, str, int]({"a": 1})                 # unconstrained length
     """
+
+    @override
+    def __runtime_generic_iter_children__(
+        self, mapping: dict[Any, Any]
+    ) -> Iterable[tuple[Any, Any]]:
+        key_type = mapping.get(Key, Any)  # type: ignore[misc]
+        value_type = mapping.get(Value, Any)  # type: ignore[misc]
+        for key, value in self.items():
+            yield key, key_type
+            yield value, value_type
 
     @override
     def __runtime_generic_validate__(self, alias: GenericAlias) -> None:
         # get_runtime_args always returns a full-length tuple (defaults filled).
         # Safe to unpack directly against the class's parameter list.
-        length, _key, _value = get_runtime_args(alias)
+        length, key_type, value_type = get_runtime_args(alias)
 
         opts = self.__runtime_generic_options__()
         # A subclass may use a plain RuntimeOptions, without the specific flags
         if getattr(opts, "validate_length", True):
             validate_length(self, length)
+        if getattr(opts, "validate_item_type", True):
+            validate_mapping(self.items(), key_type, value_type)
 
     @override
     def __len__(self) -> Length:
