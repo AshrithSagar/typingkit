@@ -81,6 +81,12 @@ from typingkit.core.generics import (
     unwrap_annotation,
 )
 from typingkit.core.sizes import is_size_range
+from typingkit.numpy._typed._sizes import class_sizes, method_sizes
+from typingkit.numpy._typed.dimexpr import (
+    _resolve_dim,
+    computed_constraint,
+    is_computed,
+)
 
 ## ── Typings ──────────────────────────────────────────────────────────────────
 
@@ -236,8 +242,6 @@ def _validate_dtype(
 
 
 def _resolve_shape(args: _AnyShape) -> _AnyShape:
-    from typingkit.numpy._typed.dimexpr import _resolve_dim
-
     return tuple(_resolve_dim(arg) for arg in args)
 
 
@@ -310,14 +314,8 @@ def _validate_shape(expected: _AnyShape, actual: _Shape) -> None:
 
 def _validate_shape_against_contexts(shape_spec: _AnyShape, actual: _Shape) -> None:
     """Validate shape against active TypeVar contexts (class-level and method-level)."""
-    from typingkit.numpy._typed.context import (
-        _active_class_context,
-        _method_typevar_context,
-    )
-    from typingkit.numpy._typed.dimexpr import computed_constraint, is_computed
-
-    method_context = _method_typevar_context.get()
-    class_context = _active_class_context.get()
+    method_context = method_sizes.get()
+    class_context = class_sizes.get()
     typevar_bindings = dict[TypeVar, int]()
     for idx, dim in enumerate(shape_spec):
         if not isinstance(dim, TypeVar):
@@ -347,7 +345,7 @@ def _validate_shape_against_contexts(shape_spec: _AnyShape, actual: _Shape) -> N
         if not is_computed(dim):
             continue
         constraint = computed_constraint(
-            dim, class_context | method_context | typevar_bindings
+            dim, {**class_context, **method_context, **typevar_bindings}
         )
         if constraint is not None and not is_length_allowed(actual_dim, constraint):
             raise DimensionError(

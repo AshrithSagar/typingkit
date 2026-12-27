@@ -10,7 +10,6 @@ Manages TypeVar binding contexts for shape validation.
 import inspect
 import weakref
 from collections.abc import Iterable
-from contextvars import ContextVar
 from functools import wraps
 from typing import (
     Any,
@@ -41,6 +40,7 @@ from typingkit.core.generics import (
     union_members,
     unwrap_annotation,
 )
+from typingkit.numpy._typed._sizes import class_sizes, method_sizes
 from typingkit.numpy._typed.dimexpr import (
     DimExpr,
     _resolve_dim,
@@ -55,15 +55,6 @@ from typingkit.numpy._typed.ndarray import (
 
 # Class-level bindings by ``id`` of the instance, since instances may be unhashable
 _instance_bindings: dict[int, tuple[weakref.ref[Any], dict[TypeVar, int]]] = {}
-
-# Context variables
-
-_method_typevar_context = ContextVar[dict[TypeVar, int]](
-    "_method_typevar_context", default=dict[TypeVar, int]()
-)
-_active_class_context = ContextVar[dict[TypeVar, int]](
-    "_active_class_context", default=dict[TypeVar, int]()
-)
 
 P = ParamSpec("P")  # ParamSpec for function parameters
 R = TypeVar("R")  # TypeVar for return type
@@ -474,13 +465,13 @@ def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
         call.run(checks.check_arguments, call, args, kwargs)
 
         # Execute function with active contexts
-        method_token = _method_typevar_context.set(call.method_context)
-        class_token = _active_class_context.set(call.class_context)
+        method_token = method_sizes.set(call.method_context)
+        class_token = class_sizes.set(call.class_context)
         try:
             result = func(*args, **kwargs)
         finally:
-            _method_typevar_context.reset(method_token)
-            _active_class_context.reset(class_token)
+            method_sizes.reset(method_token)
+            class_sizes.reset(class_token)
 
         if checks.result is not None:
             call.run(call.check, result, checks.result, "return value")
