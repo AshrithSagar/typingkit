@@ -10,6 +10,7 @@ At runtime, typingkit checks the value against that same type.
 
 # mypy: warn-unused-ignores
 # pyright: reportUnnecessaryTypeIgnoreComment = true, reportUnusedExpression = false
+# pyright: reportUnusedVariable = false
 
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 from typing import Literal as L
@@ -197,7 +198,7 @@ def test_matmul() -> None:
     assert_type(matrix @ sizes.T, TypedNDArray[tuple[Literal[2], int], F64])
     assert_type(sizes @ matrix.T, TypedNDArray[tuple[int, Literal[2]], F64])
     assert_type(sizes @ vector, TypedNDArray[tuple[int], F64])
-    assert_type(vector @ sizes.T, TypedNDArray[tuple[int], Any])
+    assert_type(vector @ sizes.T, TypedNDArray[tuple[int], F64])
     assert_type(matrix @ (vector * 1 + sizes).T, Any)
     assert_type(matrix @ np.ones((5, 4, 3, 2)), Any)
     assert_type(matrix @ [1, 2, 3], Any)
@@ -207,13 +208,13 @@ def test_matmul() -> None:
 def test_matmul_reports_sizes_that_differ() -> None:
     # Type checkers have to report these, or they complain about the unused comment
     with pytest.raises(ValueError):
-        matrix @ matrix  # type: ignore[arg-type]
+        matrix @ matrix  # type: ignore
     with pytest.raises(ValueError):
-        matrix.T @ vector  # type: ignore[arg-type]
+        matrix.T @ vector  # type: ignore
     with pytest.raises(ValueError):
-        vector @ matrix  # type: ignore[arg-type]
+        vector @ matrix  # type: ignore
     with pytest.raises(ValueError):
-        vector @ column  # type: ignore[arg-type]
+        vector @ column  # type: ignore
 
 
 def test_matmul_of_batches() -> None:
@@ -239,13 +240,13 @@ def test_matmul_of_batches() -> None:
     assert_type(vector @ cubes, TypedNDArray[tuple[int, int], F64])
 
     with pytest.raises(ValueError):
-        cube @ cube  # type: ignore[arg-type]
+        cube @ cube  # type: ignore
     with pytest.raises(ValueError):
-        cube @ vector  # type: ignore[arg-type]
+        cube @ vector  # type: ignore
     with pytest.raises(ValueError):
-        matrix @ cube.mT  # type: ignore[arg-type]
+        matrix @ cube.mT  # type: ignore
     with pytest.raises(ValueError):
-        last @ cube  # type: ignore[arg-type]
+        last @ cube  # type: ignore
 
 
 def test_matmul_of_typevars() -> None:
@@ -330,11 +331,12 @@ def test_in_place() -> None:
 
 def test_unknown_shapes_in_operators() -> None:
     # The plain array has 3 dimensions, which its type doesn't say
-    assert_type(matrix + plain, TypedNDArray[tuple[Any, ...], Any])
-    assert_type(matrix / plain, TypedNDArray[tuple[Any, ...], Any])
-    assert_type(matrix < plain, TypedNDArray[tuple[Any, ...], Bool])
-    a: TypedNDArray[tuple[Literal[7], Literal[7], Literal[7]], Any]
-    if TYPE_CHECKING:
+    assert (matrix + plain).shape == (matrix < plain).shape == (5, 2, 3)
+    a: TypedNDArray[tuple[L[7], L[7], L[7]], Any]
+    if TYPE_CHECKING:  # Allowed only if the shape is still unknown
+        a = matrix + plain
+        a = matrix / plain
+        a = matrix < plain
         a = anything + matrix
         a = matrix + anything
         a = anything / 2

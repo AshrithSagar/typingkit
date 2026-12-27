@@ -51,6 +51,10 @@ _ShapeT_co = TypeVar(
 )
 _DTypeT_co = TypeVar("_DTypeT_co", bound=np.dtype, default=np.dtype, covariant=True)
 
+# Not covariant, so that a rule for two arrays of one dtype isn't used for others. Type
+# checkers would find a dtype that fits both, such as a union.
+_DType = TypeVar("_DType", bound=np.dtype, default=np.dtype)
+
 # ── Matrix multiplication ─────────────────────────────────────────────────────
 
 _K = TypeVar("_K", bound=int)
@@ -63,10 +67,30 @@ _B = TypeVar("_B", bound=int)
 # There are no rules for more than 3 dimensions
 _ManyDims: TypeAlias = tuple[int, int, int, int, *tuple[int, ...]]
 
+# For type checkers that never look at ``__rmatmul__`` if both have the same class: arrays
+# whose K is exactly ``int``, or whose number of dimensions isn't known. These can't be told
+# by their shape, as that of any other array fits too, but by the rules in ``__rmatmul__``.
+
+class _AnyDims(Protocol):
+    @property
+    def __rmatmul__(self) -> _MatMulUnknown: ...
+
+class _IntVector(Protocol):
+    @property
+    def __rmatmul__(self) -> _VectorRMatMul[int, Any]: ...
+
+class _IntMatrix(Protocol[_N_co, _DType]):
+    @property
+    def __rmatmul__(self) -> _MatrixRMatMul[int, _N_co, _DType]: ...
+
+class _IntBatch(Protocol[_B, _N_co, _DType]):
+    @property
+    def __rmatmul__(self) -> _BatchRMatMul[_B, int, _N_co, _DType]: ...
+
 class _MatMulUnknown:
     def __call__(self, other: Any, /) -> Any: ...
 
-class _MatrixMatMul(Generic[_M_co, _K, _DTypeT_co]):
+class _MatrixMatMul(Generic[_M_co, _K, _DType]):
     @overload
     def __call__(self, other: TypedTensor[_UnknownShape, Any], /) -> Any: ...
     @overload
@@ -94,11 +118,31 @@ class _MatrixMatMul(Generic[_M_co, _K, _DTypeT_co]):
         self, other: TypedTensor[tuple[B, _K, N], Any], /
     ) -> TypedTensor[tuple[B, _M_co, N], Any]: ...
     @overload
-    def __call__(
-        self, other: TypedTensor[_ManyDims, Any] | _Plain, /
-    ) -> torch.Tensor: ...
+    def __call__(self, other: _Plain, /) -> torch.Tensor: ...
+    @overload
+    def __call__(self, other: _IntVector, /) -> TypedTensor[tuple[_M_co], Any]: ...
+    @overload
+    def __call__[N: int, D: np.dtype](
+        self: _MatrixMatMul[Any, Any, D], other: _IntMatrix[N, D], /
+    ) -> TypedTensor[tuple[_M_co, N], D]: ...
+    @overload
+    def __call__[N: int](
+        self, other: _IntMatrix[N, Any], /
+    ) -> TypedTensor[tuple[_M_co, N], Any]: ...
+    @overload
+    def __call__[B: int, N: int, D: np.dtype](
+        self: _MatrixMatMul[Any, Any, D], other: _IntBatch[B, N, D], /
+    ) -> TypedTensor[tuple[B, _M_co, N], D]: ...
+    @overload
+    def __call__[B: int, N: int](
+        self, other: _IntBatch[B, N, Any], /
+    ) -> TypedTensor[tuple[B, _M_co, N], Any]: ...
+    @overload
+    def __call__(self, other: _AnyDims, /) -> Any: ...
+    @overload
+    def __call__(self, other: TypedTensor[_ManyDims, Any], /) -> torch.Tensor: ...
 
-class _VectorMatMul(Generic[_K, _DTypeT_co]):
+class _VectorMatMul(Generic[_K, _DType]):
     @overload
     def __call__(self, other: TypedTensor[_UnknownShape, Any], /) -> Any: ...
     @overload
@@ -128,11 +172,31 @@ class _VectorMatMul(Generic[_K, _DTypeT_co]):
         self, other: TypedTensor[tuple[B, _K, N], Any], /
     ) -> TypedTensor[tuple[B, N], Any]: ...
     @overload
-    def __call__(
-        self, other: TypedTensor[_ManyDims, Any] | _Plain, /
-    ) -> torch.Tensor: ...
+    def __call__(self, other: _Plain, /) -> torch.Tensor: ...
+    @overload
+    def __call__(self, other: _IntVector, /) -> TypedTensor[tuple[()], Any]: ...
+    @overload
+    def __call__[N: int, D: np.dtype](
+        self: _VectorMatMul[Any, D], other: _IntMatrix[N, D], /
+    ) -> TypedTensor[tuple[N], D]: ...
+    @overload
+    def __call__[N: int](
+        self, other: _IntMatrix[N, Any], /
+    ) -> TypedTensor[tuple[N], Any]: ...
+    @overload
+    def __call__[B: int, N: int, D: np.dtype](
+        self: _VectorMatMul[Any, D], other: _IntBatch[B, N, D], /
+    ) -> TypedTensor[tuple[B, N], D]: ...
+    @overload
+    def __call__[B: int, N: int](
+        self, other: _IntBatch[B, N, Any], /
+    ) -> TypedTensor[tuple[B, N], Any]: ...
+    @overload
+    def __call__(self, other: _AnyDims, /) -> Any: ...
+    @overload
+    def __call__(self, other: TypedTensor[_ManyDims, Any], /) -> torch.Tensor: ...
 
-class _BatchMatMul(Generic[_B, _M_co, _K, _DTypeT_co]):
+class _BatchMatMul(Generic[_B, _M_co, _K, _DType]):
     """A stack of matrices."""
 
     @overload
@@ -172,9 +236,29 @@ class _BatchMatMul(Generic[_B, _M_co, _K, _DTypeT_co]):
         self, other: TypedTensor[tuple[int, _K, N], Any], /
     ) -> TypedTensor[tuple[int, _M_co, N], Any]: ...
     @overload
-    def __call__(
-        self, other: TypedTensor[_ManyDims, Any] | _Plain, /
-    ) -> torch.Tensor: ...
+    def __call__(self, other: _Plain, /) -> torch.Tensor: ...
+    @overload
+    def __call__(self, other: _IntVector, /) -> TypedTensor[tuple[_B, _M_co], Any]: ...
+    @overload
+    def __call__[N: int, D: np.dtype](
+        self: _BatchMatMul[Any, Any, Any, D], other: _IntMatrix[N, D], /
+    ) -> TypedTensor[tuple[_B, _M_co, N], D]: ...
+    @overload
+    def __call__[N: int](
+        self, other: _IntMatrix[N, Any], /
+    ) -> TypedTensor[tuple[_B, _M_co, N], Any]: ...
+    @overload
+    def __call__[B: int, N: int, D: np.dtype](
+        self: _BatchMatMul[Any, Any, Any, D], other: _IntBatch[B, N, D], /
+    ) -> TypedTensor[tuple[int, _M_co, N], D]: ...
+    @overload
+    def __call__[B: int, N: int](
+        self, other: _IntBatch[B, N, Any], /
+    ) -> TypedTensor[tuple[int, _M_co, N], Any]: ...
+    @overload
+    def __call__(self, other: _AnyDims, /) -> Any: ...
+    @overload
+    def __call__(self, other: TypedTensor[_ManyDims, Any], /) -> torch.Tensor: ...
 
 class _MatMul:
     @overload
@@ -198,7 +282,7 @@ class _MatMul:
         self, obj: StaticTensor[_SomeShape, Any], owner: Any = ..., /
     ) -> _MatMulUnknown: ...
 
-class _MatrixRMatMul(Generic[_K, _N_co, _DTypeT_co]):
+class _MatrixRMatMul(Generic[_K, _N_co, _DType]):
     @overload
     def __call__[M: int, D: np.dtype](
         self: _MatrixRMatMul[int, Any, D], other: TypedTensor[tuple[M, int], D], /
@@ -207,6 +291,10 @@ class _MatrixRMatMul(Generic[_K, _N_co, _DTypeT_co]):
     def __call__[M: int](
         self: _MatrixRMatMul[int, Any, Any], other: TypedTensor[tuple[M, int], Any], /
     ) -> TypedTensor[tuple[M, _N_co], Any]: ...
+    @overload
+    def __call__[D: np.dtype](
+        self: _MatrixRMatMul[int, Any, D], other: TypedTensor[tuple[int], D], /
+    ) -> TypedTensor[tuple[_N_co], D]: ...
     @overload
     def __call__(
         self: _MatrixRMatMul[int, Any, Any], other: TypedTensor[tuple[int], Any], /
@@ -224,7 +312,7 @@ class _MatrixRMatMul(Generic[_K, _N_co, _DTypeT_co]):
     @overload
     def __call__(self, other: _Plain, /) -> torch.Tensor: ...
 
-class _VectorRMatMul(Generic[_K, _DTypeT_co]):
+class _VectorRMatMul(Generic[_K, _DType]):
     @overload
     def __call__[M: int, D: np.dtype](
         self: _VectorRMatMul[int, D], other: TypedTensor[tuple[M, int], D], /
@@ -248,7 +336,7 @@ class _VectorRMatMul(Generic[_K, _DTypeT_co]):
     @overload
     def __call__(self, other: _Plain, /) -> torch.Tensor: ...
 
-class _BatchRMatMul(Generic[_B, _K, _N_co, _DTypeT_co]):
+class _BatchRMatMul(Generic[_B, _K, _N_co, _DType]):
     @overload
     def __call__[D: np.dtype](
         self: _BatchRMatMul[Any, int, Any, D], other: TypedTensor[tuple[int], D], /
@@ -703,7 +791,7 @@ class _MatrixTransposed:
 
 _Number: TypeAlias = complex
 
-class _ArithmeticRules(Generic[_ShapeT_co, _DTypeT_co]):
+class _ArithmeticRules(Generic[_ShapeT_co, _DType]):
     @overload
     def __call__(self, other: _Plain, /) -> torch.Tensor: ...
     @overload
@@ -794,7 +882,7 @@ class _Arithmetic:
         self, obj: StaticTensor[S, D], owner: Any = ..., /
     ) -> _ArithmeticRules[S, D]: ...
 
-class _DivisionRules(Generic[_ShapeT_co, _DTypeT_co]):
+class _DivisionRules(Generic[_ShapeT_co, _DType]):
     @overload
     def __call__(self, other: _Plain, /) -> torch.Tensor: ...
     @overload
@@ -928,7 +1016,7 @@ class _Comparison:
         self, obj: StaticTensor[S, Any], owner: Any = ..., /
     ) -> _ComparisonRules[S]: ...
 
-class _BitwiseRules(Generic[_ShapeT_co, _DTypeT_co]):
+class _BitwiseRules(Generic[_ShapeT_co, _DType]):
     @overload
     def __call__(self, other: _Plain, /) -> torch.Tensor: ...
     @overload
@@ -936,7 +1024,7 @@ class _BitwiseRules(Generic[_ShapeT_co, _DTypeT_co]):
         self: _BitwiseRules[_UnknownShape, Any], other: Any, /
     ) -> TypedTensor[_AnyShape, Any]: ...
     @overload
-    def __call__(self, other: bool, /) -> TypedTensor[_ShapeT_co, _DTypeT_co]: ...
+    def __call__(self, other: bool, /) -> TypedTensor[_ShapeT_co, _DType]: ...
     @overload
     def __call__[T: np.integer](
         self: _BitwiseRules[Any, np.dtype[T]], other: int, /
@@ -1010,6 +1098,10 @@ class _ToFloatRules(Generic[_ShapeT_co, _DTypeT_co]):
     @overload
     def __call__(self, *args: Any, **kwargs: Any) -> TypedTensor[_ShapeT_co, Any]: ...
 
+# Tensors have methods of these names, which hide the types in the class
+_Int: TypeAlias = int
+_Bool: TypeAlias = bool
+
 class StaticTensor(torch.Tensor, Generic[_ShapeT_co, _DTypeT_co]):
     """The base of ``TypedTensor``, for type checkers."""
 
@@ -1073,39 +1165,39 @@ class StaticTensor(torch.Tensor, Generic[_ShapeT_co, _DTypeT_co]):
     T: _Transposed
     mT: _MatrixTransposed
 
-    def t[A: int, B: int, D: np.dtype](
+    def t[A: _Int, B: _Int, D: np.dtype](
         self: StaticTensor[tuple[A, B], D],
     ) -> TypedTensor[tuple[B, A], D]: ...
     @overload
     def transpose[D: np.dtype](
-        self: StaticTensor[_UnknownShape, D], dim0: int, dim1: int
+        self: StaticTensor[_UnknownShape, D], dim0: _Int, dim1: _Int
     ) -> TypedTensor[_AnyShape, D]: ...
     @overload
-    def transpose[A: int, B: int, D: np.dtype](
+    def transpose[A: _Int, B: _Int, D: np.dtype](
         self: StaticTensor[tuple[A, B], D],
         dim0: Literal[0, -2],
         dim1: Literal[1, -1],
     ) -> TypedTensor[tuple[B, A], D]: ...
     @overload
-    def transpose[A: int, B: int, D: np.dtype](
+    def transpose[A: _Int, B: _Int, D: np.dtype](
         self: StaticTensor[tuple[A, B], D],
         dim0: Literal[1, -1],
         dim1: Literal[0, -2],
     ) -> TypedTensor[tuple[B, A], D]: ...
     @overload
-    def transpose[A: int, B: int, C: int, D: np.dtype](
+    def transpose[A: _Int, B: _Int, C: _Int, D: np.dtype](
         self: StaticTensor[tuple[A, B, C], D],
         dim0: Literal[1, -2],
         dim1: Literal[2, -1],
     ) -> TypedTensor[tuple[A, C, B], D]: ...
     @overload
-    def transpose[A: int, B: int, C: int, D: np.dtype](
+    def transpose[A: _Int, B: _Int, C: _Int, D: np.dtype](
         self: StaticTensor[tuple[A, B, C], D],
         dim0: Literal[2, -1],
         dim1: Literal[1, -2],
     ) -> TypedTensor[tuple[A, C, B], D]: ...
     @overload
-    def transpose[A: int, B: int, C: int, D: np.dtype](
+    def transpose[A: _Int, B: _Int, C: _Int, D: np.dtype](
         self: StaticTensor[tuple[A, B, C], D],
         dim0: Literal[0, -3],
         dim1: Literal[1, -2],
@@ -1117,57 +1209,59 @@ class StaticTensor(torch.Tensor, Generic[_ShapeT_co, _DTypeT_co]):
 
     # Only the number of dimensions is known, as a size of -1 stands for another one
     @overload
-    def reshape(self, a: int, /) -> TypedTensor[tuple[int], _DTypeT_co]: ...
+    def reshape(self, a: _Int, /) -> TypedTensor[tuple[_Int], _DTypeT_co]: ...
     @overload
     def reshape(
-        self, a: int, b: int, /
-    ) -> TypedTensor[tuple[int, int], _DTypeT_co]: ...
+        self, a: _Int, b: _Int, /
+    ) -> TypedTensor[tuple[_Int, _Int], _DTypeT_co]: ...
     @overload
     def reshape(
-        self, a: int, b: int, c: int, /
-    ) -> TypedTensor[tuple[int, int, int], _DTypeT_co]: ...
+        self, a: _Int, b: _Int, c: _Int, /
+    ) -> TypedTensor[tuple[_Int, _Int, _Int], _DTypeT_co]: ...
     @overload
     def reshape(
-        self, a: int, b: int, c: int, d: int, /
-    ) -> TypedTensor[tuple[int, int, int, int], _DTypeT_co]: ...
+        self, a: _Int, b: _Int, c: _Int, d: _Int, /
+    ) -> TypedTensor[tuple[_Int, _Int, _Int, _Int], _DTypeT_co]: ...
     @overload
     def reshape(self, *args: Any, **kwargs: Any) -> torch.Tensor: ...
     @overload
-    def view(self, a: int, /) -> TypedTensor[tuple[int], _DTypeT_co]: ...
-    @overload
-    def view(self, a: int, b: int, /) -> TypedTensor[tuple[int, int], _DTypeT_co]: ...
+    def view(self, a: _Int, /) -> TypedTensor[tuple[_Int], _DTypeT_co]: ...
     @overload
     def view(
-        self, a: int, b: int, c: int, /
-    ) -> TypedTensor[tuple[int, int, int], _DTypeT_co]: ...
+        self, a: _Int, b: _Int, /
+    ) -> TypedTensor[tuple[_Int, _Int], _DTypeT_co]: ...
     @overload
     def view(
-        self, a: int, b: int, c: int, d: int, /
-    ) -> TypedTensor[tuple[int, int, int, int], _DTypeT_co]: ...
+        self, a: _Int, b: _Int, c: _Int, /
+    ) -> TypedTensor[tuple[_Int, _Int, _Int], _DTypeT_co]: ...
+    @overload
+    def view(
+        self, a: _Int, b: _Int, c: _Int, d: _Int, /
+    ) -> TypedTensor[tuple[_Int, _Int, _Int, _Int], _DTypeT_co]: ...
     @overload
     def view(self, *args: Any, **kwargs: Any) -> torch.Tensor: ...
     @overload
-    def unsqueeze[A: int, D: np.dtype](
+    def unsqueeze[A: _Int, D: np.dtype](
         self: StaticTensor[tuple[A], D], dim: Literal[0, -2]
     ) -> TypedTensor[tuple[_One, A], D]: ...
     @overload
-    def unsqueeze[A: int, D: np.dtype](
+    def unsqueeze[A: _Int, D: np.dtype](
         self: StaticTensor[tuple[A], D], dim: Literal[1, -1]
     ) -> TypedTensor[tuple[A, _One], D]: ...
     @overload
-    def unsqueeze[A: int, B: int, D: np.dtype](
+    def unsqueeze[A: _Int, B: _Int, D: np.dtype](
         self: StaticTensor[tuple[A, B], D], dim: Literal[0, -3]
     ) -> TypedTensor[tuple[_One, A, B], D]: ...
     @overload
-    def unsqueeze[A: int, B: int, D: np.dtype](
+    def unsqueeze[A: _Int, B: _Int, D: np.dtype](
         self: StaticTensor[tuple[A, B], D], dim: Literal[1, -2]
     ) -> TypedTensor[tuple[A, _One, B], D]: ...
     @overload
-    def unsqueeze[A: int, B: int, D: np.dtype](
+    def unsqueeze[A: _Int, B: _Int, D: np.dtype](
         self: StaticTensor[tuple[A, B], D], dim: Literal[2, -1]
     ) -> TypedTensor[tuple[A, B, _One], D]: ...
     @overload
-    def unsqueeze(self, dim: int) -> TypedTensor[_SomeShape, _DTypeT_co]: ...
+    def unsqueeze(self, dim: _Int) -> TypedTensor[_SomeShape, _DTypeT_co]: ...
 
     # Those that keep the shape and dtype
     def clone(self, *args: Any, **kwargs: Any) -> Self: ...
@@ -1216,13 +1310,15 @@ class StaticTensor(torch.Tensor, Generic[_ShapeT_co, _DTypeT_co]):
     def logical_not(self) -> TypedTensor[_ShapeT_co, np.dtype[np.bool]]: ...
     @overload
     def to(
-        self, device: str | torch.device, *, non_blocking: bool = ..., copy: bool = ...
+        self,
+        device: str | torch.device,
+        *,
+        non_blocking: _Bool = ...,
+        copy: _Bool = ...,
     ) -> Self: ...
     @overload
     def to(self, *args: Any, **kwargs: Any) -> TypedTensor[_ShapeT_co, Any]: ...
-    def numpy(self, *, force: bool = ...) -> np.ndarray[_ShapeT_co, _DTypeT_co]: ...
-
-    # Last, as these hide the types of the same name
+    def numpy(self, *, force: _Bool = ...) -> np.ndarray[_ShapeT_co, _DTypeT_co]: ...
     def half(
         self, *args: Any, **kwargs: Any
     ) -> TypedTensor[_ShapeT_co, np.dtype[np.float16]]: ...

@@ -44,6 +44,10 @@ _ShapeT_co = TypeVar(
 )
 _DTypeT_co = TypeVar("_DTypeT_co", bound=np.dtype, default=np.dtype, covariant=True)
 
+# Not covariant, so that a rule for two arrays of one dtype isn't used for others. Type
+# checkers would find a dtype that fits both, such as a union.
+_DType = TypeVar("_DType", bound=np.dtype, default=np.dtype)
+
 # ── Matrix multiplication ─────────────────────────────────────────────────────
 
 _K = TypeVar("_K", bound=int)
@@ -56,10 +60,30 @@ _B = TypeVar("_B", bound=int)
 # There are no rules for more than 3 dimensions
 _ManyDims: TypeAlias = tuple[int, int, int, int, *tuple[int, ...]]
 
+# For type checkers that never look at ``__rmatmul__`` if both have the same class: arrays
+# whose K is exactly ``int``, or whose number of dimensions isn't known. These can't be told
+# by their shape, as that of any other array fits too, but by the rules in ``__rmatmul__``.
+
+class _AnyDims(Protocol):
+    @property
+    def __rmatmul__(self) -> _MatMulUnknown: ...
+
+class _IntVector(Protocol):
+    @property
+    def __rmatmul__(self) -> _VectorRMatMul[int, Any]: ...
+
+class _IntMatrix(Protocol[_N_co, _DType]):
+    @property
+    def __rmatmul__(self) -> _MatrixRMatMul[int, _N_co, _DType]: ...
+
+class _IntBatch(Protocol[_B, _N_co, _DType]):
+    @property
+    def __rmatmul__(self) -> _BatchRMatMul[_B, int, _N_co, _DType]: ...
+
 class _MatMulUnknown:
     def __call__(self, other: Any, /) -> Any: ...
 
-class _MatrixMatMul(Generic[_M_co, _K, _DTypeT_co]):
+class _MatrixMatMul(Generic[_M_co, _K, _DType]):
     @overload
     def __call__(self, other: TypedArray[_UnknownShape, Any], /) -> Any: ...
     @overload
@@ -87,9 +111,31 @@ class _MatrixMatMul(Generic[_M_co, _K, _DTypeT_co]):
         self, other: TypedArray[tuple[B, _K, N], Any], /
     ) -> TypedArray[tuple[B, _M_co, N], Any]: ...
     @overload
-    def __call__(self, other: TypedArray[_ManyDims, Any] | _Plain, /) -> jax.Array: ...
+    def __call__(self, other: _Plain, /) -> jax.Array: ...
+    @overload
+    def __call__(self, other: _IntVector, /) -> TypedArray[tuple[_M_co], Any]: ...
+    @overload
+    def __call__[N: int, D: np.dtype](
+        self: _MatrixMatMul[Any, Any, D], other: _IntMatrix[N, D], /
+    ) -> TypedArray[tuple[_M_co, N], D]: ...
+    @overload
+    def __call__[N: int](
+        self, other: _IntMatrix[N, Any], /
+    ) -> TypedArray[tuple[_M_co, N], Any]: ...
+    @overload
+    def __call__[B: int, N: int, D: np.dtype](
+        self: _MatrixMatMul[Any, Any, D], other: _IntBatch[B, N, D], /
+    ) -> TypedArray[tuple[B, _M_co, N], D]: ...
+    @overload
+    def __call__[B: int, N: int](
+        self, other: _IntBatch[B, N, Any], /
+    ) -> TypedArray[tuple[B, _M_co, N], Any]: ...
+    @overload
+    def __call__(self, other: _AnyDims, /) -> Any: ...
+    @overload
+    def __call__(self, other: TypedArray[_ManyDims, Any], /) -> jax.Array: ...
 
-class _VectorMatMul(Generic[_K, _DTypeT_co]):
+class _VectorMatMul(Generic[_K, _DType]):
     @overload
     def __call__(self, other: TypedArray[_UnknownShape, Any], /) -> Any: ...
     @overload
@@ -119,9 +165,31 @@ class _VectorMatMul(Generic[_K, _DTypeT_co]):
         self, other: TypedArray[tuple[B, _K, N], Any], /
     ) -> TypedArray[tuple[B, N], Any]: ...
     @overload
-    def __call__(self, other: TypedArray[_ManyDims, Any] | _Plain, /) -> jax.Array: ...
+    def __call__(self, other: _Plain, /) -> jax.Array: ...
+    @overload
+    def __call__(self, other: _IntVector, /) -> TypedArray[tuple[()], Any]: ...
+    @overload
+    def __call__[N: int, D: np.dtype](
+        self: _VectorMatMul[Any, D], other: _IntMatrix[N, D], /
+    ) -> TypedArray[tuple[N], D]: ...
+    @overload
+    def __call__[N: int](
+        self, other: _IntMatrix[N, Any], /
+    ) -> TypedArray[tuple[N], Any]: ...
+    @overload
+    def __call__[B: int, N: int, D: np.dtype](
+        self: _VectorMatMul[Any, D], other: _IntBatch[B, N, D], /
+    ) -> TypedArray[tuple[B, N], D]: ...
+    @overload
+    def __call__[B: int, N: int](
+        self, other: _IntBatch[B, N, Any], /
+    ) -> TypedArray[tuple[B, N], Any]: ...
+    @overload
+    def __call__(self, other: _AnyDims, /) -> Any: ...
+    @overload
+    def __call__(self, other: TypedArray[_ManyDims, Any], /) -> jax.Array: ...
 
-class _BatchMatMul(Generic[_B, _M_co, _K, _DTypeT_co]):
+class _BatchMatMul(Generic[_B, _M_co, _K, _DType]):
     """A stack of matrices."""
 
     @overload
@@ -159,7 +227,29 @@ class _BatchMatMul(Generic[_B, _M_co, _K, _DTypeT_co]):
         self, other: TypedArray[tuple[int, _K, N], Any], /
     ) -> TypedArray[tuple[int, _M_co, N], Any]: ...
     @overload
-    def __call__(self, other: TypedArray[_ManyDims, Any] | _Plain, /) -> jax.Array: ...
+    def __call__(self, other: _Plain, /) -> jax.Array: ...
+    @overload
+    def __call__(self, other: _IntVector, /) -> TypedArray[tuple[_B, _M_co], Any]: ...
+    @overload
+    def __call__[N: int, D: np.dtype](
+        self: _BatchMatMul[Any, Any, Any, D], other: _IntMatrix[N, D], /
+    ) -> TypedArray[tuple[_B, _M_co, N], D]: ...
+    @overload
+    def __call__[N: int](
+        self, other: _IntMatrix[N, Any], /
+    ) -> TypedArray[tuple[_B, _M_co, N], Any]: ...
+    @overload
+    def __call__[B: int, N: int, D: np.dtype](
+        self: _BatchMatMul[Any, Any, Any, D], other: _IntBatch[B, N, D], /
+    ) -> TypedArray[tuple[int, _M_co, N], D]: ...
+    @overload
+    def __call__[B: int, N: int](
+        self, other: _IntBatch[B, N, Any], /
+    ) -> TypedArray[tuple[int, _M_co, N], Any]: ...
+    @overload
+    def __call__(self, other: _AnyDims, /) -> Any: ...
+    @overload
+    def __call__(self, other: TypedArray[_ManyDims, Any], /) -> jax.Array: ...
 
 class _MatMul:
     @overload
@@ -183,7 +273,7 @@ class _MatMul:
         self, obj: StaticArray[_SomeShape, Any], owner: Any = ..., /
     ) -> _MatMulUnknown: ...
 
-class _MatrixRMatMul(Generic[_K, _N_co, _DTypeT_co]):
+class _MatrixRMatMul(Generic[_K, _N_co, _DType]):
     @overload
     def __call__[M: int, D: np.dtype](
         self: _MatrixRMatMul[int, Any, D], other: TypedArray[tuple[M, int], D], /
@@ -192,6 +282,10 @@ class _MatrixRMatMul(Generic[_K, _N_co, _DTypeT_co]):
     def __call__[M: int](
         self: _MatrixRMatMul[int, Any, Any], other: TypedArray[tuple[M, int], Any], /
     ) -> TypedArray[tuple[M, _N_co], Any]: ...
+    @overload
+    def __call__[D: np.dtype](
+        self: _MatrixRMatMul[int, Any, D], other: TypedArray[tuple[int], D], /
+    ) -> TypedArray[tuple[_N_co], D]: ...
     @overload
     def __call__(
         self: _MatrixRMatMul[int, Any, Any], other: TypedArray[tuple[int], Any], /
@@ -207,7 +301,7 @@ class _MatrixRMatMul(Generic[_K, _N_co, _DTypeT_co]):
     @overload
     def __call__(self, other: _Plain, /) -> jax.Array: ...
 
-class _VectorRMatMul(Generic[_K, _DTypeT_co]):
+class _VectorRMatMul(Generic[_K, _DType]):
     @overload
     def __call__[M: int, D: np.dtype](
         self: _VectorRMatMul[int, D], other: TypedArray[tuple[M, int], D], /
@@ -231,7 +325,7 @@ class _VectorRMatMul(Generic[_K, _DTypeT_co]):
     @overload
     def __call__(self, other: _Plain, /) -> jax.Array: ...
 
-class _BatchRMatMul(Generic[_B, _K, _N_co, _DTypeT_co]):
+class _BatchRMatMul(Generic[_B, _K, _N_co, _DType]):
     @overload
     def __call__[D: np.dtype](
         self: _BatchRMatMul[Any, int, Any, D], other: TypedArray[tuple[int], D], /
@@ -568,7 +662,7 @@ class _MatrixTransposed:
 
 _Number: TypeAlias = complex | np.generic
 
-class _ArithmeticRules(Generic[_ShapeT_co, _DTypeT_co]):
+class _ArithmeticRules(Generic[_ShapeT_co, _DType]):
     @overload
     def __call__(self, other: _Plain, /) -> jax.Array: ...
     @overload
@@ -657,7 +751,7 @@ class _Arithmetic:
         self, obj: StaticArray[S, D], owner: Any = ..., /
     ) -> _ArithmeticRules[S, D]: ...
 
-class _DivisionRules(Generic[_ShapeT_co, _DTypeT_co]):
+class _DivisionRules(Generic[_ShapeT_co, _DType]):
     @overload
     def __call__(self, other: _Plain, /) -> jax.Array: ...
     @overload
@@ -791,7 +885,7 @@ class _Comparison:
         self, obj: StaticArray[S, Any], owner: Any = ..., /
     ) -> _ComparisonRules[S]: ...
 
-class _BitwiseRules(Generic[_ShapeT_co, _DTypeT_co]):
+class _BitwiseRules(Generic[_ShapeT_co, _DType]):
     @overload
     def __call__(self, other: _Plain, /) -> jax.Array: ...
     @overload
@@ -799,7 +893,7 @@ class _BitwiseRules(Generic[_ShapeT_co, _DTypeT_co]):
         self: _BitwiseRules[_UnknownShape, Any], other: Any, /
     ) -> TypedArray[_AnyShape, Any]: ...
     @overload
-    def __call__(self, other: bool, /) -> TypedArray[_ShapeT_co, _DTypeT_co]: ...
+    def __call__(self, other: bool, /) -> TypedArray[_ShapeT_co, _DType]: ...
     @overload
     def __call__[T: np.integer](
         self: _BitwiseRules[Any, np.dtype[T]], other: int, /

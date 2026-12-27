@@ -33,8 +33,10 @@ typecheck = [
 ]
 
 [tool.basedpyright]
+enableTypeIgnoreComments = true
 reportAny = false
 reportExplicitAny = false
+reportIgnoreCommentWithoutRule = false
 reportUnusedCallResult = false
 reportUnusedParameter = false
 

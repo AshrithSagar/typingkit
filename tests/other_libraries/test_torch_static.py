@@ -8,6 +8,7 @@ What type checkers see for operations on tensors, against what PyTorch returns. 
 
 # mypy: warn-unused-ignores
 # pyright: reportUnnecessaryTypeIgnoreComment = true, reportUnusedExpression = false
+# pyright: reportUnusedVariable = false
 
 from typing import TYPE_CHECKING, Any, TypeAlias
 from typing import Literal as L
@@ -178,15 +179,15 @@ def test_matmul_of_batches() -> None:
 def test_matmul_reports_sizes_that_differ() -> None:
     # Type checkers have to report these, or they complain about the unused comment
     with pytest.raises(RuntimeError):
-        matrix @ matrix  # type: ignore[arg-type]
+        matrix @ matrix  # type: ignore
     with pytest.raises(RuntimeError):
-        matrix.T @ vector  # type: ignore[arg-type]
+        matrix.T @ vector  # type: ignore
     with pytest.raises(RuntimeError):
-        vector @ matrix  # type: ignore[arg-type]
+        vector @ matrix  # type: ignore
     with pytest.raises(RuntimeError):
-        cube @ vector  # type: ignore[arg-type]
+        cube @ vector  # type: ignore
     with pytest.raises(RuntimeError):
-        cube @ cube  # type: ignore[arg-type]
+        cube @ cube  # type: ignore
 
 
 def test_transposed() -> None:

@@ -3,6 +3,12 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
+## 0.4.0
+
+- Fix type checkers other than Mypy and Pyright, which reported products with a size of `int`, such as `vector @ sizes`.
+  Mypy, Pyright, basedpyright, ty, Pyrefly and zuban now agree on every rule for operations.
+- Fix the static types of `TypedTensor` methods in ty and Pyrefly, where its methods `int` and `bool` hid the types of the same name.
+
 ## 0.3.0
 
 - **Breaking:** remove the old names `TypedList`, `TypedDict`, `TypedSequence` and `TypedMapping`, and `TypedListOptions` and `TypedDictOptions`.
