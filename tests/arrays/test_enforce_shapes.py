@@ -9,8 +9,9 @@ import asyncio
 import inspect
 import typing
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Any, Literal, Optional
+from typing import Any, Generic, Literal, Optional
 
 import numpy as np
 import pytest
@@ -43,6 +44,7 @@ from typingkit.numpy.dims import Add, Mul
 
 M = TypeVar("M", bound=int, default=int)
 N = TypeVar("N", bound=int, default=int)
+A: Any = TypedNDArray
 
 
 def zeros(*shape: int) -> TypedNDArray[Any, Any]:
@@ -57,6 +59,54 @@ def add(a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]]) -> str:
 @enforce_shapes
 def grow(a: TypedNDArray[tuple[N]]) -> TypedNDArray[tuple[N]]:
     return zeros(a.shape[0] + 1)
+
+
+class TestArrays:
+    @pytest.mark.parametrize(
+        ("size", "good", "bad"),
+        [
+            (Literal[3], 3, 4),
+            (Literal[3, 5], 5, 4),
+            (Add[Literal[1], Literal[2]], 3, 4),
+            (Add[Literal[1, 2], Literal[2]], 4, 5),
+        ],
+        ids=str,
+    )
+    def test_fixed_sizes(self, size: Any, good: int, bad: int) -> None:
+        def f(a: Any, returned: int) -> Any:
+            return zeros(returned)
+
+        f.__annotations__["a"] = f.__annotations__["return"] = A[tuple[size]]
+        f = enforce_shapes(f)
+        assert f(zeros(good), good).shape == (good,)
+        with pytest.raises(DimensionError, match="parameter `a`"):
+            f(zeros(bad), good)
+        with pytest.raises(DimensionError, match="return value"):
+            f(zeros(good), bad)
+
+    def test_same_typevar_in_two_parameters(self) -> None:
+        assert add(zeros(3), zeros(3)) == "called"
+        assert add(zeros(4), b=zeros(4)) == "called"  # Another call, so other sizes
+        assert add(b=zeros(0), a=zeros(0)) == "called"
+        for wrong in (0, 4):
+            with pytest.raises(DimensionError):
+                add(zeros(3), zeros(wrong))
+            with pytest.raises(DimensionError):
+                add(b=zeros(3), a=zeros(wrong))
+
+    def test_same_typevar_in_the_return_value(self) -> None:
+        with pytest.raises(DimensionError, match="return value"):
+            grow(zeros(3))
+
+    @pytest.mark.parametrize("size", [0, 3])
+    def test_arrays_made_in_the_function(self, size: int) -> None:
+        @enforce_shapes
+        def f(a: TypedNDArray[tuple[N]], size: int) -> None:
+            TypedNDArray[tuple[N]](np.zeros(size))
+
+        f(zeros(size), size)
+        with pytest.raises(DimensionError):
+            f(zeros(size), 5)
 
 
 class TestOptions:
@@ -133,6 +183,14 @@ class TestDType:
         f(np.ones(3, np.int64))
         with pytest.raises(DTypeError):
             f(np.ones(3))  # type: ignore[arg-type]
+
+    def test_any_shape(self) -> None:
+        @enforce_shapes
+        def f(a: TypedNDArray[Any, np.dtype[np.float64]]) -> None: ...
+
+        f(zeros(2, 3))
+        with pytest.raises(DTypeError):
+            f(A(np.ones(2, int)))
 
     def test_scoped_validate_dtype_off(self) -> None:
         with NDArrayOptions.scoped(validate_dtype=False):
@@ -323,7 +381,41 @@ class TestContainers:
 
 
 class TestInstance:
-    """Only the ``self`` of a method keeps sizes between calls."""
+    """Only the ``self`` of a method keeps sizes between calls, for its class TypeVars."""
+
+    class Space(Generic[N]):
+        @enforce_shapes
+        def add(self, a: TypedNDArray[tuple[N]]) -> None: ...
+
+        @enforce_shapes
+        def other(self, a: TypedNDArray[tuple[M]]) -> None: ...
+
+    def test_keeps_sizes(self) -> None:
+        first: Any = self.Space()
+        second: Any = self.Space()
+        first.add(zeros(3))
+        second.add(zeros(4))
+        first.other(zeros(4))
+        first.other(zeros(5))
+        with pytest.raises(DimensionError):
+            first.add(zeros(4))
+        with ThreadPoolExecutor(1) as pool, pytest.raises(DimensionError):
+            pool.submit(first.add, zeros(4)).result()
+
+    def test_without_weak_references(self) -> None:
+        class Slotted(Generic[N]):
+            __slots__ = ()
+
+            @enforce_shapes
+            def add(
+                self, a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]]
+            ) -> None: ...
+
+        slotted: Any = Slotted()
+        slotted.add(zeros(3), zeros(3))
+        slotted.add(zeros(4), zeros(4))  # Nothing is kept
+        with pytest.raises(DimensionError):
+            slotted.add(zeros(3), zeros(4))
 
     def test_first_argument_of_a_function(self) -> None:
         @enforce_shapes

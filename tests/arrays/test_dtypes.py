@@ -8,8 +8,11 @@ from typing import Any
 
 import numpy as np
 import pytest
+from typing_extensions import TypeVar
 
 from typingkit.numpy import DTypeError, TypedNDArray
+
+T = TypeVar("T", bound=np.generic)
 
 
 @pytest.mark.parametrize(
@@ -54,3 +57,18 @@ def test_rejected(expected: Any, actual: Any) -> None:
     Array = TypedNDArray[tuple[int], np.dtype[expected]]
     with pytest.raises(DTypeError):
         Array(np.empty(2, actual))
+
+
+def test_dtype_argument() -> None:
+    Array = TypedNDArray[tuple[int], np.dtype[np.int32]]
+    assert Array([1.5, 2.5], dtype=np.int32).tolist() == [1, 2]
+    with pytest.raises(DTypeError):
+        Array([1, 2], dtype=np.float64)
+
+
+def test_typevar() -> None:
+    Array: Any = TypedNDArray[tuple[int], np.dtype[T]]  # type: ignore[valid-type]
+    Array([1.5])
+    Array[np.int32](np.empty(2, np.int32))
+    with pytest.raises(DTypeError):
+        Array[np.int32](np.empty(2))

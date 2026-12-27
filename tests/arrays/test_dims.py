@@ -11,7 +11,6 @@ Runtime evaluation of type-level dimension arithmetic.
 
 from typing import Any, Generic, Literal
 
-import numpy as np
 import pytest
 from typing_extensions import TypeVar
 
@@ -33,7 +32,6 @@ from typingkit.numpy._typed.dimexpr import (
     _resolve_dim,
 )
 from typingkit.numpy._typed.helpers import EIGHT, FIVE, FOUR, ONE, THREE, TWO
-from typingkit.numpy._typed.ndarray import ShapeError, TypedNDArray
 
 N = TypeVar("N", bound=int, default=int)
 
@@ -84,20 +82,3 @@ class TestEvaluation:
         resolved = _resolve_dim(Sub[N, TWO])
         assert not isinstance(resolved, int)
         assert resolved.__parameters__ == (N,)
-
-
-class TestShapeValidation:
-    @pytest.mark.parametrize("dim", [Sub[FIVE, TWO], MinusOne[FOUR]], ids=str)
-    def test_shape_is_enforced(self, dim: Any) -> None:
-        Array: Any = TypedNDArray[tuple[dim]]
-        assert Array(np.zeros(3)).shape == (3,)
-        with pytest.raises(ShapeError):
-            Array(np.zeros(99))
-
-    @pytest.mark.parametrize("dim", [Literal[3, 4], Add[Literal[1, 2], TWO]], ids=str)
-    def test_any_allowed_value_is_accepted(self, dim: Any) -> None:
-        Array: Any = TypedNDArray[tuple[dim]]
-        assert Array(np.zeros(3)).shape == (3,)
-        assert Array(np.zeros(4)).shape == (4,)
-        with pytest.raises(ShapeError, match="expected one of {3, 4}, got 5"):
-            Array(np.zeros(5))
