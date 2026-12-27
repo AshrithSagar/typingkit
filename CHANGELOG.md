@@ -3,6 +3,10 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
+## 0.2.24
+
+- Type checkers follow shapes through `@` with 3 dimensions, which are stacks of matrices.
+
 ## 0.2.23
 
 - Fix `SizedDeque` with several lengths, such as `SizedDeque[Literal[2, 5], int]`, which dropped items beyond the lowest of them.

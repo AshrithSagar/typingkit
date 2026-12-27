@@ -214,7 +214,7 @@ reveal_type(a > 0)  # TypedNDArray[tuple[Literal[2], Literal[3]], dtype[bool]]
 | ----------------------------------------------- | --------------------------------------------------------------------------- |
 | Arithmetic, comparisons, `&`, `\|` and `^`      | The shape, with a number or an array of the same shape                      |
 | The same, when broadcasting                     | The number of dimensions, if both have 1 or both have 2                     |
-| `@`                                             | The shape, for 1 and 2 dimensions                                           |
+| `@`                                             | The shape, for up to 3 dimensions                                           |
 | `T`, `mT` and `transpose()`                     | The shape, for up to 3 dimensions                                           |
 | `sum`, `mean`, `max` and others, with an `axis` | The shape, for 2 and 3 dimensions                                           |
 | Functions such as `np.exp`, and `reshape`       | Not the shape. Wrap the result in the type you expect, which also checks it |

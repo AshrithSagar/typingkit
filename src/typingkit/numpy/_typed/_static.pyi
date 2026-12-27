@@ -52,8 +52,11 @@ _K = TypeVar("_K", bound=int)
 _M_co = TypeVar("_M_co", bound=int, covariant=True)
 _N_co = TypeVar("_N_co", bound=int, covariant=True)
 
-# There are no rules for more than 2 dimensions
-_ManyDims: TypeAlias = tuple[int, int, int, *tuple[int, ...]]
+# Not covariant, so that two batches have to be of one size. Others may broadcast.
+_B = TypeVar("_B", bound=int)
+
+# There are no rules for more than 3 dimensions
+_ManyDims: TypeAlias = tuple[int, int, int, int, *tuple[int, ...]]
 
 class _MatMulUnknown:
     def __call__(self, other: Any, /) -> Any: ...
@@ -78,6 +81,14 @@ class _MatrixMatMul(Generic[_M_co, _K, _DTypeT_co]):
         self, other: np.ndarray[tuple[_K, N], Any], /
     ) -> TypedNDArray[tuple[_M_co, N], Any]: ...
     @overload
+    def __call__[B: int, N: int, D: np.dtype](
+        self: _MatrixMatMul[Any, Any, D], other: np.ndarray[tuple[B, _K, N], D], /
+    ) -> TypedNDArray[tuple[B, _M_co, N], D]: ...
+    @overload
+    def __call__[B: int, N: int](
+        self, other: np.ndarray[tuple[B, _K, N], Any], /
+    ) -> TypedNDArray[tuple[B, _M_co, N], Any]: ...
+    @overload
     def __call__(self, other: np.ndarray[_ManyDims, Any] | list[Any], /) -> Any: ...
 
 class _VectorMatMul(Generic[_K, _DTypeT_co]):
@@ -100,6 +111,54 @@ class _VectorMatMul(Generic[_K, _DTypeT_co]):
         self, other: np.ndarray[tuple[_K, N], Any], /
     ) -> TypedNDArray[tuple[N], Any]: ...
     @overload
+    def __call__[B: int, N: int, D: np.dtype](
+        self: _VectorMatMul[Any, D], other: np.ndarray[tuple[B, _K, N], D], /
+    ) -> TypedNDArray[tuple[B, N], D]: ...
+    @overload
+    def __call__[B: int, N: int](
+        self, other: np.ndarray[tuple[B, _K, N], Any], /
+    ) -> TypedNDArray[tuple[B, N], Any]: ...
+    @overload
+    def __call__(self, other: np.ndarray[_ManyDims, Any] | list[Any], /) -> Any: ...
+
+class _BatchMatMul(Generic[_B, _M_co, _K, _DTypeT_co]):
+    """A stack of matrices."""
+
+    @overload
+    def __call__(self, other: np.ndarray[_UnknownShape, Any], /) -> Any: ...
+    @overload
+    def __call__[D: np.dtype](
+        self: _BatchMatMul[Any, Any, Any, D], other: np.ndarray[tuple[_K], D], /
+    ) -> TypedNDArray[tuple[_B, _M_co], D]: ...
+    @overload
+    def __call__(
+        self, other: np.ndarray[tuple[_K], Any], /
+    ) -> TypedNDArray[tuple[_B, _M_co], Any]: ...
+    @overload
+    def __call__[N: int, D: np.dtype](
+        self: _BatchMatMul[Any, Any, Any, D], other: np.ndarray[tuple[_K, N], D], /
+    ) -> TypedNDArray[tuple[_B, _M_co, N], D]: ...
+    @overload
+    def __call__[N: int](
+        self, other: np.ndarray[tuple[_K, N], Any], /
+    ) -> TypedNDArray[tuple[_B, _M_co, N], Any]: ...
+    @overload
+    def __call__[N: int, D: np.dtype](
+        self: _BatchMatMul[_B, Any, Any, D], other: np.ndarray[tuple[_B, _K, N], D], /
+    ) -> TypedNDArray[tuple[_B, _M_co, N], D]: ...
+    @overload
+    def __call__[N: int](
+        self, other: np.ndarray[tuple[_B, _K, N], Any], /
+    ) -> TypedNDArray[tuple[_B, _M_co, N], Any]: ...
+    @overload
+    def __call__[N: int, D: np.dtype](
+        self: _BatchMatMul[Any, Any, Any, D], other: np.ndarray[tuple[int, _K, N], D], /
+    ) -> TypedNDArray[tuple[int, _M_co, N], D]: ...
+    @overload
+    def __call__[N: int](
+        self, other: np.ndarray[tuple[int, _K, N], Any], /
+    ) -> TypedNDArray[tuple[int, _M_co, N], Any]: ...
+    @overload
     def __call__(self, other: np.ndarray[_ManyDims, Any] | list[Any], /) -> Any: ...
 
 class _MatMul:
@@ -115,6 +174,10 @@ class _MatMul:
     def __get__[M: int, K: int, D: np.dtype](
         self, obj: StaticNDArray[tuple[M, K], D], owner: Any = ..., /
     ) -> _MatrixMatMul[M, K, D]: ...
+    @overload
+    def __get__[B: int, M: int, K: int, D: np.dtype](
+        self, obj: StaticNDArray[tuple[B, M, K], D], owner: Any = ..., /
+    ) -> _BatchMatMul[B, M, K, D]: ...
     @overload
     def __get__(
         self, obj: StaticNDArray[_SomeShape, Any], owner: Any = ..., /
@@ -134,6 +197,14 @@ class _MatrixRMatMul(Generic[_K, _N_co, _DTypeT_co]):
         self: _MatrixRMatMul[int, Any, Any], other: np.ndarray[tuple[int], Any], /
     ) -> TypedNDArray[tuple[_N_co], Any]: ...
     @overload
+    def __call__[B: int, M: int, D: np.dtype](
+        self: _MatrixRMatMul[int, Any, D], other: np.ndarray[tuple[B, M, int], D], /
+    ) -> TypedNDArray[tuple[B, M, _N_co], D]: ...
+    @overload
+    def __call__[B: int, M: int](
+        self: _MatrixRMatMul[int, Any, Any], other: np.ndarray[tuple[B, M, int], Any], /
+    ) -> TypedNDArray[tuple[B, M, _N_co], Any]: ...
+    @overload
     def __call__(self, other: list[Any], /) -> Any: ...
 
 class _VectorRMatMul(Generic[_K, _DTypeT_co]):
@@ -150,6 +221,58 @@ class _VectorRMatMul(Generic[_K, _DTypeT_co]):
         self: _VectorRMatMul[int, Any], other: np.ndarray[tuple[int], Any], /
     ) -> Any: ...
     @overload
+    def __call__[B: int, M: int, D: np.dtype](
+        self: _VectorRMatMul[int, D], other: np.ndarray[tuple[B, M, int], D], /
+    ) -> TypedNDArray[tuple[B, M], D]: ...
+    @overload
+    def __call__[B: int, M: int](
+        self: _VectorRMatMul[int, Any], other: np.ndarray[tuple[B, M, int], Any], /
+    ) -> TypedNDArray[tuple[B, M], Any]: ...
+    @overload
+    def __call__(self, other: list[Any], /) -> Any: ...
+
+class _BatchRMatMul(Generic[_B, _K, _N_co, _DTypeT_co]):
+    @overload
+    def __call__[D: np.dtype](
+        self: _BatchRMatMul[Any, int, Any, D], other: np.ndarray[tuple[int], D], /
+    ) -> TypedNDArray[tuple[_B, _N_co], D]: ...
+    @overload
+    def __call__(
+        self: _BatchRMatMul[Any, int, Any, Any], other: np.ndarray[tuple[int], Any], /
+    ) -> TypedNDArray[tuple[_B, _N_co], Any]: ...
+    @overload
+    def __call__[M: int, D: np.dtype](
+        self: _BatchRMatMul[Any, int, Any, D], other: np.ndarray[tuple[M, int], D], /
+    ) -> TypedNDArray[tuple[_B, M, _N_co], D]: ...
+    @overload
+    def __call__[M: int](
+        self: _BatchRMatMul[Any, int, Any, Any],
+        other: np.ndarray[tuple[M, int], Any],
+        /,
+    ) -> TypedNDArray[tuple[_B, M, _N_co], Any]: ...
+    @overload
+    def __call__[M: int, D: np.dtype](
+        self: _BatchRMatMul[_B, int, Any, D], other: np.ndarray[tuple[_B, M, int], D], /
+    ) -> TypedNDArray[tuple[_B, M, _N_co], D]: ...
+    @overload
+    def __call__[M: int](
+        self: _BatchRMatMul[_B, int, Any, Any],
+        other: np.ndarray[tuple[_B, M, int], Any],
+        /,
+    ) -> TypedNDArray[tuple[_B, M, _N_co], Any]: ...
+    @overload
+    def __call__[M: int, D: np.dtype](
+        self: _BatchRMatMul[Any, int, Any, D],
+        other: np.ndarray[tuple[int, M, int], D],
+        /,
+    ) -> TypedNDArray[tuple[int, M, _N_co], D]: ...
+    @overload
+    def __call__[M: int](
+        self: _BatchRMatMul[Any, int, Any, Any],
+        other: np.ndarray[tuple[int, M, int], Any],
+        /,
+    ) -> TypedNDArray[tuple[int, M, _N_co], Any]: ...
+    @overload
     def __call__(self, other: list[Any], /) -> Any: ...
 
 class _RMatMul:
@@ -165,6 +288,10 @@ class _RMatMul:
     def __get__[K: int, N: int, D: np.dtype](
         self, obj: StaticNDArray[tuple[K, N], D], owner: Any = ..., /
     ) -> _MatrixRMatMul[K, N, D]: ...
+    @overload
+    def __get__[B: int, K: int, N: int, D: np.dtype](
+        self, obj: StaticNDArray[tuple[B, K, N], D], owner: Any = ..., /
+    ) -> _BatchRMatMul[B, K, N, D]: ...
     @overload
     def __get__(
         self, obj: StaticNDArray[_SomeShape, Any], owner: Any = ..., /

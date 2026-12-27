@@ -12,6 +12,7 @@ At runtime, typingkit checks the value against that same type.
 # pyright: reportUnnecessaryTypeIgnoreComment = true, reportUnusedExpression = false
 
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
+from typing import Literal as L
 
 import numpy as np
 import pytest
@@ -198,7 +199,7 @@ def test_matmul() -> None:
     assert_type(sizes @ vector, TypedNDArray[tuple[int], F64])
     assert_type(vector @ sizes.T, TypedNDArray[tuple[int], Any])
     assert_type(matrix @ (vector * 1 + sizes).T, Any)
-    assert_type(matrix @ np.ones((5, 3, 2)), Any)
+    assert_type(matrix @ np.ones((5, 4, 3, 2)), Any)
     assert_type(matrix @ [1, 2, 3], Any)
     assert_type([1, 2] @ matrix, Any)
 
@@ -213,6 +214,38 @@ def test_matmul_reports_sizes_that_differ() -> None:
         vector @ matrix  # type: ignore[arg-type]
     with pytest.raises(ValueError):
         vector @ column  # type: ignore[arg-type]
+
+
+def test_matmul_of_batches() -> None:
+    last = TypedNDArray[tuple[L[4]], F64](np.ones(4))
+    right = TypedNDArray[tuple[L[4], L[5]], F64](np.ones((4, 5)))
+    left = TypedNDArray[tuple[L[6], L[3]], F64](np.ones((6, 3)))
+    other = TypedNDArray[tuple[L[1], L[4], L[5]], F64](np.ones((1, 4, 5)))
+    cubes = TypedNDArray[tuple[int, int, int], F64](np.ones((2, 3, 4)))
+    thirds = TypedNDArray[tuple[L[2], L[3], L[4]], F32](np.ones((2, 3, 4), np.float32))
+
+    assert_type(cube @ last, TypedNDArray[tuple[L[2], L[3]], F64])
+    assert_type(cube @ right, TypedNDArray[tuple[L[2], L[3], L[5]], F64])
+    assert_type(cube @ cube.mT, TypedNDArray[tuple[L[2], L[3], L[3]], F64])
+    assert_type(cube @ other, TypedNDArray[tuple[int, L[3], L[5]], F64])
+    assert_type(left @ cube, TypedNDArray[tuple[L[2], L[6], L[4]], F64])
+    assert_type(vector @ cube, TypedNDArray[tuple[L[2], L[4]], F64])
+    assert_type(cube @ thirds.mT, TypedNDArray[tuple[L[2], L[3], L[3]], Any])
+
+    assert_type(cubes @ last, TypedNDArray[tuple[int, int], F64])
+    assert_type(cubes @ cube.mT, TypedNDArray[tuple[int, int, L[3]], F64])
+    assert_type(cube @ cubes.mT, TypedNDArray[tuple[int, L[3], int], F64])
+    assert_type(left @ cubes, TypedNDArray[tuple[int, L[6], int], F64])
+    assert_type(vector @ cubes, TypedNDArray[tuple[int, int], F64])
+
+    with pytest.raises(ValueError):
+        cube @ cube  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        cube @ vector  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        matrix @ cube.mT  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        last @ cube  # type: ignore[arg-type]
 
 
 def test_matmul_of_typevars() -> None:
