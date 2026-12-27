@@ -13,7 +13,7 @@ from typing import Any, Self, cast, override
 
 from typing_extensions import TypeVar
 
-from typingkit.core._options import RuntimeOptions
+from typingkit.core._container import SizedOptions
 from typingkit.core._validators import (
     ItemError,
     LengthError,
@@ -34,9 +34,8 @@ Item = TypeVar("Item", default=Any)
 
 
 @dataclass(frozen=True)
-class SizedTupleOptions(RuntimeOptions):
-    validate_length: bool = True
-    validate_item_type: bool = True
+class SizedTupleOptions(SizedOptions):
+    """Options of ``SizedTuple``."""
 
 
 class SizedTuple(

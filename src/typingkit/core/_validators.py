@@ -6,6 +6,7 @@ Runtime validators
 
 import numbers
 from collections.abc import Iterable, Sized
+from functools import lru_cache
 from types import NoneType
 from typing import Any, Literal, NoReturn, TypeVar, get_args, get_origin
 
@@ -32,6 +33,7 @@ class LengthError(Exception):
 type LengthConstraint = tuple[tuple[int, int | None], ...] | None
 
 
+@lru_cache(maxsize=1024, typed=True)
 def length_constraint(length: Any) -> LengthConstraint:
     """
     Normalise a length annotation: a concrete ``int``, ``Literal[...]``, a size limit

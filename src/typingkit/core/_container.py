@@ -1,0 +1,148 @@
+"""
+Containers
+=======
+What the ``Sized`` containers share: their options, and how the mutable ones keep to
+their type after they are created.
+"""
+# src/typingkit/core/_container.py
+
+# pyright: reportPrivateUsage = false
+
+import copy
+from collections.abc import Collection, Iterable
+from dataclasses import dataclass
+from types import GenericAlias
+from typing import Any, NamedTuple, Self, cast
+
+from typingkit.core._options import RuntimeOptions
+from typingkit.core._validators import (
+    LengthConstraint,
+    check_length,
+    length_constraint,
+    validate_items,
+)
+from typingkit.core.generics import (
+    RuntimeGeneric,
+    get_runtime_args,
+    propagate_runtime,
+)
+
+__all__ = [
+    "SizedOptions",
+    "MutableSizedOptions",
+    "MutableContainer",
+]
+
+
+@dataclass(frozen=True)
+class SizedOptions(RuntimeOptions):
+    """Options of every ``Sized`` container."""
+
+    validate_length: bool = True
+    validate_item_type: bool = True
+
+
+@dataclass(frozen=True)
+class MutableSizedOptions(SizedOptions):
+    """
+    Options of the mutable containers.
+
+    validate_mutation : bool
+        Whether changes are checked too, or only the initial contents.
+    """
+
+    validate_mutation: bool = True
+
+
+class Binding(NamedTuple):
+    """What a container was specialised with."""
+
+    length: LengthConstraint
+    item_types: tuple[Any, ...]
+
+
+class MutableContainer:
+    """
+    Mixin for a ``RuntimeGeneric`` that remembers what a container was specialised with, so that changes can be
+    checked. Each change is checked before it is made, so a rejected one has no effect.
+
+    A container that wasn't specialised, such as ``SizedList([1, 2])``, isn't bound, and
+    changes like the builtin it extends.
+    """
+
+    _binding: Binding | None = None
+
+    def __runtime_generic_post_init__(self, alias: GenericAlias) -> None:
+        validated = cast("RuntimeGeneric[Any]", self)._runtime_validated
+        super().__runtime_generic_post_init__(alias)  # type: ignore[misc]  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+        if not validated and self._options().validate:
+            length, *item_types = get_runtime_args(alias)
+            self._bind(Binding(length_constraint(length), tuple(item_types)))
+
+    def _options(self) -> RuntimeOptions:
+        return cast("RuntimeGeneric[Any]", self).__runtime_generic_options__()
+
+    def _bind(self, binding: Binding) -> None:
+        self._binding = binding
+
+    # ── Checking changes ──────────────────────────────────────────────────────
+
+    def _check_change(
+        self, length: int | None = None, items: Collection[Any] = (), start: int = 0
+    ) -> None:
+        """
+        Check a change that results in ``length`` items, None if it stays the same, and
+        adds ``items``, the first of them at index ``start``.
+        """
+        binding = self._binding
+        if binding is None:
+            return
+        opts = self._options()
+        if not (opts.validate and getattr(opts, "validate_mutation", True)):
+            return
+        if length is not None and getattr(opts, "validate_length", True):
+            check_length(length, binding.length)
+        if items:
+            if getattr(opts, "validate_item_type", True):
+                self._check_items(items, binding.item_types, start)
+            if opts.propagate:
+                self._propagate_items(items, binding.item_types)
+
+    def _check_items(
+        self, items: Iterable[Any], item_types: tuple[Any, ...], start: int
+    ) -> None:
+        validate_items(items, item_types[0], start)
+
+    def _propagate_items(
+        self, items: Iterable[Any], item_types: tuple[Any, ...]
+    ) -> None:
+        for item in items:
+            propagate_runtime(item, item_types[0])
+
+    # ── Copying ───────────────────────────────────────────────────────────────
+
+    # The defaults restore the binding first, then add items to the empty container
+
+    def _dump(self) -> Any:
+        """The contents, as a builtin."""
+        raise NotImplementedError
+
+    def _load(self, contents: Any) -> None:
+        """Set the contents of a new container, without checks."""
+        raise NotImplementedError
+
+    def __copy__(self) -> Self:
+        new = type(self).__new__(type(self))
+        new.__dict__.update(self.__dict__)
+        new._load(self._dump())
+        return new
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> Self:
+        new = type(self).__new__(type(self))
+        memo[id(self)] = new
+        for name, value in self.__dict__.items():
+            new.__dict__[name] = (
+                value if name == "_binding" else copy.deepcopy(value, memo)
+            )
+        new._load(copy.deepcopy(self._dump(), memo))
+        return new

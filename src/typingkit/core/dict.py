@@ -14,14 +14,18 @@ from typing import TYPE_CHECKING, Any, Self, cast, overload, override
 from typing_extensions import TypeVar
 
 from typingkit._deprecated import deprecated_names
-from typingkit.core._options import RuntimeOptions
+from typingkit.core._container import MutableContainer, MutableSizedOptions
 from typingkit.core._validators import (
     ItemError,
     LengthError,
     validate_length,
     validate_mapping,
 )
-from typingkit.core.generics import RuntimeGeneric, get_runtime_args
+from typingkit.core.generics import (
+    RuntimeGeneric,
+    get_runtime_args,
+    propagate_runtime,
+)
 
 __all__ = [
     "SizedDict",
@@ -38,15 +42,15 @@ IMMUTABLES = (int, float, str, bool, tuple, frozenset, bytes, type(None))
 
 
 @dataclass(frozen=True)
-class SizedDictOptions(RuntimeOptions):
-    validate_length: bool = True
-    validate_item_type: bool = True  # Of both keys and values
+class SizedDictOptions(MutableSizedOptions):
+    """Options of ``SizedDict``. ``validate_item_type`` is for both keys and values."""
 
 
 _DEFAULT_DICT_OPTIONS = SizedDictOptions()
 
 
 class SizedDict(
+    MutableContainer,
     RuntimeGeneric[Length, Key, Value],
     dict[Key, Value],
     options=_DEFAULT_DICT_OPTIONS,
@@ -91,6 +95,82 @@ class SizedDict(
     @property
     def length(self) -> Length:
         return self.__len__()
+
+    # ── Changes ───────────────────────────────────────────────────────────────
+
+    @override
+    def _check_items(
+        self, items: Iterable[Any], item_types: tuple[Any, ...], start: int
+    ) -> None:
+        validate_mapping(items, *item_types)
+
+    @override
+    def _propagate_items(
+        self, items: Iterable[Any], item_types: tuple[Any, ...]
+    ) -> None:
+        for pair in items:
+            for item, item_type in zip(pair, item_types):
+                propagate_runtime(item, item_type)
+
+    @override
+    def __setitem__(self, key: Key, value: Value, /) -> None:
+        self._check_change(len(self) + (key not in self), ((key, value),))
+        super().__setitem__(key, value)
+
+    @override
+    def __delitem__(self, key: Key, /) -> None:
+        if key in self:  # Otherwise let it raise the usual KeyError
+            self._check_change(len(self) - 1)
+        super().__delitem__(key)
+
+    @override
+    def update(self, *args: Any, **kwargs: Any) -> None:
+        new = cast("dict[Key, Value]", dict(*args, **kwargs))
+        added = sum(key not in self for key in new)
+        self._check_change(len(self) + added, new.items())
+        super().update(new)
+
+    @override
+    def __ior__(self, value: Any, /) -> Self:  # type: ignore[misc, override]
+        self.update(value)
+        return self
+
+    @override
+    def setdefault(self, key: Key, default: Any = None, /) -> Any:
+        if key not in self:
+            self[key] = default
+        return self[key]
+
+    @override
+    def pop(self, key: Key, /, *default: Any) -> Any:
+        if key in self:
+            self._check_change(len(self) - 1)
+        return super().pop(key, *default)
+
+    @override
+    def popitem(self) -> tuple[Key, Value]:
+        if len(self):
+            self._check_change(len(self) - 1)
+        return super().popitem()
+
+    @override
+    def clear(self) -> None:
+        self._check_change(0)
+        super().clear()
+
+    # ── Copying ───────────────────────────────────────────────────────────────
+
+    @override
+    def _dump(self) -> dict[Key, Value]:
+        return dict(self)
+
+    @override
+    def _load(self, contents: dict[Key, Value]) -> None:
+        super().update(contents)
+
+    @override
+    def copy(self) -> Self:
+        return self.__copy__()
 
     @overload
     @classmethod

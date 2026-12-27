@@ -7,6 +7,7 @@ TypingKit core
 from typing import TYPE_CHECKING
 
 from typingkit._deprecated import deprecated_names
+from typingkit.core._container import MutableSizedOptions, SizedOptions
 from typingkit.core._options import (
     RuntimeOptions,
     reset_global_default_runtime_options,
@@ -24,6 +25,8 @@ from typingkit.core.tuple import SizedTuple, SizedTupleOptions
 __all__ = [
     "RuntimeGeneric",
     "RuntimeOptions",
+    "SizedOptions",
+    "MutableSizedOptions",
     "set_global_default_runtime_options",
     "reset_global_default_runtime_options",
     "SizedList",
