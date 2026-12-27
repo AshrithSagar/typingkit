@@ -57,7 +57,7 @@ Linear()(torch.ones(4), torch.ones(2, 3))  # Raises: DimensionError
 
 ## Type checkers
 
-Mypy and Pyright follow the shapes of a `TypedTensor` through operations on it:
+Mypy and Pyright follow the shapes of a `TypedTensor` or `TypedArray` through operations on it:
 
 ```python
 from typing import reveal_type
@@ -73,12 +73,12 @@ reveal_type(a.unsqueeze(0).softmax(dim=-1))  # TypedTensor[tuple[Literal[1], Lit
 They report products of sizes that can't match, such as `a @ a`.
 The [table for NumPy](../USAGE.md#shapes-in-type-checkers) applies here too, with these differences:
 
-- Reductions without a `dim` give a tensor with the shape `()`.
-- `max`, `min` and `median` with a `dim` give both `values` and `indices` a shape.
-- The shape also stays known through `clone`, `detach`, `to`, `float`, `exp`, `relu`, `softmax` and others like them.
+- Reductions without a `dim` or `axis` give a tensor with the shape `()`.
+- In PyTorch, `max`, `min` and `median` with a `dim` give both `values` and `indices` a shape.
+- In PyTorch, the shape also stays known through `clone`, `detach`, `to`, `float`, `exp`, `relu`, `softmax` and others like them.
 - `reshape` and `view` only tell the number of dimensions.
 
-Anything else gives a plain `torch.Tensor`: functions such as `torch.cat`, indexing, modules, or an operation with a plain tensor.
+Anything else gives a plain `torch.Tensor` or `jax.Array`: functions such as `torch.cat` and `jnp.exp`, indexing, modules, or an operation with a plain tensor.
 Wrap the result in the type you expect, which also checks it.
 
 ## Dtypes
@@ -117,5 +117,3 @@ Under `jax.vmap`, it sees the shape of one example.
 
 - `torch.compile` runs the check, but outside of the compiled code, so `fullgraph=True` raises an error.
   Check the tensors around the compiled function instead, as in `enforce_shapes(torch.compile(f, fullgraph=True))`.
-- For JAX, type checkers know the shape of what `TypedArray[...](x)` returns, but not of the results of operations on it.
-  Wrap those again.

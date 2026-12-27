@@ -13,7 +13,7 @@ are known then, so they are checked all the same.
 """
 # src/typingkit/jax.py
 
-from typing import TYPE_CHECKING, Any, Generic, Self
+from typing import TYPE_CHECKING, Any, Self
 
 import jax.numpy  # type: ignore[import-not-found, unused-ignore]  # pyright: ignore[reportMissingImports]
 import numpy as np
@@ -44,8 +44,9 @@ __all__ = [
 ]
 
 if TYPE_CHECKING:
+    from typingkit.numpy._typed._static_jax import StaticArray  # pyright: ignore[reportMissingModuleSource]
 
-    class TypedArray(jax.Array, Generic[_ShapeT_co, _DTypeT_co]):  # type: ignore[misc, unused-ignore]  # pyright: ignore[reportUntypedBaseClass]
+    class TypedArray(StaticArray[_ShapeT_co, _DTypeT_co]):
         """A ``jax.Array`` with a shape and dtype."""
 
         def __new__(cls, array: jax.Array, /) -> Self: ...
