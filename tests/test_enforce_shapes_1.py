@@ -15,6 +15,7 @@ from typing_extensions import TypeVar
 
 from typingkit import core
 from typingkit.core import (
+    AtMost,
     ItemError,
     LengthError,
     RuntimeGeneric,
@@ -34,6 +35,7 @@ from typingkit.numpy import (
     TypedNDArray,
     enforce_shapes,
 )
+from typingkit.numpy.dims import Add, Mul
 
 M = TypeVar("M", bound=int, default=int)
 N = TypeVar("N", bound=int, default=int)
@@ -336,3 +338,99 @@ class TestInstance:
         instance.f(zeros(3))
         with pytest.raises(DimensionError):
             instance.f(zeros(4))
+
+
+class TestComputedSizes:
+    """Sizes computed from TypeVars are checked once those are bound."""
+
+    def test_return_value(self) -> None:
+        @enforce_shapes
+        def pad(
+            a: TypedNDArray[tuple[N]], size: int
+        ) -> TypedNDArray[tuple[Add[N, Literal[1]]]]:
+            return zeros(size)
+
+        assert pad(zeros(3), 4).shape == (4,)
+        with pytest.raises(
+            DimensionError, match=r"return value dimension 0.*expected 4, got 9"
+        ):
+            pad(zeros(3), 9)
+
+    def test_parameters_in_any_order(self) -> None:
+        @enforce_shapes
+        def f(
+            edges: TypedNDArray[tuple[Add[N, Literal[1]]]],
+            counts: TypedNDArray[tuple[N]],
+        ) -> None: ...
+
+        f(zeros(4), zeros(3))
+        with pytest.raises(DimensionError, match="parameter `edges`"):
+            f(zeros(3), zeros(3))
+
+    def test_two_typevars(self) -> None:
+        @enforce_shapes
+        def flatten(
+            a: TypedNDArray[tuple[M, N]], size: int
+        ) -> TypedNDArray[tuple[Mul[M, N]]]:
+            return zeros(size)
+
+        flatten(zeros(2, 3), 6)
+        with pytest.raises(DimensionError):
+            flatten(zeros(2, 3), 5)
+
+    def test_unbound_typevar(self) -> None:
+        @enforce_shapes
+        def f(a: TypedNDArray[tuple[Add[N, Literal[1]]]]) -> None: ...
+
+        f(zeros(9))
+
+    def test_limits(self) -> None:
+        @enforce_shapes
+        def head(
+            a: TypedNDArray[tuple[N]], size: int
+        ) -> TypedNDArray[tuple[AtMost[N]]]:
+            return zeros(size)
+
+        head(zeros(3), 2)
+        with pytest.raises(DimensionError, match="expected at most 3, got 4"):
+            head(zeros(3), 4)
+
+    def test_container(self) -> None:
+        @enforce_shapes
+        def f(
+            a: TypedNDArray[tuple[N]], xs: SizedList[Add[N, Literal[1]], int]
+        ) -> None: ...
+
+        f(zeros(2), SizedList([1, 2, 3]))
+        with pytest.raises(SizeError, match="expected 3, got 2"):
+            f(zeros(2), SizedList([1, 2]))
+
+    def test_class_level_typevar(self) -> None:
+        class Padder(RuntimeGeneric[N]):
+            @enforce_shapes
+            def fit(self, a: TypedNDArray[tuple[N]]) -> None: ...
+
+            @enforce_shapes
+            def pad(self, size: int) -> TypedNDArray[tuple[Add[N, Literal[1]]]]:
+                return zeros(size)
+
+        padder = Padder[int]()
+        padder.fit(zeros(3))
+        padder.pad(4)
+        with pytest.raises(DimensionError):
+            padder.pad(5)
+
+    def test_array_made_in_the_function(self) -> None:
+        @enforce_shapes
+        def f(a: TypedNDArray[tuple[N]], size: int) -> None:
+            TypedNDArray[tuple[Add[N, Literal[1]]]](np.zeros(size))
+
+        f(zeros(3), 4)
+        with pytest.raises(DimensionError, match="expected 4, got 5"):
+            f(zeros(3), 5)
+
+    def test_within_one_array(self) -> None:
+        Array: Any = TypedNDArray[tuple[N, Add[N, Literal[1]]]]  # type: ignore[valid-type]
+        Array(np.zeros((3, 4)))
+        with pytest.raises(DimensionError, match="Dimension 1: expected 4, got 3"):
+            Array(np.zeros((3, 3)))

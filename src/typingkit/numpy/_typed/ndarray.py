@@ -309,6 +309,7 @@ def _validate_shape_against_contexts(shape_spec: _AnyShape, actual: _Shape) -> N
         _active_class_context,
         _method_typevar_context,
     )
+    from typingkit.numpy._typed.dimexpr import computed_constraint, is_computed
 
     method_context = _method_typevar_context.get()
     class_context = _active_class_context.get()
@@ -335,6 +336,18 @@ def _validate_shape_against_contexts(shape_spec: _AnyShape, actual: _Shape) -> N
                 )
         else:
             typevar_bindings[dim] = actual_dim
+
+    # Dimensions computed from those, such as Add[N, Literal[1]]
+    for idx, (dim, actual_dim) in enumerate(zip(shape_spec, actual)):
+        if not is_computed(dim):
+            continue
+        constraint = computed_constraint(
+            dim, class_context | method_context | typevar_bindings
+        )
+        if constraint is not None and not is_length_allowed(actual_dim, constraint):
+            raise DimensionError(
+                f"Dimension {idx}: expected {describe_lengths(constraint)}, got {actual_dim}"
+            )
 
 
 ## ── Typed NDArray ─────────────────────────────────────────────────────────────

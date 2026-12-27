@@ -28,10 +28,19 @@ from typing_extensions import TypeVar
 
 from typingkit._compat import is_union_origin
 from typingkit.core._options import RuntimeOptions
-from typingkit.core._validators import SizeError
+from typingkit.core._validators import (
+    SizeError,
+    describe_lengths,
+    is_length_allowed,
+)
 from typingkit.core.dataclass import SizedDataclass
 from typingkit.core.generics import RuntimeGeneric, generic_member
-from typingkit.numpy._typed.dimexpr import DimExpr, _resolve_dim
+from typingkit.numpy._typed.dimexpr import (
+    DimExpr,
+    _resolve_dim,
+    computed_constraint,
+    is_computed,
+)
 from typingkit.numpy._typed.ndarray import (
     DimensionError,
     _validate_dtype,
@@ -133,6 +142,7 @@ class _Call:
         "owner_cls",
         "class_context",
         "method_context",
+        "computed",
     )
 
     def __init__(self, func_name: str, owner: Any) -> None:
@@ -140,13 +150,20 @@ class _Call:
         self.owner_cls: type = type(owner)
         self.class_context: dict[TypeVar, int] = _get_instance_class_context(owner)
         self.method_context: dict[TypeVar, int] = {}
+        # Sizes to check when every TypeVar is bound: what they are of, the annotated
+        # size, the actual one, and the error to raise
+        self.computed: list[tuple[str, Any, int, type[DimensionError | SizeError]]] = []
 
     @contextmanager
     def checks(self) -> Iterator[None]:
-        """If a check in the block fails, undo what the block bound to the instance."""
+        """
+        Check the computed sizes at the end of the block. If a check fails, undo what
+        the block bound to the instance.
+        """
         before = self.class_context.copy()
         try:
             yield
+            self._check_computed()
         except BaseException:
             self.class_context.clear()
             self.class_context.update(before)
@@ -196,6 +213,9 @@ class _Call:
     ) -> None:
         """Bind each TypeVar to its size, or compare it to the size it has already."""
         for index, (dim, actual) in enumerate(sizes):
+            what = f"{where} dimension {index}" if error is DimensionError else where
+            if is_computed(dim):
+                self.computed.append((what, dim, actual, error))
             if not isinstance(dim, TypeVar):
                 continue
             is_class_level = _is_class_level_typevar(dim, self.owner_cls)
@@ -203,12 +223,22 @@ class _Call:
             expected = context.setdefault(dim, actual)
             if actual != expected:
                 level = "class" if is_class_level else "method"
-                what = f"dimension {index}" if error is DimensionError else "size"
                 raise error(
-                    f"In {self.func_name}(...), {where} {what} [{dim}] "
+                    f"In {self.func_name}(...), {what} [{dim}] "
                     + f"expected {expected} ({level}-level binding), "
                     + f"got {actual}"
                 )
+
+    def _check_computed(self) -> None:
+        for what, dim, actual, error in self.computed:
+            sizes = self.class_context | self.method_context
+            constraint = computed_constraint(dim, sizes)
+            if constraint is not None and not is_length_allowed(actual, constraint):
+                raise error(
+                    f"In {self.func_name}(...), {what} "
+                    + f"expected {describe_lengths(constraint)}, got {actual}"
+                )
+        self.computed.clear()
 
 
 def _is_class_level_typevar(typevar: TypeVar, owner_cls: type) -> bool:

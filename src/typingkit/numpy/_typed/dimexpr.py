@@ -7,6 +7,7 @@ DimExpr
 # pyright: reportPrivateUsage = false
 
 import math
+from collections.abc import Mapping
 from itertools import product
 from typing import (
     Any,
@@ -21,6 +22,7 @@ from typing import (
 )
 
 from typingkit._compat import is_union_origin, subscript_origin
+from typingkit.core._validators import LengthConstraint, length_constraint
 from typingkit.core.generics import _substitute
 from typingkit.core.sizes import is_size_range
 
@@ -197,3 +199,14 @@ def _resolve_dim(tp: Any) -> Any:
                     return _resolve_dim(base_origin[substituted])  # pyright: ignore[reportInvalidTypeArguments]
 
     raise TypeError(f"Cannot evaluate {tp}")
+
+
+def is_computed(dim: Any) -> bool:
+    """Whether ``dim`` depends on TypeVars, without being one: ``Add[N, Literal[1]]``."""
+    return not isinstance(dim, TypeVar) and bool(getattr(dim, "__parameters__", ()))
+
+
+def computed_constraint(dim: Any, sizes: Mapping[TypeVar, int]) -> LengthConstraint:
+    """The sizes that ``dim`` allows, given those of its TypeVars. None if any."""
+    literals = {typevar: _LITERAL[size] for typevar, size in sizes.items()}
+    return length_constraint(_resolve_dim(_substitute(dim, literals)))
