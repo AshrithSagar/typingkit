@@ -1,6 +1,9 @@
 """
-typingkit mypy plugin
-=====================
+typingkit mypy plugin (experimental)
+====================================
+Only worth enabling for projects that check with mypy alone: no other type checker can
+do this, so they would disagree. It may change or be removed in any release.
+
 Teaches mypy to reduce DimExpr type-level expressions at check time.
 When args are symbolic (TypeVars), it leaves the expression as-is.
 When args are partially concrete, it reduces what it can.
@@ -38,6 +41,7 @@ from mypy.types import (
 ## Constants
 
 _DIMEXPR_FULLNAME = "typingkit.numpy._typed.dimexpr.DimExpr"
+_PUBLIC_PREFIX = "typingkit.numpy.dims."
 
 
 def _log_eval(a: int, b: int) -> int:
@@ -48,21 +52,31 @@ def _log_eval(a: int, b: int) -> int:
     raise TypeError(f"Log({a}, {b}) is not an integer")
 
 
-# Map fully-qualified DimExpr subclass names to their evaluation callables.
+# Map the names of the built-in operators to their evaluation callables.
 # Each callable takes concrete int values and returns an int.
 # Mirrors the `expr` classmethods in dimexpr.py — kept here so the plugin
 # has zero runtime dependency on typingkit itself.
+_EVALUATORS: dict[str, Callable[..., int]] = {
+    "Neg": lambda a: -a,  # pyright: ignore[reportUnknownLambdaType]
+    "Add": lambda a, b: a + b,  # pyright: ignore[reportUnknownLambdaType]
+    "Sub": lambda a, b: a - b,  # pyright: ignore[reportUnknownLambdaType]
+    "Mul": lambda a, b: a * b,  # pyright: ignore[reportUnknownLambdaType]
+    "Pow": lambda a, b: a**b,  # pyright: ignore[reportUnknownLambdaType]
+    "Squared": lambda a: a * a,  # pyright: ignore[reportUnknownLambdaType]
+    "Cubed": lambda a: a**3,  # pyright: ignore[reportUnknownLambdaType]
+    "PlusOne": lambda a: a + 1,  # pyright: ignore[reportUnknownLambdaType]
+    "MinusOne": lambda a: a - 1,  # pyright: ignore[reportUnknownLambdaType]
+    "Log": _log_eval,
+    "Log2": lambda a: _log_eval(a, 2),  # pyright: ignore[reportUnknownArgumentType, reportUnknownLambdaType]
+    "Log10": lambda a: _log_eval(a, 10),  # pyright: ignore[reportUnknownArgumentType, reportUnknownLambdaType]
+}
+
+# The operators are classes in the private module. The public one shows type checkers
+# an alias to ``Any`` under the same name, which is what they fall back to here too.
 _DIMEXPR_EVALUATORS: dict[str, Callable[..., int]] = {
-    "typingkit.numpy._typed.dimexpr.Neg": lambda a: -a,  # pyright: ignore[reportUnknownLambdaType]
-    "typingkit.numpy._typed.dimexpr.Add": lambda a, b: a + b,  # pyright: ignore[reportUnknownLambdaType]
-    "typingkit.numpy._typed.dimexpr.Sub": lambda a, b: a - b,  # pyright: ignore[reportUnknownLambdaType]
-    "typingkit.numpy._typed.dimexpr.Mul": lambda a, b: a * b,  # pyright: ignore[reportUnknownLambdaType]
-    "typingkit.numpy._typed.dimexpr.Pow": lambda a, b: a**b,  # pyright: ignore[reportUnknownLambdaType]
-    "typingkit.numpy._typed.dimexpr.Squared": lambda a: a * a,  # pyright: ignore[reportUnknownLambdaType]
-    "typingkit.numpy._typed.dimexpr.Cubed": lambda a: a**3,  # pyright: ignore[reportUnknownLambdaType]
-    "typingkit.numpy._typed.dimexpr.Log": _log_eval,
-    "typingkit.numpy._typed.dimexpr.Log2": lambda a: _log_eval(a, 2),  # pyright: ignore[reportUnknownArgumentType, reportUnknownLambdaType]
-    "typingkit.numpy._typed.dimexpr.Log10": lambda a: _log_eval(a, 10),  # pyright: ignore[reportUnknownArgumentType, reportUnknownLambdaType]
+    module + name: evaluator
+    for module in ("typingkit.numpy._typed.dimexpr.", _PUBLIC_PREFIX)
+    for name, evaluator in _EVALUATORS.items()
 }
 
 
@@ -255,6 +269,9 @@ def _make_dimexpr_hook(
             Strategy 2: ctx.api.named_type(fullname) gives a bare Instance
               (ignore args, but at least it's serializable as a fallback).
             """
+            if fullname.startswith(_PUBLIC_PREFIX):
+                return None  # An alias, not a class: callers fall back to Any
+
             # Strategy 1: get TypeInfo via symbol table lookup
             semanal = getattr(ctx.api, "api", None)
             if semanal is not None:

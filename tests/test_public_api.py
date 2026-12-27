@@ -1,0 +1,49 @@
+"""
+Public API
+=======
+Everything a user needs is importable from a public path.
+"""
+# tests/test_public_api.py
+
+import importlib
+from typing import Any, Literal
+
+import numpy as np
+import pytest
+
+from typingkit.numpy import DimensionError, Shaped, TypedNDArray, dims
+
+
+@pytest.mark.parametrize("name", ["core", "numpy", "numpy.dims"])
+def test_all_names_exist(name: str) -> None:
+    module = importlib.import_module(f"typingkit.{name}")
+    assert len(set(module.__all__)) == len(module.__all__)
+    for public in module.__all__:
+        assert hasattr(module, public)
+
+
+def test_public_operators_are_evaluated() -> None:
+    dim: Any = dims.Sub[Literal[5], Literal[2]]
+    Array: Any = TypedNDArray[tuple[dim]]
+    assert Array(np.zeros(3)).shape == (3,)
+    with pytest.raises(DimensionError):
+        Array(np.zeros(4))
+
+
+def test_custom_operator() -> None:
+    class Half(dims.UnaryOp[dims.Arg1]):
+        @classmethod
+        def expr(cls, args: tuple[int], /) -> int:
+            return args[0] // 2
+
+    half: Any = Half
+    Array: Any = TypedNDArray[tuple[half[Literal[6]]]]
+    assert Array(np.zeros(3)).shape == (3,)
+    with pytest.raises(DimensionError):
+        Array(np.zeros(6))
+
+
+def test_shaped() -> None:
+    assert Shaped[2, 3]([[1, 2, 3], [4, 5, 6]]).shape == (2, 3)
+    with pytest.raises(DimensionError):
+        Shaped[2, 3]([[1, 2], [3, 4]])

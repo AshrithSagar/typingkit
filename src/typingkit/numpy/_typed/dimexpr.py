@@ -138,6 +138,10 @@ def _resolve_dim(tp: Any) -> Any:
     if tp is Any or tp is int or tp is Ellipsis or isinstance(tp, TypeVar):
         return tp
 
+    # A plain size, as in Shaped[2, 3]
+    if isinstance(tp, int):
+        return tp
+
     origin = get_origin(tp)
 
     # Literal[N] -> N, Literal[M, N] -> unchanged, any of the values is allowed
