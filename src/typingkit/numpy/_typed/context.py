@@ -9,8 +9,7 @@ Manages TypeVar binding contexts for shape validation.
 
 import inspect
 import weakref
-from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from collections.abc import Iterable
 from contextvars import ContextVar
 from functools import wraps
 from typing import (
@@ -81,6 +80,14 @@ def _enabled_checks(annotation: Any) -> tuple[bool, bool]:
     )
 
 
+_CHECKABLE = (np.ndarray, RuntimeGeneric)
+
+
+def _is_checkable(annotation: Any) -> bool:
+    origin = get_origin(annotation)
+    return isinstance(origin, type) and issubclass(origin, _CHECKABLE)
+
+
 def _is_container(annotation: Any) -> bool:
     """Whether ``annotation`` is a ``Sized`` container or dataclass."""
     origin = get_origin(annotation)
@@ -116,22 +123,91 @@ def _check_array_dtype(annotation: Any, value: Any) -> None:
         _validate_dtype(args[1], cast(np.ndarray, value).dtype)
 
 
-@contextmanager
-def _noting(note: str) -> Iterator[None]:
-    """Add ``note`` to an error raised in the block."""
-    try:
-        yield
-    except Exception as error:
-        error.add_note(note)
-        raise
-
-
 def _evaluate_dimexpr(dim: Any) -> Any:
     """Evaluate ``dim`` if it is a ``DimExpr``; other dimensions are left as they are."""
     origin = get_origin(dim)
     if isinstance(origin, type) and issubclass(origin, DimExpr):
         return _resolve_dim(dim)
     return dim
+
+
+class _Checked:
+    """A parameter or return value to check, with what its annotation says."""
+
+    __slots__: tuple[str, ...] = (
+        "where",
+        "union",
+        "annotation",
+        "is_container",
+        "shape_dims",
+    )
+
+    def __init__(self, annotation: Any, where: str) -> None:
+        self.where: str = where
+        # The union that ``annotation`` is from, if any
+        self.union: Any = None
+        if is_union_origin(get_origin(annotation)):
+            self.union = annotation
+            members = [arg for arg in get_args(annotation) if _is_checkable(arg)]
+            annotation = members[0] if len(members) == 1 else None
+        self.annotation: Any = annotation
+        self.is_container: bool = _is_container(annotation)
+        self.shape_dims: tuple[Any, ...] | None = (
+            None if self.is_container else _extract_shape_dims(annotation)
+        )
+
+    def applies_to(self, value: Any) -> bool:
+        """Whether ``value`` is of the annotated type, rather than another in a union."""
+        return (
+            self.union is None
+            or generic_member(self.union, value, _CHECKABLE) is not None
+        )
+
+
+class _Function:
+    """What to check in the calls of a function, read from its annotations once."""
+
+    __slots__: tuple[str, ...] = (
+        "name",
+        "is_method",
+        "positional",
+        "parameters",
+        "result",
+    )
+
+    def __init__(self, func: Callable[..., Any]) -> None:
+        self.name: str = func.__name__
+        hints = get_type_hints(func, include_extras=True)
+        parameters = inspect.signature(func).parameters.values()
+        self.positional: tuple[str, ...] = tuple(
+            p.name
+            for p in parameters
+            if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+        )
+        # The first argument is the instance if it isn't annotated
+        first = self.positional[0] if self.positional else None
+        self.is_method: bool = first == "self" or (
+            first is not None and first not in hints
+        )
+        # By name, with the default. That of a required one is None: the call itself
+        # raises the usual error if it is missing.
+        self.parameters: dict[str, tuple[_Checked, Any]] = {}
+        for p in parameters:
+            if p.name in hints and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
+                checked = _Checked(hints[p.name], f"parameter `{p.name}`")
+                if checked.is_container or checked.shape_dims is not None:
+                    default = None if p.default is p.empty else p.default
+                    self.parameters[p.name] = checked, default
+        self.result: _Checked | None = (
+            _Checked(hints["return"], "return value") if "return" in hints else None
+        )
+
+    def check_arguments(
+        self, call: "_Call", args: tuple[Any, ...], kwargs: dict[str, Any]
+    ) -> None:
+        arguments = dict(zip(self.positional, args)) | kwargs
+        for name, (checked, default) in self.parameters.items():
+            call.check(arguments.get(name, default), checked)
 
 
 class _Call:
@@ -154,45 +230,48 @@ class _Call:
         # size, the actual one, and the error to raise
         self.computed: list[tuple[str, Any, int, type[DimensionError | SizeError]]] = []
 
-    @contextmanager
-    def checks(self) -> Iterator[None]:
+    def run(self, check: Callable[..., None], *args: Any) -> None:
         """
-        Check the computed sizes at the end of the block. If a check fails, undo what
-        the block bound to the instance.
+        Run ``check``, then the checks of computed sizes. If one fails, undo what they
+        bound to the instance.
         """
         before = self.class_context.copy()
         try:
-            yield
+            check(*args)
             self._check_computed()
         except BaseException:
             self.class_context.clear()
             self.class_context.update(before)
             raise
 
-    def check(self, value: Any, annotation: Any, where: str) -> None:
+    def check(self, value: Any, checked: _Checked) -> None:
         """Check ``value`` against its annotation, and bind the TypeVars in that."""
-        if is_union_origin(get_origin(annotation)):
-            annotation = generic_member(annotation, value, (np.ndarray, RuntimeGeneric))
-        if _is_container(annotation):
-            self._check_container(value, annotation, where)
-        elif hasattr(value, "shape"):
-            self._check_array(value, annotation, where)
-
-    def _check_array(self, value: Any, annotation: Any, where: str) -> None:
-        shape_dims = _extract_shape_dims(annotation)
-        if shape_dims is None:
+        if not checked.applies_to(value):
             return
-        check_shape, check_dtype = _enabled_checks(annotation)
-        with _noting(f"In {self.func_name}(...), {where}"):
+        if checked.is_container:
+            self._check_container(value, checked)
+        elif checked.shape_dims is not None and hasattr(value, "shape"):
+            self._check_array(value, checked, checked.shape_dims)
+
+    def _check_array(
+        self, value: Any, checked: _Checked, shape_dims: tuple[Any, ...]
+    ) -> None:
+        check_shape, check_dtype = _enabled_checks(checked.annotation)
+        shape = value.shape
+        try:
             if check_dtype:
-                _check_array_dtype(annotation, value)
+                _check_array_dtype(checked.annotation, value)
             if check_shape:
                 # Literal, int, rank, repeated TypeVar
-                _validate_shape(shape_dims, value.shape)
+                _validate_shape(shape_dims, shape)
+        except Exception as error:
+            self._add_note(error, checked)
+            raise
         if check_shape:
-            self._bind(zip(shape_dims, value.shape), where, DimensionError)
+            self._bind(zip(shape_dims, shape), checked.where, DimensionError)
 
-    def _check_container(self, value: Any, annotation: Any, where: str) -> None:
+    def _check_container(self, value: Any, checked: _Checked) -> None:
+        annotation = checked.annotation
         try:
             view = get_origin(annotation).__runtime_generic_view__(value)
         except TypeError:
@@ -200,10 +279,17 @@ class _Call:
         options = view.__runtime_generic_options__()
         if not options.validate:
             return
-        with _noting(f"In {self.func_name}(...), {where}"):
+        try:
             view.__runtime_generic_validate__(annotation)
+        except Exception as error:
+            self._add_note(error, checked)
+            raise
         if getattr(options, "validate_length", True):
-            self._bind(view.__runtime_generic_sizes__(annotation), where, SizeError)
+            sizes = view.__runtime_generic_sizes__(annotation)
+            self._bind(sizes, checked.where, SizeError)
+
+    def _add_note(self, error: Exception, checked: _Checked) -> None:
+        error.add_note(f"In {self.func_name}(...), {checked.where}")
 
     def _bind(
         self,
@@ -213,10 +299,10 @@ class _Call:
     ) -> None:
         """Bind each TypeVar to its size, or compare it to the size it has already."""
         for index, (dim, actual) in enumerate(sizes):
-            what = f"{where} dimension {index}" if error is DimensionError else where
-            if is_computed(dim):
-                self.computed.append((what, dim, actual, error))
             if not isinstance(dim, TypeVar):
+                if is_computed(dim):
+                    what = _describe(where, index, error)
+                    self.computed.append((what, dim, actual, error))
                 continue
             is_class_level = _is_class_level_typevar(dim, self.owner_cls)
             context = self.class_context if is_class_level else self.method_context
@@ -224,7 +310,8 @@ class _Call:
             if actual != expected:
                 level = "class" if is_class_level else "method"
                 raise error(
-                    f"In {self.func_name}(...), {what} [{dim}] "
+                    f"In {self.func_name}(...), "
+                    + f"{_describe(where, index, error)} [{dim}] "
                     + f"expected {expected} ({level}-level binding), "
                     + f"got {actual}"
                 )
@@ -239,6 +326,10 @@ class _Call:
                     + f"expected {describe_lengths(constraint)}, got {actual}"
                 )
         self.computed.clear()
+
+
+def _describe(where: str, index: int, error: type[Exception]) -> str:
+    return f"{where} dimension {index}" if error is DimensionError else where
 
 
 def _is_class_level_typevar(typevar: TypeVar, owner_cls: type) -> bool:
@@ -285,26 +376,20 @@ def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
     - Checks nothing while ``RuntimeOptions`` has ``validate=False``
     """
 
+    checks: _Function | None = None
+
     @wraps(func)
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
         if not RuntimeOptions.resolve(_BASE_OPTIONS).validate:
             return func(*args, **kwargs)
 
-        hints = get_type_hints(func, include_extras=True)
-        sig = inspect.signature(func)
-        bound_args = sig.bind(*args, **kwargs)
-        bound_args.apply_defaults()
+        # On the first call, as annotations may refer to names that are defined later
+        nonlocal checks
+        if checks is None:
+            checks = _Function(func)
 
-        # The instance, if this is a method: the first argument, not annotated
-        first, owner = next(iter(bound_args.arguments.items()), ("", None))
-        if first != "self" and first in hints:
-            owner = None
-        call = _Call(func.__name__, owner)
-
-        with call.checks():
-            for name, value in bound_args.arguments.items():
-                if name in hints:
-                    call.check(value, hints[name], f"parameter `{name}`")
+        call = _Call(checks.name, args[0] if checks.is_method and args else None)
+        call.run(checks.check_arguments, call, args, kwargs)
 
         # Execute function with active contexts
         method_token = _method_typevar_context.set(call.method_context)
@@ -315,9 +400,8 @@ def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
             _method_typevar_context.reset(method_token)
             _active_class_context.reset(class_token)
 
-        if "return" in hints:
-            with call.checks():
-                call.check(result, hints["return"], "return value")
+        if checks.result is not None:
+            call.run(call.check, result, checks.result)
 
         return result
 

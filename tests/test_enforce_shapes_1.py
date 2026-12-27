@@ -5,6 +5,8 @@ What ``enforce_shapes`` checks, and when.
 """
 # tests/test_enforce_shapes_1.py
 
+import inspect
+import typing
 from collections import deque
 from dataclasses import dataclass
 from typing import Any, Literal, Optional
@@ -35,6 +37,7 @@ from typingkit.numpy import (
     TypedNDArray,
     enforce_shapes,
 )
+from typingkit.numpy._typed import context
 from typingkit.numpy.dims import Add, Mul
 
 M = TypeVar("M", bound=int, default=int)
@@ -434,3 +437,57 @@ class TestComputedSizes:
         Array(np.zeros((3, 4)))
         with pytest.raises(DimensionError, match="Dimension 1: expected 4, got 3"):
             Array(np.zeros((3, 3)))
+
+
+class TestSignatures:
+    def test_annotations_are_read_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        @enforce_shapes
+        def f(a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]]) -> None: ...
+
+        f(zeros(3), zeros(3))
+
+        def fail(*args: Any, **kwargs: Any) -> Any:
+            raise AssertionError("read again")
+
+        monkeypatch.setattr(typing, "get_type_hints", fail)
+        monkeypatch.setattr(context, "get_type_hints", fail)
+        monkeypatch.setattr(inspect, "signature", fail)
+        f(zeros(4), zeros(4))
+        with pytest.raises(DimensionError):
+            f(zeros(3), zeros(4))
+
+    def test_forward_reference_defined_later(self) -> None:
+        namespace: dict[str, Any] = {"enforce_shapes": enforce_shapes}
+        exec("@enforce_shapes\ndef f(a: 'Later'): ...", namespace)
+        with pytest.raises(NameError):
+            namespace["f"](zeros(3))
+        namespace["Later"] = TypedNDArray[tuple[Literal[3]]]
+        namespace["f"](zeros(3))
+        with pytest.raises(DimensionError):
+            namespace["f"](zeros(4))
+
+    def test_defaults_are_checked(self) -> None:
+        @enforce_shapes
+        def f(
+            a: TypedNDArray[tuple[N]], *, b: TypedNDArray[tuple[N]] = zeros(3)
+        ) -> None: ...
+
+        f(zeros(3))
+        with pytest.raises(DimensionError):
+            f(zeros(4))
+
+    def test_variadic_parameters_are_not_containers(self) -> None:
+        @enforce_shapes
+        def f(
+            *args: SizedTuple[Literal[1], str], **kwargs: SizedTuple[Literal[1], str]
+        ) -> tuple[int, int]:
+            return len(args), len(kwargs)
+
+        a: Any = SizedTuple(("a",))
+        assert f(a, a, b=a) == (2, 1)
+
+    def test_wrong_arguments(self) -> None:
+        with pytest.raises(TypeError, match="missing 1 required positional argument"):
+            add(zeros(3))  # type: ignore[call-arg]
+        with pytest.raises(TypeError, match="takes 2 positional arguments"):
+            add(zeros(3), zeros(3), zeros(3))  # type: ignore[call-arg]
