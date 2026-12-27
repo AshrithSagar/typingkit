@@ -11,16 +11,23 @@ checkers and against the arrays that NumPy returns.
 # src/typingkit/numpy/_typed/_static.pyi
 
 # These differ from NumPy's types on purpose
+# mypy: disable-error-code="assignment, override"
 # pyright: reportIncompatibleMethodOverride = false
 
-from typing import Any, Never, Protocol, Self, TypeAlias, overload
+from typing import Any, Generic, Never, Self, TypeAlias, overload
 
 import numpy as np
 from typing_extensions import TypeVar
 
 from typingkit.numpy._typed.ndarray import TypedNDArray
 
+# The result when a shape that goes in is unknown
 _AnyShape: TypeAlias = tuple[Any, ...]
+
+# The result when the shapes that go in are known, but there is no rule for them. This
+# can't be ``_AnyShape``: that fits any type, so for ``a + (b * c)`` mypy would choose it
+# over a more exact rule, just to make ``b * c`` fit the shape of ``a``.
+_SomeShape: TypeAlias = tuple[int, ...]
 
 # Matches only an array whose shape is ``Any``. As that matches every overload, and type
 # checkers may pick the first, the first one takes this.
@@ -31,7 +38,9 @@ _ShapeT_co = TypeVar(
 )
 _DTypeT_co = TypeVar("_DTypeT_co", bound=np.dtype, default=np.dtype, covariant=True)
 
-class _Transposed(Protocol):
+# ── Transposing ───────────────────────────────────────────────────────────────
+
+class _Transposed:
     """The dimensions in reverse."""
 
     @overload
@@ -58,10 +67,10 @@ class _Transposed(Protocol):
     ) -> TypedNDArray[tuple[C, B, A], D]: ...
     @overload
     def __get__[D: np.dtype](
-        self, obj: StaticNDArray[_AnyShape, D], owner: Any = ..., /
-    ) -> TypedNDArray[_AnyShape, D]: ...
+        self, obj: StaticNDArray[_SomeShape, D], owner: Any = ..., /
+    ) -> TypedNDArray[_SomeShape, D]: ...
 
-class _MatrixTransposed(Protocol):
+class _MatrixTransposed:
     """The last two dimensions swapped."""
 
     @overload
@@ -80,17 +89,285 @@ class _MatrixTransposed(Protocol):
     ) -> TypedNDArray[tuple[A, C, B], D]: ...
     @overload
     def __get__[D: np.dtype](
-        self, obj: StaticNDArray[_AnyShape, D], owner: Any = ..., /
-    ) -> TypedNDArray[_AnyShape, D]: ...
+        self, obj: StaticNDArray[_SomeShape, D], owner: Any = ..., /
+    ) -> TypedNDArray[_SomeShape, D]: ...
+
+# ── Operators ─────────────────────────────────────────────────────────────────
+
+# Operators of a kind share their rules. ``a + b`` looks up ``__add__``, a descriptor,
+# which gives the rules for the shape and dtype of ``a``. Those are called with ``b``.
+#
+# The order of the rules matters, as the first that fits is used:
+#
+# 1. The shape of ``a`` is unknown, so that of the result is too.
+# 2. ``b`` is a number: the shape stays.
+# 3. The shape of ``b`` is unknown.
+# 4. ``b`` has the same shape: it stays. Broadcasting two sizes that are of one type gives
+#    a size of that type.
+# 5. ``b`` has as many dimensions, so the result does. Broadcasting may change the sizes.
+# 6. Anything else, such as a list, or broadcasting between other numbers of dimensions.
+#    Say ``_SomeShape`` here, not ``_AnyShape``.
+#
+# For arithmetic, 4 to 6 come twice: first for arrays of one dtype, which the result then
+# has too, and after that for others.
+
+_Number: TypeAlias = complex | np.generic
+
+class _ArithmeticRules(Generic[_ShapeT_co, _DTypeT_co]):
+    @overload
+    def __call__(
+        self: _ArithmeticRules[_UnknownShape, Any], other: Any, /
+    ) -> TypedNDArray[_AnyShape, Any]: ...
+    @overload
+    def __call__[T: np.number](
+        self: _ArithmeticRules[Any, np.dtype[T]], other: int, /
+    ) -> TypedNDArray[_ShapeT_co, np.dtype[T]]: ...
+    @overload
+    def __call__[T: np.inexact](
+        self: _ArithmeticRules[Any, np.dtype[T]], other: float, /
+    ) -> TypedNDArray[_ShapeT_co, np.dtype[T]]: ...
+    @overload
+    def __call__(
+        self: _ArithmeticRules[Any, np.dtype[np.integer]], other: float, /
+    ) -> TypedNDArray[_ShapeT_co, np.dtype[np.float64]]: ...
+    @overload
+    def __call__(self, other: _Number, /) -> TypedNDArray[_ShapeT_co, Any]: ...
+    @overload
+    def __call__(
+        self, other: np.ndarray[_UnknownShape, Any], /
+    ) -> TypedNDArray[_AnyShape, Any]: ...
+    @overload
+    def __call__[T: np.number](
+        self: _ArithmeticRules[Any, np.dtype[T]],
+        other: np.ndarray[_ShapeT_co, np.dtype[T]],
+        /,
+    ) -> TypedNDArray[_ShapeT_co, np.dtype[T]]: ...
+    @overload
+    def __call__[T: np.number](
+        self: _ArithmeticRules[tuple[int], np.dtype[T]],
+        other: np.ndarray[tuple[int], np.dtype[T]],
+        /,
+    ) -> TypedNDArray[tuple[int], np.dtype[T]]: ...
+    @overload
+    def __call__[T: np.number](
+        self: _ArithmeticRules[tuple[int, int], np.dtype[T]],
+        other: np.ndarray[tuple[int, int], np.dtype[T]],
+        /,
+    ) -> TypedNDArray[tuple[int, int], np.dtype[T]]: ...
+    @overload
+    def __call__[T: np.number](
+        self: _ArithmeticRules[Any, np.dtype[T]], other: np.ndarray[Any, np.dtype[T]], /
+    ) -> TypedNDArray[_SomeShape, np.dtype[T]]: ...
+    @overload
+    def __call__(
+        self, other: np.ndarray[_ShapeT_co, Any], /
+    ) -> TypedNDArray[_ShapeT_co, Any]: ...
+    @overload
+    def __call__(
+        self: _ArithmeticRules[tuple[int], Any], other: np.ndarray[tuple[int], Any], /
+    ) -> TypedNDArray[tuple[int], Any]: ...
+    @overload
+    def __call__(
+        self: _ArithmeticRules[tuple[int, int], Any],
+        other: np.ndarray[tuple[int, int], Any],
+        /,
+    ) -> TypedNDArray[tuple[int, int], Any]: ...
+    @overload
+    def __call__(self, other: Any, /) -> TypedNDArray[_SomeShape, Any]: ...
+
+class _Arithmetic:
+    """The result has the dtype of both, if that is the same."""
+
+    def __get__[S: _AnyShape, D: np.dtype](
+        self, obj: StaticNDArray[S, D], owner: Any = ..., /
+    ) -> _ArithmeticRules[S, D]: ...
+
+class _DivisionRules(Generic[_ShapeT_co, _DTypeT_co]):
+    @overload
+    def __call__(
+        self: _DivisionRules[_UnknownShape, Any], other: Any, /
+    ) -> TypedNDArray[_AnyShape, Any]: ...
+    @overload
+    def __call__[T: np.inexact](
+        self: _DivisionRules[Any, np.dtype[T]], other: float, /
+    ) -> TypedNDArray[_ShapeT_co, np.dtype[T]]: ...
+    @overload
+    def __call__(
+        self: _DivisionRules[Any, np.dtype[np.int64]], other: float, /
+    ) -> TypedNDArray[_ShapeT_co, np.dtype[np.float64]]: ...
+    @overload
+    def __call__(self, other: _Number, /) -> TypedNDArray[_ShapeT_co, Any]: ...
+    @overload
+    def __call__(
+        self, other: np.ndarray[_UnknownShape, Any], /
+    ) -> TypedNDArray[_AnyShape, Any]: ...
+    @overload
+    def __call__[T: np.inexact](
+        self: _DivisionRules[Any, np.dtype[T]],
+        other: np.ndarray[_ShapeT_co, np.dtype[T]],
+        /,
+    ) -> TypedNDArray[_ShapeT_co, np.dtype[T]]: ...
+    @overload
+    def __call__[T: np.inexact](
+        self: _DivisionRules[tuple[int], np.dtype[T]],
+        other: np.ndarray[tuple[int], np.dtype[T]],
+        /,
+    ) -> TypedNDArray[tuple[int], np.dtype[T]]: ...
+    @overload
+    def __call__[T: np.inexact](
+        self: _DivisionRules[tuple[int, int], np.dtype[T]],
+        other: np.ndarray[tuple[int, int], np.dtype[T]],
+        /,
+    ) -> TypedNDArray[tuple[int, int], np.dtype[T]]: ...
+    @overload
+    def __call__[T: np.inexact](
+        self: _DivisionRules[Any, np.dtype[T]], other: np.ndarray[Any, np.dtype[T]], /
+    ) -> TypedNDArray[_SomeShape, np.dtype[T]]: ...
+    @overload
+    def __call__(
+        self, other: np.ndarray[_ShapeT_co, Any], /
+    ) -> TypedNDArray[_ShapeT_co, Any]: ...
+    @overload
+    def __call__(
+        self: _DivisionRules[tuple[int], Any], other: np.ndarray[tuple[int], Any], /
+    ) -> TypedNDArray[tuple[int], Any]: ...
+    @overload
+    def __call__(
+        self: _DivisionRules[tuple[int, int], Any],
+        other: np.ndarray[tuple[int, int], Any],
+        /,
+    ) -> TypedNDArray[tuple[int, int], Any]: ...
+    @overload
+    def __call__(self, other: Any, /) -> TypedNDArray[_SomeShape, Any]: ...
+
+class _Division:
+    """Like arithmetic, but the result of dividing integers is a float."""
+
+    def __get__[S: _AnyShape, D: np.dtype](
+        self, obj: StaticNDArray[S, D], owner: Any = ..., /
+    ) -> _DivisionRules[S, D]: ...
+
+class _ComparisonRules(Generic[_ShapeT_co]):
+    @overload
+    def __call__(
+        self: _ComparisonRules[_UnknownShape], other: Any, /
+    ) -> TypedNDArray[_AnyShape, np.dtype[np.bool]]: ...
+    @overload
+    def __call__(
+        self, other: _Number, /
+    ) -> TypedNDArray[_ShapeT_co, np.dtype[np.bool]]: ...
+    @overload
+    def __call__(
+        self, other: np.ndarray[_UnknownShape, Any], /
+    ) -> TypedNDArray[_AnyShape, np.dtype[np.bool]]: ...
+    @overload
+    def __call__(
+        self, other: np.ndarray[_ShapeT_co, Any], /
+    ) -> TypedNDArray[_ShapeT_co, np.dtype[np.bool]]: ...
+    @overload
+    def __call__(
+        self: _ComparisonRules[tuple[int]], other: np.ndarray[tuple[int], Any], /
+    ) -> TypedNDArray[tuple[int], np.dtype[np.bool]]: ...
+    @overload
+    def __call__(
+        self: _ComparisonRules[tuple[int, int]],
+        other: np.ndarray[tuple[int, int], Any],
+        /,
+    ) -> TypedNDArray[tuple[int, int], np.dtype[np.bool]]: ...
+    @overload
+    def __call__(
+        self, other: Any, /
+    ) -> TypedNDArray[_SomeShape, np.dtype[np.bool]]: ...
+
+class _Comparison:
+    """The result is an array of bools."""
+
+    def __get__[S: _AnyShape](
+        self, obj: StaticNDArray[S, Any], owner: Any = ..., /
+    ) -> _ComparisonRules[S]: ...
+
+class _BitwiseRules(Generic[_ShapeT_co, _DTypeT_co]):
+    @overload
+    def __call__(
+        self: _BitwiseRules[_UnknownShape, Any], other: Any, /
+    ) -> TypedNDArray[_AnyShape, Any]: ...
+    @overload
+    def __call__(self, other: bool, /) -> TypedNDArray[_ShapeT_co, _DTypeT_co]: ...
+    @overload
+    def __call__[T: np.integer](
+        self: _BitwiseRules[Any, np.dtype[T]], other: int, /
+    ) -> TypedNDArray[_ShapeT_co, np.dtype[T]]: ...
+    @overload
+    def __call__(self, other: _Number, /) -> TypedNDArray[_ShapeT_co, Any]: ...
+    @overload
+    def __call__(
+        self, other: np.ndarray[_UnknownShape, Any], /
+    ) -> TypedNDArray[_AnyShape, Any]: ...
+    @overload
+    def __call__[D: np.dtype](
+        self: _BitwiseRules[Any, D], other: np.ndarray[_ShapeT_co, D], /
+    ) -> TypedNDArray[_ShapeT_co, D]: ...
+    @overload
+    def __call__(
+        self, other: np.ndarray[_ShapeT_co, Any], /
+    ) -> TypedNDArray[_ShapeT_co, Any]: ...
+    @overload
+    def __call__(
+        self: _BitwiseRules[tuple[int], Any], other: np.ndarray[tuple[int], Any], /
+    ) -> TypedNDArray[tuple[int], Any]: ...
+    @overload
+    def __call__(
+        self: _BitwiseRules[tuple[int, int], Any],
+        other: np.ndarray[tuple[int, int], Any],
+        /,
+    ) -> TypedNDArray[tuple[int, int], Any]: ...
+    @overload
+    def __call__(self, other: Any, /) -> TypedNDArray[_SomeShape, Any]: ...
+
+class _Bitwise:
+    """The result has the dtype of both, if that is the same. Used to combine masks."""
+
+    def __get__[S: _AnyShape, D: np.dtype](
+        self, obj: StaticNDArray[S, D], owner: Any = ..., /
+    ) -> _BitwiseRules[S, D]: ...
 
 class StaticNDArray(np.ndarray[_ShapeT_co, _DTypeT_co]):
     """The base of ``TypedNDArray``, for type checkers."""
 
-    # NumPy's types say that the transposed array has the same shape
-    T: _Transposed  # type: ignore[assignment]
-    mT: _MatrixTransposed  # type: ignore[assignment]
+    __add__: _Arithmetic
+    __radd__: _Arithmetic
+    __sub__: _Arithmetic
+    __rsub__: _Arithmetic
+    __mul__: _Arithmetic
+    __rmul__: _Arithmetic
+    __floordiv__: _Arithmetic
+    __rfloordiv__: _Arithmetic
+    __mod__: _Arithmetic
+    __rmod__: _Arithmetic
+    __pow__: _Arithmetic
+    __rpow__: _Arithmetic
+    __truediv__: _Division
+    __rtruediv__: _Division
 
-    @overload  # type: ignore[override]
+    __eq__: _Comparison
+    __ne__: _Comparison
+    __lt__: _Comparison
+    __le__: _Comparison
+    __gt__: _Comparison
+    __ge__: _Comparison
+
+    __and__: _Bitwise
+    __rand__: _Bitwise
+    __or__: _Bitwise
+    __ror__: _Bitwise
+    __xor__: _Bitwise
+    __rxor__: _Bitwise
+
+    # NumPy's types say that the transposed array has the same shape
+    T: _Transposed
+    mT: _MatrixTransposed
+
+    @overload
     def transpose[D: np.dtype](
         self: StaticNDArray[_UnknownShape, D], /
     ) -> TypedNDArray[_AnyShape, D]: ...
@@ -107,4 +384,4 @@ class StaticNDArray(np.ndarray[_ShapeT_co, _DTypeT_co]):
         self: StaticNDArray[tuple[A, B, C], D], /
     ) -> TypedNDArray[tuple[C, B, A], D]: ...
     @overload
-    def transpose(self, /, *axes: Any) -> TypedNDArray[_AnyShape, _DTypeT_co]: ...
+    def transpose(self, /, *axes: Any) -> TypedNDArray[_SomeShape, _DTypeT_co]: ...

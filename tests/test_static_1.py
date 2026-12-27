@@ -8,7 +8,7 @@ At runtime, typingkit checks the value against that same type.
 """
 # tests/test_static_1.py
 
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
 import numpy as np
 
@@ -26,12 +26,24 @@ else:
         return value
 
 
-F64 = np.dtype[np.float64]
+F32: TypeAlias = np.dtype[np.float32]
+F64: TypeAlias = np.dtype[np.float64]
+I64: TypeAlias = np.dtype[np.int64]
+Bool: TypeAlias = np.dtype[np.bool]
+
+Matrix: TypeAlias = TypedNDArray[tuple[Literal[2], Literal[3]], F64]
+Counts: TypeAlias = TypedNDArray[tuple[Literal[2], Literal[3]], I64]
+Mask: TypeAlias = TypedNDArray[tuple[Literal[2], Literal[3]], Bool]
 
 vector = TypedNDArray[tuple[Literal[3]], F64](np.ones(3))
 matrix = TypedNDArray[tuple[Literal[2], Literal[3]], F64](np.ones((2, 3)))
 cube = TypedNDArray[tuple[Literal[2], Literal[3], Literal[4]], F64](np.ones((2, 3, 4)))
 sizes = TypedNDArray[tuple[int, int], F64](np.ones((2, 3)))
+column = TypedNDArray[tuple[Literal[2], Literal[1]], F64](np.ones((2, 1)))
+counts = TypedNDArray[tuple[Literal[2], Literal[3]], I64](np.ones((2, 3), np.int64))
+mask: Mask = TypedNDArray[tuple[Literal[2], Literal[3]], Bool](np.ones((2, 3), np.bool))
+singles = TypedNDArray[tuple[Literal[3]], F32](np.ones(3, np.float32))
+plain: np.ndarray[tuple[Any, ...], F64] = np.ones((5, 2, 3))
 anything: TypedNDArray[Any, F64] = TypedNDArray(np.ones((2, 3)), np.float64)
 
 
@@ -54,8 +66,8 @@ def test_transpose() -> None:
     assert_type(
         cube.transpose(), TypedNDArray[tuple[Literal[4], Literal[3], Literal[2]], F64]
     )
-    assert_type(cube.transpose(1, 0, 2), TypedNDArray[tuple[Any, ...], F64])
-    assert_type(cube.transpose((1, 0, 2)), TypedNDArray[tuple[Any, ...], F64])
+    assert_type(cube.transpose(1, 0, 2), TypedNDArray[tuple[int, ...], F64])
+    assert_type(cube.transpose((1, 0, 2)), TypedNDArray[tuple[int, ...], F64])
 
 
 def test_unknown_shape_is_not_guessed() -> None:
@@ -73,3 +85,119 @@ def test_typevars() -> None:
         return a.T
 
     assert f(matrix).shape == (3, 2)
+
+
+def test_arithmetic_with_a_number() -> None:
+    assert_type(matrix + 1, Matrix)
+    assert_type(matrix - 1.5, Matrix)
+    assert_type(matrix * 2, Matrix)
+    assert_type(matrix / 2, Matrix)
+    assert_type(matrix // 2.0, Matrix)
+    assert_type(matrix % 2, Matrix)
+    assert_type(matrix**2, Matrix)
+    assert_type(1 + matrix, Matrix)
+    assert_type(1.5 - matrix, Matrix)
+    assert_type(2 * matrix, Matrix)
+    assert_type(2 / matrix, Matrix)
+    assert_type(2 // matrix, Matrix)
+    assert_type(2 % matrix, Matrix)
+    assert_type(2**matrix, Matrix)
+    assert_type(singles * 2.5, TypedNDArray[tuple[Literal[3]], F32])
+    assert_type(
+        matrix * np.float32(2), TypedNDArray[tuple[Literal[2], Literal[3]], Any]
+    )
+    assert_type(matrix * 1j, TypedNDArray[tuple[Literal[2], Literal[3]], Any])
+
+
+def test_arithmetic_with_integers() -> None:
+    assert_type(counts + 1, Counts)
+    assert_type(counts // 2, Counts)
+    assert_type(counts**2, Counts)
+    assert_type(counts + counts, Counts)
+    assert_type(counts * 1.5, Matrix)
+    assert_type(counts / 2, Matrix)
+    assert_type(counts / counts, TypedNDArray[tuple[Literal[2], Literal[3]], Any])
+    assert_type(mask + 1, TypedNDArray[tuple[Literal[2], Literal[3]], Any])
+
+
+def test_arithmetic_with_an_array() -> None:
+    assert_type(matrix + matrix, Matrix)
+    assert_type(matrix - matrix, Matrix)
+    assert_type(matrix * matrix, Matrix)
+    assert_type(matrix / matrix, Matrix)
+    assert_type(matrix + matrix * 2 - matrix / 3, Matrix)
+    assert_type(matrix * counts, TypedNDArray[tuple[Literal[2], Literal[3]], Any])
+
+
+def test_broadcasting() -> None:
+    assert_type(matrix * column, TypedNDArray[tuple[int, int], F64])
+    assert_type(column * matrix, TypedNDArray[tuple[int, int], F64])
+    assert_type(column * column.T, TypedNDArray[tuple[int, int], F64])
+    assert_type(counts * column, TypedNDArray[tuple[int, int], Any])
+    assert_type(matrix / column, TypedNDArray[tuple[int, int], F64])
+    assert_type(matrix * vector, TypedNDArray[tuple[int, ...], F64])
+    assert_type(vector * matrix, TypedNDArray[tuple[int, ...], F64])
+    assert_type(matrix + [1, 2, 3], TypedNDArray[tuple[int, ...], Any])
+
+
+def test_nested_expressions() -> None:
+    # Broadcasting inside of another expression must not take on the shape around it
+    assert_type(column + (column * column.T), TypedNDArray[tuple[int, int], F64])
+    assert_type((column * column.T) + column, TypedNDArray[tuple[int, int], F64])
+    assert_type(column + (column * vector), TypedNDArray[tuple[int, ...], F64])
+    assert_type(column == (column * vector), TypedNDArray[tuple[int, ...], Bool])
+    assert_type(column / (column.T + column), TypedNDArray[tuple[int, int], F64])
+    assert_type(matrix + (matrix * 2), Matrix)
+    assert_type(matrix * (matrix.T.T + matrix), Matrix)
+
+
+def test_comparisons() -> None:
+    assert_type(matrix == 1, Mask)
+    assert_type(matrix != 1, Mask)
+    assert_type(matrix < 1.5, Mask)
+    assert_type(matrix <= 1.5, Mask)
+    assert_type(matrix > matrix, Mask)
+    assert_type(matrix >= matrix, Mask)
+    assert_type(1 < matrix, Mask)
+    assert_type(matrix == counts, Mask)
+    assert_type(matrix == column, TypedNDArray[tuple[int, int], Bool])
+    assert_type(matrix == vector, TypedNDArray[tuple[int, ...], Bool])
+
+
+def test_bitwise() -> None:
+    assert_type(mask & mask, Mask)
+    assert_type((matrix > 0) & (matrix < 1), Mask)
+    assert_type((matrix > 0) | (counts == 1), Mask)
+    assert_type(mask ^ True, Mask)
+    assert_type(True & mask, Mask)
+    assert_type(~mask, Mask)
+    assert_type(counts & 1, TypedNDArray[tuple[Literal[2], Literal[3]], I64])
+    assert_type(counts & mask, TypedNDArray[tuple[Literal[2], Literal[3]], Any])
+
+
+def test_in_place() -> None:
+    a = matrix.copy()
+    a += 1
+    a *= a
+    assert_type(a, TypedNDArray[tuple[Literal[2], Literal[3]], F64])
+
+
+def test_unknown_shapes_in_operators() -> None:
+    # The plain array has 3 dimensions, which its type doesn't say
+    assert_type(matrix + plain, TypedNDArray[tuple[Any, ...], Any])
+    assert_type(matrix / plain, TypedNDArray[tuple[Any, ...], Any])
+    assert_type(matrix < plain, TypedNDArray[tuple[Any, ...], Bool])
+    a: TypedNDArray[tuple[Literal[7], Literal[7], Literal[7]], Any]
+    if TYPE_CHECKING:
+        a = anything + matrix
+        a = matrix + anything
+        a = anything / 2
+
+
+def test_typevars_in_operators() -> None:
+    def f[M: int, N: int](
+        a: TypedNDArray[tuple[M, N], F64], b: TypedNDArray[tuple[M, N], F64]
+    ) -> TypedNDArray[tuple[N, M], F64]:
+        return ((a + b) * 2 - a / 3).T
+
+    assert f(matrix, matrix).shape == (3, 2)
