@@ -28,7 +28,6 @@ from typingkit.numpy._typed.dimexpr import DimExpr, _resolve_dim
 from typingkit.numpy._typed.ndarray import (
     DimensionError,
     _validate_shape,
-    _validate_shape_against_contexts,
 )
 
 # Class-level bindings by ``id`` of the instance, since instances may be unhashable
@@ -241,9 +240,6 @@ def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
                     class_context=class_context,
                     method_context=method_context,
                 )
-
-                # context-aware validation (cross-call)
-                _validate_shape_against_contexts(shape_dims, actual_shape)
 
         return result
 

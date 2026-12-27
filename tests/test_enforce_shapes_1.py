@@ -62,3 +62,28 @@ class TestOptions:
                 add(zeros(3), zeros(4))
         finally:
             reset_global_default_runtime_options()
+
+
+class TestNestedCalls:
+    """Each call has sizes of its own, even if it uses the same TypeVar."""
+
+    def test_return_value_of_inner_call(self) -> None:
+        @enforce_shapes
+        def inner(a: TypedNDArray[tuple[N]]) -> TypedNDArray[tuple[N]]:
+            return a
+
+        @enforce_shapes
+        def outer(a: TypedNDArray[tuple[N]]) -> TypedNDArray[tuple[N]]:
+            assert inner(zeros(5)).shape == (5,)
+            return a
+
+        assert outer(zeros(3)).shape == (3,)
+
+    def test_outer_sizes_hold_after_inner_call(self) -> None:
+        @enforce_shapes
+        def outer(a: TypedNDArray[tuple[N]]) -> TypedNDArray[tuple[N]]:
+            add(zeros(5), zeros(5))
+            return zeros(5)
+
+        with pytest.raises(DimensionError):
+            outer(zeros(3))
