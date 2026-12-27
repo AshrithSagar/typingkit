@@ -194,6 +194,35 @@ def split(matrix: Matrix[M, N]) -> tuple[Vector[M], Vector[N]]:
 split(Matrix(np.zeros((2, 3))))  # Raises: DimensionError
 ```
 
+### Shapes in type checkers
+
+Type checkers follow shapes through common operations, without running the code:
+
+```python
+a = TypedNDArray[tuple[Literal[2], Literal[3]], np.dtype[np.float64]](np.ones((2, 3)))
+
+reveal_type(a.T)  # TypedNDArray[tuple[Literal[3], Literal[2]], dtype[float64]]
+reveal_type(a * 2 + a)  # TypedNDArray[tuple[Literal[2], Literal[3]], dtype[float64]]
+reveal_type(a @ a.T)  # TypedNDArray[tuple[Literal[2], Literal[2]], dtype[float64]]
+reveal_type(a.mean(axis=0))  # TypedNDArray[tuple[Literal[3]], dtype[float64]]
+reveal_type(a > 0)  # TypedNDArray[tuple[Literal[2], Literal[3]], dtype[bool]]
+```
+
+| Operation                                        | What is known                                                                        |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| Arithmetic, comparisons, `&`, `\|` and `^`       | The shape, with a number or an array of the same shape                               |
+| The same, when broadcasting                      | The number of dimensions, if both have 1 or both have 2                              |
+| `@`                                              | The shape, for 1 and 2 dimensions                                                    |
+| `T`, `mT` and `transpose()`                      | The shape, for up to 3 dimensions                                                    |
+| `sum`, `mean`, `max` and others, with an `axis`  | The shape, for 2 and 3 dimensions                                                    |
+| Functions such as `np.exp`, and `reshape`        | Nothing. Wrap the result in the type you expect, which also checks it                |
+
+They report products of sizes that can't match, such as `a @ a`.
+Mypy's message mentions `ndarray[tuple[Never, ...]]`, but means that the sizes differ.
+
+A size that is an `int` could be any, so it is never reported.
+Where Python's type system can't express the result, the types say less rather than guess.
+
 ### Abstract dtypes
 
 `np.dtype[np.floating]` accepts any float, and `np.dtype[np.integer]` any integer.
