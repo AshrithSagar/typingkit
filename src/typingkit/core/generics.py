@@ -681,6 +681,8 @@ def _check_bare_calls(cls: Any) -> None:
         nonlocal is_done
         with _first_new_lock:
             if not is_done:
+                # First, as other threads don't wait here once ``__new__`` is replaced
+                _wrap_constructor(cls)
                 if own_new is not None:
                     cls.__new__ = own_new
                 elif super(cls, cls).__new__ in (object.__new__, _object_new):
@@ -689,7 +691,6 @@ def _check_bare_calls(cls: Any) -> None:
                     cls.__new__ = staticmethod(_object_new)
                 else:
                     del cls.__new__
-                _wrap_constructor(cls)
                 is_done = True
         return klass.__new__(klass, *args, **kwargs)
 
