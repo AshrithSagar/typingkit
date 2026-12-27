@@ -87,6 +87,17 @@ v6 = Vector[Literal[3, 4]]([4, 5, 6, 7])  # Passes
 
 See [USAGE.md](USAGE.md) for more details.
 
+### With coding agents
+
+The package includes a [skill](src/typingkit/.agents/skills/typingkit/SKILL.md) that teaches coding agents to use it.
+To add it to your project, run this where typingkit is installed:
+
+```shell
+uvx library-skills
+```
+
+For Claude Code, add `--claude`.
+
 ## License
 
 This project falls under the [MIT License](LICENSE).

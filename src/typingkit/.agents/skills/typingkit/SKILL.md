@@ -1,0 +1,104 @@
+---
+name: typingkit
+description: Write Python code with typingkit, which checks NumPy array shapes and dtypes, and container lengths and item types, at runtime from type hints. Use when code imports typingkit, or when adding shape-typed arrays or fixed-length containers to a project that has it.
+---
+
+# Using typingkit
+
+Put sizes in the type, then call the type to check a value.
+
+```python
+from dataclasses import dataclass
+from typing import Literal
+
+import numpy as np
+from typing_extensions import TypeVar
+
+from typingkit.core import AtLeast, SizedDataclass, SizedList, SizedTuple
+from typingkit.numpy import TypedNDArray, enforce_shapes
+
+# Sizes are TypeVars, always with this bound and default
+N = TypeVar("N", bound=int, default=int)
+M = TypeVar("M", bound=int, default=int)
+```
+
+## Which type to use
+
+| Need                                          | Use                                                     |
+| --------------------------------------------- | ------------------------------------------------------- |
+| An array with a known shape                   | `TypedNDArray[tuple[N, Literal[3]]]`                    |
+| Its dtype too                                 | `TypedNDArray[tuple[N], np.dtype[np.float64]]`          |
+| Arguments of a function that share a size     | `@enforce_shapes`                                       |
+| Fields of a dataclass that share a size       | `SizedDataclass[N]`                                     |
+| A list, dict, set or deque with checks        | `SizedList`, `SizedDict`, `SizedSet`, `SizedDeque`      |
+| The same, but immutable                       | `SizedTuple`, `SizedFrozenDict`, `SizedFrozenSet`       |
+| A range of sizes                              | `AtLeast`, `AtMost`, `Between`                          |
+
+A size is `Literal[3]` for exactly 3, `Literal[3, 4]` for either, and `int` or a TypeVar for any.
+
+## Arrays
+
+```python
+Points = TypedNDArray[tuple[N, Literal[2]], np.dtype[np.float64]]
+
+points = Points(np.zeros((5, 2)))  # Passes
+Points(np.zeros((5, 3)))  # Raises: ShapeError
+
+
+@enforce_shapes
+def matvec(
+    a: TypedNDArray[tuple[M, N]], x: TypedNDArray[tuple[N]]
+) -> TypedNDArray[tuple[M]]:
+    return TypedNDArray(a @ x)
+
+
+a = TypedNDArray(np.ones((2, 3)))
+matvec(a, TypedNDArray(np.ones(3)))  # Passes
+matvec(a, TypedNDArray(np.ones(4)))  # Raises: DimensionError
+```
+
+## Containers
+
+```python
+xs = SizedList[int, int]([1, 2])
+xs.append(3)  # Passes
+xs.append("a")  # Raises: ItemError
+
+SizedTuple[Literal[2], str](["a"])  # Raises: LengthError
+SizedList[AtLeast[Literal[1]], int]([])  # Raises: LengthError
+```
+
+A list with a fixed length can't grow or shrink, but its items can be replaced.
+
+## Dataclasses
+
+```python
+@dataclass(frozen=True)
+class Batch(SizedDataclass[N]):
+    obs: TypedNDArray[tuple[N, Literal[2]]]
+    act: TypedNDArray[tuple[N]]
+
+
+Batch(TypedNDArray(np.zeros((4, 2))), TypedNDArray(np.zeros(4)))  # Passes
+Batch(TypedNDArray(np.zeros((4, 2))), TypedNDArray(np.zeros(5)))  # Raises: SizeError
+```
+
+## Common mistakes
+
+- An annotation alone checks nothing.
+  `x: Points = array` runs no check, but `x = Points(array)` does.
+- Sizes are types, not numbers: write `tuple[Literal[3]]`, not `tuple[3]`.
+- Results of NumPy operations aren't checked against a new shape.
+  Wrap them in the type you expect.
+- A class of your own that extends `RuntimeGeneric` is checked only when subscripted, as in `Curve[int](...)`.
+- `SizedDataclass` needs the `@dataclass` decorator.
+  Setting a field later isn't checked, so use `frozen=True`.
+- Computed sizes such as `Add[N, Literal[1]]`, from `typingkit.numpy.dims`, are checked only at runtime.
+- `TypedList` and `TypedDict` are the old names of `SizedList` and `SizedDict`.
+  Don't use them.
+- Checks cost time.
+  In a hot loop, use plain arrays, or `with RuntimeOptions.scoped(validate=False):`.
+
+Errors come from `typingkit.core` (`LengthError`, `ItemError`, `SizeError`) and `typingkit.numpy` (`ShapeError`, `RankError`, `DimensionError`, `DTypeError`).
+
+See the [full guide](https://github.com/AshrithSagar/typingkit/blob/main/USAGE.md) for more.
