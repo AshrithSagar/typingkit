@@ -129,6 +129,17 @@ class _Call:
         self.class_context: dict[TypeVar, int] = _get_instance_class_context(owner)
         self.method_context: dict[TypeVar, int] = {}
 
+    @contextmanager
+    def checks(self) -> Iterator[None]:
+        """If a check in the block fails, undo what the block bound to the instance."""
+        before = self.class_context.copy()
+        try:
+            yield
+        except BaseException:
+            self.class_context.clear()
+            self.class_context.update(before)
+            raise
+
     def check(self, value: Any, annotation: Any, where: str) -> None:
         """Check ``value`` against its annotation, and bind the TypeVars in that."""
         if is_union_origin(get_origin(annotation)):
@@ -225,9 +236,10 @@ def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
         # whose class rarely declares the function's TypeVars, so none bind to it.
         call = _Call(func.__name__, next(iter(bound_args.arguments.values()), None))
 
-        for name, value in bound_args.arguments.items():
-            if name in hints:
-                call.check(value, hints[name], f"parameter `{name}`")
+        with call.checks():
+            for name, value in bound_args.arguments.items():
+                if name in hints:
+                    call.check(value, hints[name], f"parameter `{name}`")
 
         # Execute function with active contexts
         method_token = _method_typevar_context.set(call.method_context)
@@ -239,7 +251,8 @@ def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
             _active_class_context.reset(class_token)
 
         if "return" in hints:
-            call.check(result, hints["return"], "return value")
+            with call.checks():
+                call.check(result, hints["return"], "return value")
 
         return result
 

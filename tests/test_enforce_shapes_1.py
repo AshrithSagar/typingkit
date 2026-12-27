@@ -12,6 +12,7 @@ import pytest
 from typing_extensions import TypeVar
 
 from typingkit.core import (
+    RuntimeGeneric,
     RuntimeOptions,
     reset_global_default_runtime_options,
     set_global_default_runtime_options,
@@ -176,3 +177,30 @@ class TestUnions:
 
         f(zeros(3))
         f(zeros(2, 3))
+
+
+class Model(RuntimeGeneric[N]):
+    @enforce_shapes
+    def add(self, a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]]) -> None: ...
+
+    @enforce_shapes
+    def make(self, shape: tuple[int, ...]) -> TypedNDArray[tuple[N, N]]:
+        return zeros(*shape)
+
+
+class TestFailedCalls:
+    """A call that fails its checks doesn't bind sizes to the instance."""
+
+    def test_parameters(self) -> None:
+        model = Model[int]()
+        with pytest.raises(DimensionError):
+            model.add(zeros(3), zeros(4))
+        model.add(zeros(4), zeros(4))
+        with pytest.raises(DimensionError):
+            model.add(zeros(3), zeros(3))  # Bound to 4 by the call that passed
+
+    def test_return_value(self) -> None:
+        model = Model[int]()
+        with pytest.raises(DimensionError):
+            model.make((3, 4))
+        model.make((4, 4))
