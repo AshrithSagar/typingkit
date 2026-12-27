@@ -49,6 +49,7 @@ from __future__ import annotations
 
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from typing import Any
 
 __all__ = [
@@ -137,9 +138,9 @@ class RuntimeOptions:
         # nothing can re-enable it except explicitly passing scoped().
         effective = class_options
         if not global_default_runtime_options.validate and effective.validate:
-            effective = replace(effective, validate=False)
+            effective = _replaced(effective, (("validate", False),))
         if not global_default_runtime_options.propagate and effective.propagate:
-            effective = replace(effective, propagate=False)
+            effective = _replaced(effective, (("propagate", False),))
 
         return _apply_scoped(effective)
 
@@ -147,8 +148,18 @@ class RuntimeOptions:
 def _apply_scoped(options: RuntimeOptions) -> RuntimeOptions:
     for options_cls, overrides in _scoped_overrides.get():
         if isinstance(options, options_cls):
-            options = replace(options, **overrides)
+            try:
+                options = _replaced(options, tuple(overrides.items()))
+            except TypeError:  # An option of a subclass that isn't hashable
+                options = replace(options, **overrides)
     return options
+
+
+@lru_cache(maxsize=256)
+def _replaced(
+    options: RuntimeOptions, overrides: tuple[tuple[str, Any], ...]
+) -> RuntimeOptions:
+    return replace(options, **dict(overrides))
 
 
 # ── Context manager implementation ────────────────────────────────────────────
