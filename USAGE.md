@@ -151,6 +151,47 @@ def mat_vec_multiply(
     return Vector[M](matrix @ vector)
 ```
 
+### What `enforce_shapes` checks
+
+It checks parameters and return values annotated with an array, a `Sized` container or a `SizedDataclass`, or with one of these or `None`.
+TypeVars have to be the same size in all of them, and dtypes and item types are checked too.
+
+```python
+from typingkit.core import SizedList
+
+@enforce_shapes
+def score(
+    points: TypedNDArray[tuple[N, Literal[2]], np.dtype[np.floating]],
+    names: SizedList[N, str],
+    weights: Vector[N] | None = None,
+) -> None: ...
+
+points = TypedNDArray(np.zeros((2, 2)))
+
+score(points, SizedList(["a", "b"]))  # Passes
+score(points, SizedList(["a"]))  # Raises: SizeError
+score(points, SizedList(["a", "b"]), Vector(np.zeros(3)))  # Raises: DimensionError
+score(TypedNDArray(np.zeros((2, 2), int)), SizedList(["a", "b"]))  # Raises: DTypeError
+```
+
+- In a method, the TypeVars of the class keep their sizes between calls on the same instance.
+  Other TypeVars, and those of a plain function, are bound anew in each call.
+- A value of another type, such as a list where an array is expected, isn't checked.
+  Neither are `*args` and `**kwargs`, nor a union of several arrays.
+- Checking takes a few microseconds per call.
+  Turn it off with `RuntimeOptions.scoped(validate=False)`.
+
+### Abstract dtypes
+
+`np.dtype[np.floating]` accepts any float, and `np.dtype[np.integer]` any integer.
+
+```python
+Floats = TypedNDArray[tuple[N], np.dtype[np.floating]]
+
+Floats(np.zeros(3, np.float32))  # Passes
+Floats(np.zeros(3, np.int64))  # Raises: DTypeError
+```
+
 ### Computed dimensions
 
 `typingkit.numpy.dims` has operators for dimensions that depend on others.
@@ -162,6 +203,16 @@ Padded = TypedNDArray[tuple[Add[Literal[3], Literal[2]]]]
 
 padded = Padded(np.zeros(5))  # Passes
 Padded(np.zeros(3))  # Fails: expected 5
+```
+
+With a TypeVar, they are checked once its size is known:
+
+```python
+@enforce_shapes
+def edges(centres: Vector[N]) -> TypedNDArray[tuple[Add[N, Literal[1]]]]:
+    return TypedNDArray(np.zeros(len(centres) + 2))  # One too many
+
+edges(Vector(np.zeros(3)))  # Fails: expected 4, got 5
 ```
 
 They are evaluated at runtime.
