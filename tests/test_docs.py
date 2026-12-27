@@ -1,7 +1,7 @@
 """
 Documentation examples
 =======
-Runs the Python examples in the README, USAGE and the agent skill, in order.
+Runs the Python examples in the README, USAGE, the guides and the agent skill, in order.
 
 An example is expected to raise when a comment on it, or right below it, says
 ``Fails`` or names an error such as ``ShapeError``. Otherwise it must run.
@@ -39,7 +39,10 @@ def _examples(markdown: str) -> Iterator[tuple[str, bool]]:
 SKILL = "src/typingkit/.agents/skills/typingkit/SKILL.md"
 
 
-@pytest.mark.parametrize("name", ["README.md", "USAGE.md", SKILL])
+GUIDES = ["docs/runtime-generics.md", "docs/limitations.md"]
+
+
+@pytest.mark.parametrize("name", ["README.md", "USAGE.md", *GUIDES, SKILL])
 def test_examples(name: str) -> None:
     examples = list(_examples((ROOT / name).read_text(encoding="utf-8")))
     assert any(raises for _, raises in examples)

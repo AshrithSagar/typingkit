@@ -85,7 +85,10 @@ v6 = Vector[Literal[3, 4]]([4, 5, 6, 7])  # Passes
 # Allowed shapes are either (3,) or (4,)
 ```
 
-See [USAGE.md](USAGE.md) for more details.
+See [USAGE.md](USAGE.md) for more details, and these guides:
+
+- [Runtime generics](docs/runtime-generics.md): make your own classes check their type arguments
+- [Limitations](docs/limitations.md): what isn't checked, and what to do about it
 
 ### With coding agents
 
