@@ -11,6 +11,7 @@ from typing import Any, Literal
 import numpy as np
 import pytest
 
+from typingkit import core
 from typingkit.numpy import DimensionError, Shaped, TypedNDArray, dims
 
 
@@ -47,3 +48,11 @@ def test_shaped() -> None:
     assert Shaped[2, 3]([[1, 2, 3], [4, 5, 6]]).shape == (2, 3)
     with pytest.raises(DimensionError):
         Shaped[2, 3]([[1, 2], [3, 4]])
+
+
+def test_introspection_is_public() -> None:
+    alias = core.SizedDict[Literal[2], str]
+    assert core.get_runtime_args(alias) == (Literal[2], str, Any)
+    assert core.is_runtime_specialised(alias)
+    assert str in core.get_runtime_mapping(alias).values()
+    assert core.resolve_runtime_annotation(list[int], alias) == list[int]

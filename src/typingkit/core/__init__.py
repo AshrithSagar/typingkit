@@ -18,7 +18,13 @@ from typingkit.core.dataclass import SizedDataclass
 from typingkit.core.deque import SizedDeque, SizedDequeOptions
 from typingkit.core.dict import SizedDict, SizedDictOptions
 from typingkit.core.frozendict import SizedFrozenDict, SizedFrozenDictOptions
-from typingkit.core.generics import RuntimeGeneric
+from typingkit.core.generics import (
+    RuntimeGeneric,
+    get_runtime_args,
+    get_runtime_mapping,
+    is_runtime_specialised,
+    resolve_runtime_annotation,
+)
 from typingkit.core.list import SizedList, SizedListOptions
 from typingkit.core.mapping import SizedMapping
 from typingkit.core.sequence import SizedSequence
@@ -33,6 +39,10 @@ from typingkit.core.tuple import SizedTuple, SizedTupleOptions
 
 __all__ = [
     "RuntimeGeneric",
+    "get_runtime_args",
+    "get_runtime_mapping",
+    "is_runtime_specialised",
+    "resolve_runtime_annotation",
     "RuntimeOptions",
     "SizedOptions",
     "MutableSizedOptions",
