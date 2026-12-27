@@ -12,11 +12,13 @@ from typingkit.core._options import (
     reset_global_default_runtime_options,
     set_global_default_runtime_options,
 )
-from typingkit.core.dict import SizedDict
+from typingkit.core._validators import ItemError, LengthError
+from typingkit.core.dict import SizedDict, SizedDictOptions
 from typingkit.core.generics import RuntimeGeneric
-from typingkit.core.list import SizedList
+from typingkit.core.list import SizedList, SizedListOptions
 from typingkit.core.mapping import SizedMapping
 from typingkit.core.sequence import SizedSequence
+from typingkit.core.tuple import SizedTuple, SizedTupleOptions
 
 __all__ = [
     "RuntimeGeneric",
@@ -24,9 +26,15 @@ __all__ = [
     "set_global_default_runtime_options",
     "reset_global_default_runtime_options",
     "SizedList",
+    "SizedListOptions",
+    "SizedTuple",
+    "SizedTupleOptions",
     "SizedDict",
+    "SizedDictOptions",
     "SizedMapping",
     "SizedSequence",
+    "ItemError",
+    "LengthError",
 ]
 
 # Old names, to be removed in 0.3.0
