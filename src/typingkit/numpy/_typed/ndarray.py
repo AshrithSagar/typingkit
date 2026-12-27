@@ -479,7 +479,7 @@ def _validate_shape_against_contexts(shape_spec: _AnyShape, actual: _Shape) -> N
 ## ── Typed NDArray ─────────────────────────────────────────────────────────────
 
 
-class TypedNDArray(
+class TypedNDArray(  # type: ignore[type-var]
     RuntimeGeneric[_ShapeT_co, _DTypeT_co],
     StaticNDArray[_ShapeT_co, _DTypeT_co],
     options=_DEFAULT_NDARRAY_OPTIONS,
@@ -521,7 +521,7 @@ class TypedNDArray(
         # Iterating them would be expensive and always a no-op, so skip early.
         # For object dtype, elements may be arbitrary Python objects including
         # RuntimeGeneric instances, so we do propagate.
-        if self.dtype != object:
+        if cast(Any, self).dtype != object:
             return
 
         # 0-d object arrays hold a single Python object, not iterable via __iter__.
@@ -570,7 +570,8 @@ class TypedNDArray(
         if isinstance(value, np.generic):
             value = np.asarray(value)  # The result of a.sum(), for tuple[()]
         if isinstance(value, np.ndarray):
-            return cast(Self, value.view(cls))  # pyright: ignore[reportUnnecessaryCast]
+            view: Self = value.view(cls)
+            return view
         raise TypeError(f"expected an array, got {type(value).__name__!r}")
 
     @override
@@ -680,9 +681,8 @@ class TypedNDArray(
         arr = np.array(
             object, dtype, copy=copy, order=order, subok=subok, ndmin=ndmin, like=like
         )
-        obj = arr.view(cls)
-        obj = cast(Self, obj)  # pyright: ignore[reportUnnecessaryCast]  # pyrefly: ignore [redundant-cast]
-        return obj
+        view: Self = arr.view(cls)
+        return view
 
     @override
     def __array_finalize__(self, obj: npt.NDArray[Any] | None, /) -> None:
@@ -726,7 +726,7 @@ class TypedNDArray(
 
     @override
     def __repr__(self) -> str:
-        return str(np.asarray(self).__repr__())
+        return repr(np.asarray(self))
 
     @overload  # == 0D --> Not iterable
     def __iter__(self: "TypedNDArray[tuple[()], _DTypeT_co]", /) -> NoReturn: ...
@@ -754,7 +754,7 @@ class TypedNDArray(
     def __iter__(self, /) -> Iterator[Any]: ...  # pyright: ignore[reportOverlappingOverload]
     #
     @override
-    def __iter__(self, /) -> Iterator[Any]:  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __iter__(self, /) -> Iterator[Any]:  # type: ignore[misc]  # pyright: ignore[reportIncompatibleMethodOverride]
         return super().__iter__()
 
     @overload
@@ -785,17 +785,19 @@ class TypedNDArray(
         subok: builtins.bool = True,
         copy: builtins.bool | np._CopyMode = True,
     ) -> "TypedNDArray[_ShapeT_co, np.dtype]":
-        return super().astype(  # type: ignore[return-value]  # pyright: ignore[reportReturnType]
+        array: Any = super().astype(
             dtype=dtype, order=order, casting=casting, subok=subok, copy=copy
         )
+        return array  # type: ignore[no-any-return]
 
     @override
     def flatten(
         self, /, order: np._OrderKACF = "C"
     ) -> "TypedNDArray[tuple[int], _DTypeT_co]":
-        return super().flatten(order=order)  # type: ignore[return-value]  # pyright: ignore[reportReturnType]
+        array: Any = super().flatten(order=order)
+        return array  # type: ignore[no-any-return]
 
-    @overload  # type: ignore
+    @overload  # type: ignore[override]
     def __getitem__(
         self: "TypedNDArray[tuple[int], np.dtype[_ScalarT_co]]", key: int
     ) -> _ScalarT_co: ...
@@ -828,5 +830,5 @@ class TypedNDArray(
     def __getitem__(self, key: Any) -> Any: ...
     #
     @override
-    def __getitem__(self, key: Any) -> Any:  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __getitem__(self, key: Any) -> Any:  # type: ignore[misc]  # pyright: ignore[reportIncompatibleMethodOverride]
         return super().__getitem__(key)  # pyright: ignore[reportUnknownVariableType]

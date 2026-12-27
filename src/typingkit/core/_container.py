@@ -9,7 +9,7 @@ their type after they are created.
 # pyright: reportPrivateUsage = false
 
 import copy
-from collections.abc import Collection, Iterable, Sized
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from types import GenericAlias
 from typing import Any, NamedTuple, Self, cast, override
@@ -23,7 +23,6 @@ from typingkit.core._validators import (
     validate_mapping,
 )
 from typingkit.core.generics import (
-    RuntimeGeneric,
     alias_info,
     describes_generic,
     propagate_runtime,
@@ -82,14 +81,16 @@ class SizedContainer:
     """
 
     # The TypeVars of the items: one, or those of the keys and the values
-    _item_typevars_: tuple[Any, ...]
+    _item_typevars_: tuple[Any, ...] = ()
 
     def _options(self) -> RuntimeOptions:
-        return cast("RuntimeGeneric[Any]", self).__runtime_generic_options__()
+        options: RuntimeOptions = cast(Any, self).__runtime_generic_options__()
+        return options
 
     def _contents(self) -> Collection[Any]:
         """The items, or the pairs of keys and values."""
-        return cast(Collection[Any], self)
+        contents: Collection[Any] = cast(Any, self)
+        return contents
 
     def __runtime_generic_iter_children__(
         self, mapping: dict[Any, Any]
@@ -104,7 +105,7 @@ class SizedContainer:
         opts = self._options()
         # A subclass may use a plain RuntimeOptions, without the specific flags
         if getattr(opts, "validate_length", True):
-            check_length(len(cast(Sized, self)), _binding(alias).length)
+            check_length(len(cast(Any, self)), _binding(alias).length)
         if getattr(opts, "validate_item_type", True):
             self._check_items(self._contents(), alias_info(alias).args[1:])
 
@@ -147,8 +148,8 @@ class MutableContainer(SizedContainer):
     _binding: Binding | None = None
 
     def __runtime_generic_post_init__(self, alias: GenericAlias) -> None:
-        validated = cast("RuntimeGeneric[Any]", self)._runtime_validated
-        super().__runtime_generic_post_init__(alias)  # type: ignore[misc]  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+        validated = cast(Any, self)._runtime_validated
+        cast(Any, super()).__runtime_generic_post_init__(alias)
         if not validated and self._options().validate:
             self._bind(_binding(alias))
 

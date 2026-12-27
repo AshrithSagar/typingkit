@@ -92,7 +92,7 @@ class SizedFrozenDict(
         return reversed(self._data)
 
     def __or__(self, value: Mapping[Any, Any], /) -> "SizedFrozenDict[int, Any, Any]":
-        if not isinstance(value, Mapping):  # pyright: ignore[reportUnnecessaryIsInstance]
+        if not isinstance(cast(Any, value), Mapping):
             return NotImplemented
         return SizedFrozenDict({**self, **value})
 

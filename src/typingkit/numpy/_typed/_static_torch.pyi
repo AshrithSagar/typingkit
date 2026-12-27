@@ -15,7 +15,8 @@ Add a case to ``tests/other_libraries/test_torch_static.py`` for each rule.
 # mypy: disable-error-code="assignment, override, misc, unused-ignore, valid-type"
 # mypy: disable-error-code="no-any-unimported, import-not-found"
 # pyright: reportIncompatibleMethodOverride = false, reportMissingImports = false
-# pyright: reportOverlappingOverload = false
+# pyright: reportOverlappingOverload = false, reportImplicitOverride = false
+# pyright: reportUnknownMemberType = false, reportUnknownParameterType = false
 # pyright: reportIncompatibleVariableOverride = false, reportUntypedBaseClass = false
 
 from typing import (

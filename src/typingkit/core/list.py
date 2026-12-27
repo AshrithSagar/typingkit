@@ -94,34 +94,34 @@ class SizedList(
     @override
     def append(self: "_Resizable[Item]", object: Item, /) -> None:  # type: ignore[override]
         self._check_change(len(self) + 1, (object,), len(self))
-        list.append(self, object)
+        list[Item].append(self, object)
 
     @override
     def extend(self: "_Resizable[Item]", iterable: Iterable[Item], /) -> None:  # type: ignore[override]
         items = list(iterable)
         self._check_change(len(self) + len(items), items, len(self))
-        list.extend(self, items)
+        list[Item].extend(self, items)
 
     @override
     def insert(self: "_Resizable[Item]", index: SupportsIndex, object: Item, /) -> None:  # type: ignore[override]
         start = range(len(self) + 1)[slice(index, None)]
         self._check_change(len(self) + 1, (object,), start[0] if start else len(self))
-        list.insert(self, index, object)
+        list[Item].insert(self, index, object)
 
     @override
     def pop(self: "_Resizable[Item]", index: SupportsIndex = -1, /) -> Item:  # type: ignore[override]
         self._check_change(len(self) - 1, call=("pop", index))
-        return list.pop(self, index)
+        return list[Item].pop(self, index)
 
     @override
     def remove(self: "_Resizable[Item]", value: Item, /) -> None:  # type: ignore[override]
         self._check_change(len(self) - 1, call=("remove", value))
-        list.remove(self, value)
+        list[Item].remove(self, value)
 
     @override
     def clear(self: "_Resizable[Item]") -> None:  # type: ignore[override]
         self._check_change(0)
-        list.clear(self)
+        list[Item].clear(self)
 
     @overload
     def __setitem__(self, key: SupportsIndex, value: Item, /) -> None: ...
@@ -140,7 +140,7 @@ class SizedList(
             self._check_change(length, value, replaced.start, call=call)
         else:
             self._check_change(None, (value,), key.__index__(), call=call)
-        super().__setitem__(key, value)
+        super().__setitem__(cast(Any, key), value)
 
     @override
     def __delitem__(self, key: SupportsIndex | slice, /) -> None:
@@ -187,10 +187,7 @@ class SizedList(
             fill_value: value OR value factory (index -> value)
         """
 
-        # Generate values
+        fill: Any = fill_value
         if callable(fill_value):
-            data = [cast(Item, fill_value(index)) for index in range(length)]
-        else:
-            data = [cast(Item, copy.deepcopy(fill_value)) for _ in range(length)]
-
-        return cls(data)
+            return cls(fill(index) for index in range(length))
+        return cls(copy.deepcopy(fill) for _ in range(length))

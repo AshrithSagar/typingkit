@@ -33,14 +33,59 @@ typecheck = [
 ]
 
 [tool.basedpyright]
-enableTypeIgnoreComments = true
 reportAny = false
 reportExplicitAny = false
-reportIgnoreCommentWithoutRule = false
 reportUnusedCallResult = false
 reportUnusedParameter = false
 
+# In the static tests, ``type: ignore`` says that every type checker has to report the line
+[[tool.basedpyright.executionEnvironments]]
+root = "tests"
+extraPaths = ["src"]
+enableTypeIgnoreComments = true
+reportIgnoreCommentWithoutRule = false
+
+# Overrides that differ on purpose have a comment for Mypy and Pyright, which these two
+# don't read. So leave that to those.
+[tool.ty.rules]
+incompatible-attribute-override = "ignore"
+incompatible-method-override = "ignore"
+incompatible-mutable-override = "ignore"
+incompatible-property-override = "ignore"
+invalid-generic-class = "ignore" # Arrays are covariant, but RuntimeGeneric can't be
+
+[tool.ty.analysis]
+allowed-unresolved-imports = ["jax.**", "torch.**"]
+
+[[tool.ty.overrides]]
+include = ["src/typingkit/numpy/_typed/ndarray.py"]
+
+[tool.ty.overrides.rules] # A TypeVarTuple has no bound, so doesn't fit a shape of int
+invalid-type-arguments = "ignore"
+invalid-type-variable-default = "ignore"
+
+[tool.pyrefly]
+project-includes = ["src", "tests/arrays/test_static.py"]
+search-path = ["src"]
+ignore-missing-imports = ["jax", "jax.*", "torch", "torch.*"]
+
+[tool.pyrefly.errors]
+bad-override = false
+invalid-variance = false # The same as invalid-generic-class in ty
+
+[[tool.pyrefly.sub-config]]
+matches = "src/typingkit/numpy/_typed/ndarray.py"
+
+[tool.pyrefly.sub-config.errors]
+bad-override = false
+inconsistent-overload = false
+invalid-type-var = false
+invalid-variance = false
+
 [tool.mypy]
+strict = true
+warn_redundant_casts = false  # Needed by other type checkers
+warn_unused_ignores = false  # The same, see AGENTS.md
 enable_incomplete_feature = ["TypeForm"]
 plugins = ["typingkit.mypy_plugin"]
 

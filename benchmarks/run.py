@@ -57,7 +57,7 @@ def add(a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]]) -> None: ...
 def matvec(
     a: TypedNDArray[tuple[M, N]], x: TypedNDArray[tuple[N]]
 ) -> TypedNDArray[tuple[M]]:
-    return result
+    return result  # type: ignore[no-any-return]
 
 
 class Model(RuntimeGeneric[N]):

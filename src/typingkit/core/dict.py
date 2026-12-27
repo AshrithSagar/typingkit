@@ -204,7 +204,7 @@ class SizedDict(
                 raise TypeError(
                     "Length must be provided when keys is a callable (index -> key)"
                 )
-            key_list = [keys(index) for index in range(length)]
+            key_list: list[Any] = [keys(index) for index in range(length)]
         else:
             key_list = list(keys)
             if length is None:
@@ -215,12 +215,13 @@ class SizedDict(
                 )
 
         # Generate values
+        fill: Any = fill_value
+        data: dict[Key, Any]
         if callable(fill_value):
-            data = {key: cast(Value, fill_value(key)) for key in key_list}
+            data = {key: fill(key) for key in key_list}
+        elif isinstance(fill_value, IMMUTABLES):
+            data = dict.fromkeys(key_list, fill)
         else:
-            if isinstance(fill_value, IMMUTABLES):
-                data = {key: cast(Value, fill_value) for key in key_list}
-            else:
-                data = {key: cast(Value, copy.deepcopy(fill_value)) for key in key_list}
+            data = {key: copy.deepcopy(fill) for key in key_list}
 
         return cls(data)

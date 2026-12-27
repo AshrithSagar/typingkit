@@ -21,7 +21,7 @@ Reduction rules
 from __future__ import annotations
 
 import math
-from typing import Callable, override
+from typing import Any, Callable, cast, override
 
 from mypy.nodes import TypeInfo
 from mypy.plugin import AnalyzeTypeContext, Plugin
@@ -139,7 +139,7 @@ def _make_int_fallback(ctx: AnalyzeTypeContext) -> Instance | None:
                 return Instance(int_info, [])
 
     # Strategy 2: TypeAnalyser.named_type — may work in some mypy versions
-    named = getattr(ctx.api, "named_type", None)
+    named = getattr(cast(Any, ctx.api), "named_type", None)
     if named is not None:
         try:
             result = named("builtins.int")
@@ -292,7 +292,7 @@ def _make_dimexpr_hook(
 
             # Strategy 2: named_type on TypeAnalyser — returns bare Instance
             # (can't pass args, but at least won't crash serialization)
-            named = getattr(ctx.api, "named_type", None)
+            named = getattr(cast(Any, ctx.api), "named_type", None)
             if named is not None:
                 try:
                     result = named(fullname)
@@ -311,7 +311,7 @@ def _make_dimexpr_hook(
         # into the type map. Every return path must yield a proper Type.
 
         # Non-unbound types shouldn't reach here, but be safe.
-        if not isinstance(ctx.type, UnboundType):  # pyright: ignore[reportUnnecessaryIsInstance]
+        if not isinstance(cast(Any, ctx.type), UnboundType):
             result = _safe_instance(list(getattr(ctx.type, "args", [])))
             return result if result is not None else ctx.type
 
@@ -325,7 +325,7 @@ def _make_dimexpr_hook(
 
         # Analyze each arg: converts UnboundType/RawExpressionType →
         # LiteralType / Instance / TypeVarType.
-        analyzed_args: list[Type] = [ctx.api.anal_type(a) for a in raw_args]  # type: ignore[attr-defined]  # pyright: ignore[reportUnknownMemberType, reportAttributeAccessIssue]
+        analyzed_args: list[Type] = [cast(Any, ctx.api).anal_type(a) for a in raw_args]
 
         # After analysis, args should be clean. If not, return a bare Instance
         # rather than letting unresolvable types leak into the type map.

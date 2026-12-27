@@ -196,7 +196,7 @@ class _Function:
     )
 
     def __init__(self, func: Callable[..., Any]) -> None:
-        self.name: str = func.__name__
+        self.name: str = cast(Any, func).__name__
         hints = read_annotations(func, include_extras=True)
         parameters = inspect.signature(func).parameters.values()
         self.positional: tuple[str, ...] = tuple(
@@ -273,25 +273,28 @@ class _Call:
     def __init__(self, func_name: str, owner: Any) -> None:
         self.func_name: str = func_name
         self.class_typevars: tuple[Any, ...] = getattr(
-            type(owner), "__parameters__", ()
+            cast(Any, type(owner)), "__parameters__", ()
         )
         self.class_context: dict[TypeVar, int]
+        self.lock: RLock | None
         self.class_context, self.lock = _get_instance_class_context(owner)
         self.method_context: dict[TypeVar, int] = {}
         # Sizes to check when every TypeVar is bound: what they are of, the annotated
         # size, the actual one, and the error to raise
         self.computed: list[tuple[str, Any, int, type[DimensionError | SizeError]]] = []
+        self.tokens: tuple[Token[Any], Token[Any]] | None = None
 
     def __enter__(self) -> None:
         """Put the sizes into effect, for arrays made while the function runs."""
-        self.tokens: tuple[Token[Any], Token[Any]] = (
+        self.tokens = (
             method_sizes.set(self.method_context),
             class_sizes.set(self.class_context),
         )
 
     def __exit__(self, *_: object) -> None:
-        method_sizes.reset(self.tokens[0])
-        class_sizes.reset(self.tokens[1])
+        if self.tokens is not None:
+            method_sizes.reset(self.tokens[0])
+            class_sizes.reset(self.tokens[1])
 
     def check_result(self, result: Any, checks: _Function) -> None:
         if checks.result is not None:
@@ -328,7 +331,8 @@ class _Call:
         elif member.shape is not None and hasattr(value, "shape"):
             self._check_array(value, member, member.shape, where)
         elif member.items and isinstance(value, tuple):
-            self._check_tuple(cast(tuple[Any, ...], value), member, where)
+            items: tuple[Any, ...] = cast(Any, value)
+            self._check_tuple(items, member, where)
 
     def _check_tuple(
         self, value: tuple[Any, ...], checked: _Checked, where: str
@@ -442,7 +446,7 @@ def _get_instance_class_context(
     list ``__weakref__``), bindings can't be tracked and last for one call only. That
     needs no lock.
     """
-    if not getattr(type(instance), "__parameters__", ()):
+    if not getattr(cast(Any, type(instance)), "__parameters__", ()):
         return {}, None  # Not generic, so nothing binds at class level
 
     key = id(instance)

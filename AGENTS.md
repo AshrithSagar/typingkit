@@ -13,11 +13,25 @@ uv sync                                                        # Install everyth
 uv run pytest                                                  # Tests, including the examples in the docs
 uv run ruff check --select I --fix src tests benchmarks        # Sort imports
 uv run ruff format src tests benchmarks                        # Format
-uv run mypy src tests/*.py tests/core tests/arrays benchmarks  # Must have no errors
-uv run pyright src tests/arrays/test_static.py                 # Must have no errors
 uv run rumdl fmt .                                             # Format Markdown
 uv run python benchmarks/run.py                                # Time the checks
 ```
+
+Every type checker must have no errors, and basedpyright no warnings:
+
+```shell
+uv run mypy src benchmarks
+uv run mypy --allow-untyped-calls --no-strict-equality --no-warn-return-any tests/*.py tests/core tests/arrays
+uv run basedpyright --warnings src tests/arrays/test_static.py
+uv run pyright src tests/arrays/test_static.py
+uv run ty check src tests/arrays/test_static.py
+uv run pyrefly check
+uv run zuban check src tests/arrays/test_static.py
+```
+
+If one of them is wrong about a line, rewrite it so that they all agree, such as with a variable of type `Any`.
+Else use a comment for Mypy and one for Pyright, or a rule in `pyproject.toml` for the others, which don't read those.
+`warn_unused_ignores` is off, as an ignore may be for zuban only.
 
 Run the tests on the oldest Python too, as typing internals differ between versions:
 
@@ -43,8 +57,7 @@ The tests of `typingkit.torch` and `typingkit.jax` are skipped unless those are 
 
 ```shell
 uv run --with torch --with jax pytest tests/other_libraries
-uv run --with torch --with jax mypy src tests/other_libraries
-uv run --with torch --with jax pyright src tests/other_libraries
+uv run --with torch --with jax basedpyright src tests/other_libraries/*_static.py  # And the others, as above
 ```
 
 ## Where things are

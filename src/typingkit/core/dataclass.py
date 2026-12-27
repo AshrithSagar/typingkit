@@ -145,7 +145,7 @@ type _Fields = tuple[tuple[str, Any], ...]
 
 
 @lru_cache(maxsize=256)
-def _checked_fields(cls: type, alias: Any = _OWN) -> _Fields:
+def _checked_fields(cls: type[Any], alias: Any = _OWN) -> _Fields:
     """
     The names and annotations of the fields that may have sizes. TypeVars are replaced
     by what ``alias`` binds them to, by default only those of the classes that ``cls``

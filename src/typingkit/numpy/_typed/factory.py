@@ -57,10 +57,11 @@ class _ShapeBuilder(Generic[_ShapeT, _ScalarT]):
 
 class _ShapeFactory:
     def __getitem__(self, dims: _ShapeT) -> _ShapeBuilder[_ShapeT, Any]:
-        if not isinstance(dims, tuple):  # pyright: ignore[reportUnnecessaryIsInstance]
-            dims = (dims,)  # pyright: ignore[reportUnreachable]
-
-        shape_spec = GenericAlias(tuple, dims)
+        # One size may come without a tuple, as in Shaped[3]
+        shape: Any = dims
+        shape_spec = GenericAlias(
+            tuple, shape if isinstance(shape, tuple) else (shape,)
+        )
         dtype_spec = GenericAlias(np.dtype, (Any,))
         return _ShapeBuilder(shape_spec, dtype_spec)
 

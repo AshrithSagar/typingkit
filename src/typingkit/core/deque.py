@@ -35,7 +35,7 @@ class SizedDequeOptions(MutableSizedOptions):
     """Options of ``SizedDeque``."""
 
 
-class SizedDeque(
+class SizedDeque(  # type: ignore[misc]
     MutableContainer,
     RuntimeGeneric[Length, Item],
     deque[Item],

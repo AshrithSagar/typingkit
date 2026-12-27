@@ -14,14 +14,17 @@ from here.
 """
 # src/typingkit/torch.py
 
+# pyright: reportPrivateUsage = false
+# Unknown to type checkers if it isn't installed
+# pyright: reportMissingImports = false
+# pyright: reportUnknownMemberType = false, reportUnknownParameterType = false
+
 from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
-import torch  # type: ignore[import-not-found, unused-ignore]  # pyright: ignore[reportMissingImports]
+import torch  # type: ignore[import-not-found, unused-ignore]
 
-from typingkit.core.generics import (
-    _RuntimeGenericAlias,  # pyright: ignore[reportPrivateUsage]
-)
+from typingkit.core.generics import _RuntimeGenericAlias
 from typingkit.numpy import (
     DimensionError,
     DTypeError,
@@ -35,7 +38,7 @@ from typingkit.numpy._typed._arrays import (
     OtherDType,
     _DTypeT_co,
     _ShapeT_co,
-)  # pyright: ignore[reportPrivateUsage]
+)
 
 __all__ = [
     "TypedTensor",

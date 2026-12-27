@@ -124,7 +124,7 @@ class _RuntimeValidatedDescriptor:
 
     def __get__(self, obj: Any, objtype: type | None = None) -> bool:
         if obj is None:
-            return self  # type: ignore[return-value]  # pyright: ignore[reportReturnType]
+            return cast(bool, cast(Any, self))  # The descriptor, for the class itself
         val = obj.__dict__.get(self.KEY, _NOT_SET)
         return val is not _NOT_SET and bool(val)
 
@@ -298,7 +298,8 @@ def unwrap_annotation(tp: Any) -> Any:
             mapping, _ = _build_mapping(alias.__type_params__, get_args(tp))
             tp = _substitute(alias.__value__, mapping)
         elif isinstance(tp, _ALIAS_TYPES):
-            tp = cast(Any, tp).__value__
+            alias = tp
+            tp = alias.__value__
         elif isinstance(tp, NewType):
             tp = tp.__supertype__
         else:
@@ -478,7 +479,7 @@ def alias_info(tp: Any) -> AliasInfo:
     """
     if type(tp) is not _RuntimeGenericAlias:
         return _find_alias_info(tp)
-    info = _get_info(tp)
+    info: AliasInfo | None = _get_info(tp)
     if info is None:
         info = _find_alias_info(tp)
         _set_info(tp, info)
@@ -610,7 +611,7 @@ def satisfies_bound(arg: Any, bound: Any) -> bool:
 def typevar_bound(typevar: Any) -> Any:
     """The types that a TypeVar can be, as one annotation. ``Any`` if it has no limit."""
     if typevar.__constraints__:
-        return Union[typevar.__constraints__]  # pyright: ignore[reportDeprecated]
+        return cast(Any, Union)[typevar.__constraints__]  # pyright: ignore[reportDeprecated]
     return Any if typevar.__bound__ is None else typevar.__bound__
 
 
@@ -644,7 +645,7 @@ def _type_name(tp: Any) -> str:
 def _find_class_options(cls: type) -> RuntimeOptions | None:
     """Walk the MRO and return the first ``_runtime_options_`` found."""
     for klass in cls.__mro__:
-        opts = klass.__dict__.get("_runtime_options_")
+        opts: RuntimeOptions | None = klass.__dict__.get("_runtime_options_")
         if opts is not None:
             return opts
     return None
@@ -664,7 +665,8 @@ def _binds_type_arguments(cls: Any) -> bool:
 
     def is_bound(arg: Any) -> bool:
         if isinstance(arg, tuple):  # Of a TypeVarTuple
-            return any(map(is_bound, cast(tuple[Any, ...], arg)))
+            members: tuple[Any, ...] = cast(Any, arg)
+            return any(is_bound(member) for member in members)
         return type(arg) not in _TV_TYPES and not is_unpacked(arg)
 
     return any(is_bound(arg) for _, arg in _collect_inherited_bindings(cls, ()))
@@ -703,7 +705,10 @@ def _check_bare_calls(cls: Any) -> None:
                 _wrap_constructor(cls)
                 if own_new is not None:
                     cls.__new__ = own_new
-                elif super(cls, cls).__new__ in (object.__new__, _object_new):
+                elif cast(Any, super(cls, cls)).__new__ in (
+                    object.__new__,
+                    _object_new,
+                ):
                     # Not deleted, as Python would then no longer let the constructor
                     # alone take arguments
                     cls.__new__ = staticmethod(_object_new)
@@ -729,7 +734,7 @@ def _wrap_constructor(cls: Any) -> None:
         if own_init is not None:
             own_init(self, *args, **kwargs)
             return
-        inherited = super(cls, self).__init__
+        inherited: Any = cast(Any, super(cls, self)).__init__
         # That of object takes no arguments, unless only ``__new__`` is overridden.
         # Defining an ``__init__`` here must not change that.
         is_object_init = getattr(inherited, "__objclass__", None) is object
@@ -887,7 +892,8 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
         if isinstance(value, cls):
             return value
         if cls._runtime_view_of_ and isinstance(value, cls._runtime_view_of_):
-            return cast(Any, cls)(value)
+            view: Self = cast(Any, cls)(value)
+            return view
         raise TypeError(f"expected {cls.__name__!r}, got {type(value).__name__!r}")
 
     # Called with the alias and the arguments, instead of making an object
@@ -964,7 +970,7 @@ class _RuntimeGenericAlias(GenericAlias):
     ``post_init``, then resets. Skips all machinery when ``opts.validate`` is False.
     """
 
-    __slots__: tuple[str, ...] = ("_info",)
+    __slots__: tuple[str, ...] = ("_info",)  # pyright: ignore[reportUnannotatedClassAttribute, reportUninitializedInstanceVariable]
 
     def __new__(cls, origin: type, args: Any, /) -> Self:
         inst = super().__new__(cls, origin, args)
@@ -1027,7 +1033,7 @@ class _RuntimeGenericAlias(GenericAlias):
 
         opts = RuntimeOptions.resolve(_get_class_options(origin))
         if not opts.validate:
-            return super().__call__(*args, **kwargs)  # type: ignore[misc]  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType, reportAttributeAccessIssue]
+            return cast(Any, super()).__call__(*args, **kwargs)
 
         if not info.is_within_bounds:
             check_bounds(info)
@@ -1038,15 +1044,15 @@ class _RuntimeGenericAlias(GenericAlias):
         typevar_token = _runtime_typevar_ctx.set(info.mapping)
         alias_token = _runtime_alias_ctx.set(self)  # type: ignore[arg-type]
         try:
-            obj: RuntimeGeneric[Unpack[Ts]] = super().__call__(*args, **kwargs)  # type: ignore[misc, valid-type]  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType, reportAttributeAccessIssue, reportGeneralTypeIssues]
-            obj.__runtime_generic_post_init__(self)  # pyright: ignore[reportUnknownMemberType]
+            obj = cast(Any, super()).__call__(*args, **kwargs)
+            obj.__runtime_generic_post_init__(self)
         finally:
             _runtime_typevar_ctx.reset(typevar_token)
             _runtime_alias_ctx.reset(alias_token)
             if constructing_token is not None:
                 _constructing_ctx.reset(constructing_token)
 
-        return obj  # pyright: ignore[reportUnknownVariableType]
+        return obj
 
 
 # ``GenericAlias`` looks up other attributes on the class it is of, so go around that
@@ -1077,14 +1083,17 @@ def get_runtime_origin(tp: Any) -> Any:
 
 @overload
 def get_runtime_args(
-    tp: TypeForm[RuntimeGeneric[Unpack[Ts]]], upto: None = None
+    tp: TypeForm[RuntimeGeneric[Unpack[Ts]]],  # type: ignore[valid-type]
+    upto: None = None,
 ) -> tuple[Unpack[Ts]]: ...
 @overload
 def get_runtime_args(
-    tp: TypeForm[Any] | GenericAlias | TypeAliasType, upto: type | None = None
+    tp: TypeForm[Any] | GenericAlias | TypeAliasType,  # type: ignore[valid-type]
+    upto: type | None = None,
 ) -> tuple[Any, ...]: ...
 def get_runtime_args(
-    tp: TypeForm[Any] | GenericAlias | TypeAliasType, upto: type | None = None
+    tp: TypeForm[Any] | GenericAlias | TypeAliasType,  # type: ignore[valid-type]
+    upto: type | None = None,
 ) -> tuple[Any, ...]:
     """
     Return resolved type arguments, walking the full inheritance graph.
@@ -1118,7 +1127,7 @@ def get_runtime_args(
 
 
 def get_runtime_mapping(
-    tp: TypeForm[Any] | GenericAlias | TypeAliasType,
+    tp: TypeForm[Any] | GenericAlias | TypeAliasType,  # type: ignore[valid-type]
 ) -> dict[Any, Any]:
     """
     Return the full TypeVar -> type mapping for a specialised generic.
@@ -1135,7 +1144,7 @@ def get_runtime_mapping(
 
 
 def is_runtime_specialised(
-    tp: TypeForm[Any] | GenericAlias | TypeAliasType,
+    tp: TypeForm[Any] | GenericAlias | TypeAliasType,  # type: ignore[valid-type]
 ) -> bool:
     """
     Return True when every TypeVar in ``tp``'s mapping is concretely bound::
@@ -1151,7 +1160,7 @@ def is_runtime_specialised(
 
 def resolve_runtime_annotation(
     annotation: Any,
-    tp: TypeForm[Any] | GenericAlias | TypeAliasType | RuntimeGeneric[Unpack[Ts]],
+    tp: TypeForm[Any] | GenericAlias | TypeAliasType | RuntimeGeneric[Unpack[Ts]],  # type: ignore[valid-type]
 ) -> Any:
     """
     Substitute TypeVars in ``annotation`` using the bindings of ``tp``.

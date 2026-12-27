@@ -83,8 +83,9 @@ Functions such as `np.exp` have those of NumPy, which don't keep the shape.
 
 ### Type checkers differ
 
-Mypy and Pyright are tested.
-Others mostly agree, but may show less, or word a type differently.
+The rules for operations are tested with Mypy, Pyright, basedpyright, ty, Pyrefly and zuban, which agree on them.
+They may still word a type or an error differently.
+Pycroscope can't follow them yet.
 
 ## How it is built
 

@@ -73,6 +73,7 @@ class SizedTuple(
             length: number of items
             fill_value: value OR value factory (index -> value)
         """
+        fill: Any = fill_value
         if callable(fill_value):
-            return cls(cast(Item, fill_value(index)) for index in range(length))
-        return cls(cast(Item, copy.deepcopy(fill_value)) for _ in range(length))
+            return cls(fill(index) for index in range(length))
+        return cls(copy.deepcopy(fill) for _ in range(length))

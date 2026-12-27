@@ -15,6 +15,7 @@ from typing import (
     Literal,
     NoReturn,
     TypeVar,
+    cast,
     get_args,
     get_origin,
     override,
@@ -85,7 +86,8 @@ class Pow(BinaryOp[Arg1, Arg2]):
     @override
     @classmethod
     def expr(cls, args: tuple[Arg1, Arg2], /) -> int:
-        return args[0] ** args[1]
+        power: int = args[0] ** args[1]
+        return power
 
 
 ## Additional operations
@@ -175,7 +177,7 @@ def _resolve_dim(tp: Any) -> Any:
                 get_args(v) if get_origin(v) is Literal else (v,) for v in values
             ]
             if not all(isinstance(c, int) for options in choices for c in options):
-                return origin[values]  # pyright: ignore[reportInvalidTypeArguments]
+                return cast(Any, origin)[values]
             # Distribute over multi-valued Literals, as the mypy plugin does:
             # Add[Literal[1, 2], Literal[3]] -> Literal[4, 5]
             results = tuple(dict.fromkeys(origin.expr(c) for c in product(*choices)))
@@ -193,7 +195,7 @@ def _resolve_dim(tp: Any) -> Any:
                     # Recursive, since args can nest: Sub is Add[Arg1, Neg[Arg2]]
                     substituted = tuple(_substitute(a, param_map) for a in base_args)
 
-                    return _resolve_dim(base_origin[substituted])  # pyright: ignore[reportInvalidTypeArguments]
+                    return _resolve_dim(cast(Any, base_origin)[substituted])
 
     raise TypeError(f"Cannot evaluate {tp}")
 
@@ -203,7 +205,7 @@ def is_computed(dim: Any) -> bool:
     return not isinstance(dim, TypeVar) and bool(getattr(dim, "__parameters__", ()))
 
 
-def computed_constraint(dim: Any, sizes: Mapping[TypeVar, int]) -> LengthConstraint:
+def computed_constraint(dim: Any, sizes: Mapping[Any, int]) -> LengthConstraint:
     """The sizes that ``dim`` allows, given those of its TypeVars. None if any."""
     literals = {typevar: _LITERAL[size] for typevar, size in sizes.items()}
     return length_constraint(_resolve_dim(_substitute(dim, literals)))

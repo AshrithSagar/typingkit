@@ -8,14 +8,14 @@ import numbers
 import reprlib
 from abc import ABCMeta
 from collections import OrderedDict, abc, defaultdict, deque
-from collections.abc import Collection, Iterable, Sized
+from collections.abc import Callable, Collection, Iterable, Sized
 from functools import lru_cache
 from types import NoneType
 from typing import (
     Any,
     Literal,
     NoReturn,
-    Tuple,
+    Tuple,  # pyright: ignore[reportDeprecated]
     TypeVar,
     cast,
     get_args,
@@ -151,7 +151,7 @@ class ItemError(Exception):
     """Raised when an item's type doesn't match the expected element type."""
 
 
-_NUMERIC_TOWER: dict[type, type] = {
+_NUMERIC_TOWER: dict[Any, Any] = {
     complex: numbers.Complex,
     float: numbers.Real,
     int: numbers.Integral,
@@ -162,6 +162,9 @@ def _default_or_bound(typevar: TypeVar) -> Any:
     """What a TypeVar that isn't given a type stands for."""
     default = getattr(typevar, "__default__", NoDefault)
     return typevar_bound(typevar) if default is NoDefault else default
+
+
+_type_of: Callable[[Any], type] = cast(Any, type)
 
 
 def _is_assignable(value: Any, expected_type: Any) -> bool:
@@ -214,7 +217,7 @@ def _accepts_types(expected_type: Any, types: Iterable[type]) -> bool:
 
 def _are_assignable(items: Collection[Any], expected_type: Any) -> bool:
     # Many items have few types, so try those first
-    if _accepts_types(expected_type, set(map(type, items))):
+    if _accepts_types(expected_type, set(map(_type_of, items))):
         return True
     expected_type = unwrap_annotation(expected_type)
     origin = get_origin(expected_type)
@@ -274,7 +277,7 @@ def _are_items_assignable(value: Any, origin: Any, args: tuple[Any, ...]) -> boo
     if origin in _MAPPING_TYPES:
         if not isinstance(value, dict) or len(args) != 2:
             return True
-        pairs = cast(dict[Any, Any], value)
+        pairs: dict[Any, Any] = cast(Any, value)
         return _are_assignable(pairs.keys(), args[0]) and _are_assignable(
             pairs.values(), args[1]
         )

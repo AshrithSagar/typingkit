@@ -13,9 +13,15 @@ are known then, so they are checked all the same.
 """
 # src/typingkit/jax.py
 
+# pyright: reportPrivateUsage = false
+# Unknown to type checkers if it isn't installed
+# pyright: reportMissingImports = false
+# pyright: reportUnknownMemberType = false, reportUnknownParameterType = false
+# pyright: reportInconsistentConstructor = false
+
 from typing import TYPE_CHECKING, Any, Self
 
-import jax.numpy  # type: ignore[import-not-found, unused-ignore]  # pyright: ignore[reportMissingImports]
+import jax.numpy  # type: ignore[import-not-found, unused-ignore]  # pyright: ignore[reportUnusedImport]
 import numpy as np
 
 from typingkit.numpy import (
@@ -31,7 +37,7 @@ from typingkit.numpy._typed._arrays import (
     OtherDType,
     _DTypeT_co,
     _ShapeT_co,
-)  # pyright: ignore[reportPrivateUsage]
+)
 
 __all__ = [
     "TypedArray",

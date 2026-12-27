@@ -68,7 +68,7 @@ class OtherDType:
         return self.name
 
 
-class ArrayCheck(
+class ArrayCheck(  # type: ignore[type-var]
     RuntimeGeneric[_ShapeT_co, _DTypeT_co],
     options=NDArrayOptions(),
 ):
@@ -81,7 +81,7 @@ class ArrayCheck(
     _array_type_: ClassVar[Any]
     _runtime_checks_bare_calls_: bool = False  # ``__new__`` does
 
-    _array: Any
+    _array: Any = None
 
     def __new__(cls, array: Any, /) -> Any:
         parameters = cast(Any, cls).__parameters__
