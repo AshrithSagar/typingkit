@@ -5,15 +5,25 @@ What ``enforce_shapes`` checks, and when.
 """
 # tests/test_enforce_shapes_1.py
 
+from collections import deque
+from dataclasses import dataclass
 from typing import Any, Literal, Optional
 
 import numpy as np
 import pytest
 from typing_extensions import TypeVar
 
+from typingkit import core
 from typingkit.core import (
+    ItemError,
+    LengthError,
     RuntimeGeneric,
     RuntimeOptions,
+    SizedDataclass,
+    SizedList,
+    SizedListOptions,
+    SizedTuple,
+    SizeError,
     reset_global_default_runtime_options,
     set_global_default_runtime_options,
 )
@@ -204,3 +214,103 @@ class TestFailedCalls:
         with pytest.raises(DimensionError):
             model.make((3, 4))
         model.make((4, 4))
+
+
+@dataclass(frozen=True)
+class Batch(SizedDataclass[N]):
+    obs: TypedNDArray[tuple[N, Literal[2]]]
+    act: TypedNDArray[tuple[N]]
+
+
+C: Any = core  # Type checkers don't allow TypeVars in the values below
+
+
+class TestContainers:
+    @staticmethod
+    @enforce_shapes
+    def label(a: TypedNDArray[tuple[N]], names: SizedList[N, str]) -> None: ...
+
+    def test_shares_a_size_with_an_array(self) -> None:
+        self.label(zeros(2), SizedList(["a", "b"]))
+        with pytest.raises(SizeError, match=r"parameter `names`.*expected 2.*got 1"):
+            self.label(zeros(2), SizedList(["a"]))
+
+    def test_plain_builtin(self) -> None:
+        names: Any = ["a", "b"]
+        self.label(zeros(2), names)
+        assert type(names) is list
+        with pytest.raises(SizeError):
+            self.label(zeros(3), names)  # type: ignore[arg-type]
+
+    def test_items_are_checked(self) -> None:
+        names: Any = SizedList(["a", 1])
+        with pytest.raises(ItemError) as info:
+            self.label(zeros(2), names)
+        assert info.value.__notes__ == ["In label(...), parameter `names`"]
+
+    def test_other_values_are_left_alone(self) -> None:
+        names: Any = "ab"
+        self.label(zeros(3), names)
+
+    @pytest.mark.parametrize(
+        ("annotation", "good", "bad"),
+        [
+            (C.SizedTuple[N, int], (1, 2), (1,)),
+            (C.SizedDict[N, str, int], {"a": 1, "b": 2}, {"a": 1}),
+            (C.SizedSet[N, int], {1, 2}, {1}),
+            (C.SizedDeque[N, int], deque([1, 2]), deque([1])),
+            (C.SizedFrozenDict[N, str, int], {"a": 1, "b": 2}, {"a": 1}),
+            (C.SizedList[N, int] | None, [1, 2], [1]),
+        ],
+        ids=str,
+    )
+    def test_every_container(self, annotation: Any, good: Any, bad: Any) -> None:
+        def f(a: TypedNDArray[tuple[N]], b: Any) -> None: ...
+
+        f.__annotations__["b"] = annotation
+        f = enforce_shapes(f)
+        f(zeros(2), good)
+        with pytest.raises(SizeError):
+            f(zeros(2), bad)
+
+    def test_fixed_length(self) -> None:
+        @enforce_shapes
+        def f(xs: SizedTuple[Literal[2], int]) -> None: ...
+
+        f(SizedTuple((1, 2)))
+        with pytest.raises(LengthError):
+            f(SizedTuple((1,)))
+
+    def test_dataclass(self) -> None:
+        @enforce_shapes
+        def f(batch: Batch[N], weights: TypedNDArray[tuple[N]]) -> None: ...
+
+        batch = Batch(zeros(4, 2), zeros(4))
+        f(batch, zeros(4))
+        with pytest.raises(DimensionError):
+            f(batch, zeros(5))
+
+    def test_return_value(self) -> None:
+        @enforce_shapes
+        def f(a: TypedNDArray[tuple[N]], size: int) -> SizedList[N, int]:
+            return SizedList(range(size))
+
+        f(zeros(3), 3)
+        with pytest.raises(SizeError, match="return value"):
+            f(zeros(3), 4)
+
+    def test_scoped_validate_length_off(self) -> None:
+        with SizedListOptions.scoped(validate_length=False):
+            self.label(zeros(2), SizedList(["a"]))
+        with SizedListOptions.scoped(validate=False):
+            self.label(zeros(2), SizedList(["a"]))
+
+    def test_other_generic_classes_are_not_validated(self) -> None:
+        class Box(RuntimeGeneric[N]):
+            def __runtime_generic_validate__(self, alias: Any) -> None:
+                raise AssertionError
+
+        @enforce_shapes
+        def f(box: Box[N]) -> None: ...
+
+        f(Box())

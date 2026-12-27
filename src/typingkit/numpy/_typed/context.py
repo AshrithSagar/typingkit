@@ -28,6 +28,8 @@ from typing_extensions import TypeVar
 
 from typingkit._compat import is_union_origin
 from typingkit.core._options import RuntimeOptions
+from typingkit.core._validators import SizeError
+from typingkit.core.dataclass import SizedDataclass
 from typingkit.core.generics import RuntimeGeneric, generic_member
 from typingkit.numpy._typed.dimexpr import DimExpr, _resolve_dim
 from typingkit.numpy._typed.ndarray import (
@@ -67,6 +69,16 @@ def _enabled_checks(annotation: Any) -> tuple[bool, bool]:
     return (
         options.validate and getattr(options, "validate_shape", True),
         options.validate and getattr(options, "validate_dtype", True),
+    )
+
+
+def _is_container(annotation: Any) -> bool:
+    """Whether ``annotation`` is a ``Sized`` container or dataclass."""
+    origin = get_origin(annotation)
+    return (
+        isinstance(origin, type)
+        and issubclass(origin, RuntimeGeneric)
+        and (origin._runtime_view_of_ is not None or issubclass(origin, SizedDataclass))
     )
 
 
@@ -143,8 +155,10 @@ class _Call:
     def check(self, value: Any, annotation: Any, where: str) -> None:
         """Check ``value`` against its annotation, and bind the TypeVars in that."""
         if is_union_origin(get_origin(annotation)):
-            annotation = generic_member(annotation, value, np.ndarray)
-        if hasattr(value, "shape"):
+            annotation = generic_member(annotation, value, (np.ndarray, RuntimeGeneric))
+        if _is_container(annotation):
+            self._check_container(value, annotation, where)
+        elif hasattr(value, "shape"):
             self._check_array(value, annotation, where)
 
     def _check_array(self, value: Any, annotation: Any, where: str) -> None:
@@ -159,9 +173,27 @@ class _Call:
                 # Literal, int, rank, repeated TypeVar
                 _validate_shape(shape_dims, value.shape)
         if check_shape:
-            self._bind(zip(shape_dims, value.shape), where)
+            self._bind(zip(shape_dims, value.shape), where, DimensionError)
 
-    def _bind(self, sizes: Iterable[tuple[Any, int]], where: str) -> None:
+    def _check_container(self, value: Any, annotation: Any, where: str) -> None:
+        try:
+            view = get_origin(annotation).__runtime_generic_view__(value)
+        except TypeError:
+            return  # Something else, which is up to type checkers
+        options = view.__runtime_generic_options__()
+        if not options.validate:
+            return
+        with _noting(f"In {self.func_name}(...), {where}"):
+            view.__runtime_generic_validate__(annotation)
+        if getattr(options, "validate_length", True):
+            self._bind(view.__runtime_generic_sizes__(annotation), where, SizeError)
+
+    def _bind(
+        self,
+        sizes: Iterable[tuple[Any, int]],
+        where: str,
+        error: type[DimensionError | SizeError],
+    ) -> None:
         """Bind each TypeVar to its size, or compare it to the size it has already."""
         for index, (dim, actual) in enumerate(sizes):
             if not isinstance(dim, TypeVar):
@@ -171,9 +203,9 @@ class _Call:
             expected = context.setdefault(dim, actual)
             if actual != expected:
                 level = "class" if is_class_level else "method"
-                raise DimensionError(
-                    f"In {self.func_name}(...), {where} "
-                    + f"dimension {index} [{dim}] "
+                what = f"dimension {index}" if error is DimensionError else "size"
+                raise error(
+                    f"In {self.func_name}(...), {where} {what} [{dim}] "
                     + f"expected {expected} ({level}-level binding), "
                     + f"got {actual}"
                 )
@@ -216,6 +248,7 @@ def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
     """
     Decorator to automatically validate TypeVar shape bindings.
     - Works on methods and on plain functions
+    - Checks arrays, ``Sized`` containers and dataclasses, which may share sizes
     - Class-level TypeVars (from Generic[T]) are bound per-instance, persist across calls
     - Method-level TypeVars are validated per-call only, local to single invocation
     - Validates both parameter and return types, dtypes included
