@@ -28,6 +28,23 @@ jobs:
 
       - run: uv run --no-sync pytest
 
+  stress:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Without the GIL, so threads really run at the same time
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14t"
+
+      - run: uv sync --locked --no-default-groups --group dev --group test
+
+      - run: uv run --no-sync pytest tests/stress
+        env:
+          HYPOTHESIS_PROFILE: stress
+
   check:
     runs-on: ubuntu-latest
 
