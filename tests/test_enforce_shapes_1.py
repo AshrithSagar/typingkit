@@ -5,7 +5,7 @@ What ``enforce_shapes`` checks, and when.
 """
 # tests/test_enforce_shapes_1.py
 
-from typing import Any, Literal
+from typing import Any, Literal, Optional
 
 import numpy as np
 import pytest
@@ -122,3 +122,57 @@ class TestDType:
             self.halve(TypedNDArray(np.ones(3, np.int64)))  # type: ignore[arg-type]
             with pytest.raises(DimensionError):
                 add(zeros(3), zeros(4))
+
+
+class TestUnions:
+    def test_optional_parameter(self) -> None:
+        @enforce_shapes
+        def f(
+            a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]] | None = None
+        ) -> None: ...
+
+        f(zeros(3))
+        f(zeros(3), None)
+        f(zeros(3), zeros(3))
+        with pytest.raises(DimensionError):
+            f(zeros(3), zeros(4))
+        with pytest.raises(DimensionError):
+            f(zeros(3), b=zeros(4))
+
+    def test_typing_optional(self) -> None:
+        @enforce_shapes
+        def f(a: Optional[np.ndarray[tuple[Literal[3]]]]) -> None: ...
+
+        f(None)
+        with pytest.raises(DimensionError):
+            f(zeros(4))
+
+    def test_optional_return_value(self) -> None:
+        @enforce_shapes
+        def f(
+            a: TypedNDArray[tuple[N]], size: int | None
+        ) -> TypedNDArray[tuple[N]] | None:
+            return None if size is None else zeros(size)
+
+        assert f(zeros(3), None) is None
+        f(zeros(3), 3)
+        with pytest.raises(DimensionError):
+            f(zeros(3), 4)
+
+    def test_union_with_another_type(self) -> None:
+        @enforce_shapes
+        def f(a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]] | float) -> None: ...
+
+        f(zeros(3), 1.0)
+        f(zeros(3), np.float64(1.0))  # Has a shape too, but isn't an array
+        with pytest.raises(DimensionError):
+            f(zeros(3), zeros(4))
+        with pytest.raises(DimensionError):
+            f(zeros(3), np.zeros(4))  # type: ignore[arg-type]
+
+    def test_union_of_arrays_is_not_checked(self) -> None:
+        @enforce_shapes
+        def f(a: TypedNDArray[tuple[N]] | TypedNDArray[tuple[M, N]]) -> None: ...
+
+        f(zeros(3))
+        f(zeros(2, 3))

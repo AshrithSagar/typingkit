@@ -26,8 +26,9 @@ from typing import (
 import numpy as np
 from typing_extensions import TypeVar
 
+from typingkit._compat import is_union_origin
 from typingkit.core._options import RuntimeOptions
-from typingkit.core.generics import RuntimeGeneric
+from typingkit.core.generics import RuntimeGeneric, generic_member
 from typingkit.numpy._typed.dimexpr import DimExpr, _resolve_dim
 from typingkit.numpy._typed.ndarray import (
     DimensionError,
@@ -130,6 +131,8 @@ class _Call:
 
     def check(self, value: Any, annotation: Any, where: str) -> None:
         """Check ``value`` against its annotation, and bind the TypeVars in that."""
+        if is_union_origin(get_origin(annotation)):
+            annotation = generic_member(annotation, value, np.ndarray)
         if hasattr(value, "shape"):
             self._check_array(value, annotation, where)
 
