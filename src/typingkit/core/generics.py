@@ -46,6 +46,7 @@ from typing import (
     TypeVar,
     TypeVarTuple,
     Unpack,
+    cast,
     get_args,
     get_origin,
     get_type_hints,
@@ -510,6 +511,32 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
             for name, val in vars(self).items():
                 if name in anns:
                     yield val, _substitute(anns[name], mapping)
+
+    # The builtin a container extends. Its instances can be checked as the container.
+    _runtime_view_of_: type | None = None
+
+    @classmethod
+    def __runtime_generic_view__(cls, value: Any) -> Self:
+        """
+        ``value`` as an instance of this class, only to check it. May share its data.
+
+        Raises ``TypeError`` if it isn't one, nor something that can be seen as one.
+        """
+        if isinstance(value, cls):
+            return value
+        if cls._runtime_view_of_ and isinstance(value, cls._runtime_view_of_):
+            return cast(Any, cls)(value)
+        raise TypeError(f"expected {cls.__name__!r}, got {type(value).__name__!r}")
+
+    def __runtime_generic_sizes__(
+        self, alias: GenericAlias
+    ) -> Iterable[tuple[Any, int]]:
+        """
+        Yield ``(annotation, size)`` pairs: each size in the type arguments of
+        ``alias``, with the actual one. Used by ``SizedRecord``.
+        """
+        if self._runtime_view_of_:
+            yield get_runtime_args(alias)[0], len(cast(Any, self))
 
     def __runtime_generic_post_init__(self, alias: GenericAlias) -> None:
         """

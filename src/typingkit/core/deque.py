@@ -57,6 +57,8 @@ class SizedDeque(
     validation turned off the type has no effect, so ``maxlen`` isn't set either.
     """
 
+    _runtime_view_of_: type | None = deque
+
     @override
     def __runtime_generic_iter_children__(
         self, mapping: dict[Any, Any]

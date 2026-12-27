@@ -72,6 +72,8 @@ class SizedSet(
         SizedSet[Literal[2], int]([1, 2, 2])  # Passes
     """
 
+    _runtime_view_of_: type | None = set
+
     @override
     def __runtime_generic_iter_children__(
         self, mapping: dict[Any, Any]
@@ -196,6 +198,8 @@ class SizedFrozenSet(
 
     Unlike a ``SizedSet``, it can't change after it is checked.
     """
+
+    _runtime_view_of_: type | None = frozenset
 
     @override
     def __runtime_generic_iter_children__(

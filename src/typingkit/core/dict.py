@@ -65,6 +65,8 @@ class SizedDict(
         SizedDict[int, str, int]({"a": 1})                 # unconstrained length
     """
 
+    _runtime_view_of_: type | None = dict
+
     @override
     def __runtime_generic_iter_children__(
         self, mapping: dict[Any, Any]

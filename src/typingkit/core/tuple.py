@@ -55,6 +55,8 @@ class SizedTuple(
         SizedTuple[int, int]([1, 2, 3])         # element type only
     """
 
+    _runtime_view_of_: type | None = tuple
+
     @override
     def __runtime_generic_iter_children__(
         self, mapping: dict[Any, Any]

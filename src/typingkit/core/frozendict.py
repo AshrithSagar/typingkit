@@ -56,6 +56,8 @@ class SizedFrozenDict(
     so that it is the same on every version.
     """
 
+    _runtime_view_of_: type | None = Mapping
+
     _data: dict[Key, Value]
 
     def __init__(self, /, *args: Any, **kwargs: Any) -> None:

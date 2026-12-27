@@ -84,6 +84,8 @@ class SizedList(
         SizedList[Literal[1], int]([1]).append(2)       # LengthError
     """
 
+    _runtime_view_of_: type | None = list
+
     @override
     def __runtime_generic_iter_children__(
         self, mapping: dict[Any, Any]

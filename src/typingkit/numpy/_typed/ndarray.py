@@ -416,6 +416,25 @@ class TypedNDArray(
         if check_dtype:
             _validate_dtype(dtype_spec, self.dtype)
 
+    @override
+    @classmethod
+    def __runtime_generic_view__(cls, value: Any) -> Self:
+        if isinstance(value, cls):
+            return value
+        if isinstance(value, np.ndarray):
+            return cast(Self, value.view(cls))  # pyright: ignore[reportUnnecessaryCast]
+        raise TypeError(f"expected an array, got {type(value).__name__!r}")
+
+    @override
+    def __runtime_generic_sizes__(
+        self, alias: GenericAlias
+    ) -> Iterable[tuple[Any, int]]:
+        dims = get_args(get_runtime_args(alias)[0])
+        if len(dims) == 2 and dims[1] is Ellipsis:  # tuple[N, ...]
+            dims = dims[:1] * self.ndim
+        if len(dims) == self.ndim:  # Otherwise validation raises RankError
+            yield from zip(dims, self.shape)
+
     # ── numpy construction bridge ─────────────────────────────────────────────
 
     # [NOTE]: Some overloads are typed as if TypedNDArray is typed as @final, although it is not to allow subclassing usage.

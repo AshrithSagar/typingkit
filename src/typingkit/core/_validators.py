@@ -21,12 +21,17 @@ __all__ = [
     "validate_mapping",
     "validate_members",
     "LengthError",
+    "SizeError",
     "validate_length",
 ]
 
 
 class LengthError(Exception):
     """Raised when an object's length doesn't match the expected length."""
+
+
+class SizeError(Exception):
+    """Raised when sizes that share a TypeVar differ."""
 
 
 # The allowed lengths, as inclusive (lowest, highest) ranges. A highest of None means
