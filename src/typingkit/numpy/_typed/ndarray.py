@@ -161,6 +161,36 @@ _DEFAULT_NDARRAY_OPTIONS = NDArrayOptions()
 ## ── Runtime validation ───────────────────────────────────────────────────────
 
 
+_ABSTRACT_SCALARS: frozenset[Any] = frozenset(
+    {
+        np.generic,
+        np.number,
+        np.integer,
+        np.signedinteger,
+        np.unsignedinteger,
+        np.inexact,
+        np.floating,
+        np.complexfloating,
+        np.flexible,
+        np.character,
+    }
+)
+
+
+def _is_dtype_allowed(actual: np.dtype, expected: Any) -> bool:
+    """Whether ``np.dtype[expected]`` describes ``actual``."""
+    if expected is Any or isinstance(expected, TypeVar):
+        return True
+    if is_union_origin(get_origin(expected)):
+        return any(_is_dtype_allowed(actual, arg) for arg in get_args(expected))
+    # Abstract types too, such as np.floating
+    if isinstance(expected, type) and issubclass(actual.type, expected):
+        return True
+    if expected in _ABSTRACT_SCALARS:
+        return False  # NumPy can't convert these to a dtype, to compare them
+    return bool(actual == expected)
+
+
 def _validate_dtype(
     expected: GenericAlias | TypeVar | type[np.dtype], actual: np.dtype
 ) -> None:
@@ -184,33 +214,12 @@ def _validate_dtype(
             assert len(args) == 1
             exp = args[0]
 
-            # np.dtype[Any]
-            if exp is Any:
-                return None
-
-            # np.dtype[~TypeVar]
-            elif isinstance(exp, TypeVar):
-                # [TODO] Verify bounds, contraints, default
-                return None
-
-            # np.dtype[A | B | ...]
-            elif is_union_origin(get_origin(exp)):
-                args = get_args(exp)
-                for arg in args:
-                    if actual == arg:
-                        break
-                    if isinstance(arg, TypeVar):
-                        return None
-                else:
-                    raise DTypeError(f"expected {exp}, got {actual}")
-
-            # np.dtype[<subclass of np.generic>]
-            else:
-                if actual != exp:
-                    raise DTypeError(f"expected {exp.__name__}, got {actual}")
+            # [TODO] Verify bounds, contraints, default of a TypeVar
+            if not _is_dtype_allowed(actual, exp):
+                name = exp.__name__ if isinstance(exp, type) else exp
+                raise DTypeError(f"expected {name}, got {actual}")
         else:
             # [TODO]: Handle typing.Annotated
-            # [TODO]: Handle np.floating. Prolly special cased?
             raise TypeError(f"Invalid dtype specification. {expected} is not a dtype")
 
     # <class np.dtype>
