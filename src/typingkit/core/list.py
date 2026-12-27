@@ -21,7 +21,6 @@ from typing import (
 
 from typing_extensions import TypeVar
 
-from typingkit._deprecated import deprecated_names
 from typingkit.core._container import MutableContainer, MutableSizedOptions
 from typingkit.core._validators import (
     ItemError,
@@ -195,15 +194,3 @@ class SizedList(
             data = [cast(Item, copy.deepcopy(fill_value)) for _ in range(length)]
 
         return cls(data)
-
-
-# Old names, to be removed in 0.3.0
-if TYPE_CHECKING:
-    TypedList = SizedList
-    TypedListOptions = SizedListOptions
-else:
-    __getattr__ = deprecated_names(
-        __name__,
-        globals(),
-        {"TypedList": "SizedList", "TypedListOptions": "SizedListOptions"},
-    )

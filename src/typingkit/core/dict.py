@@ -8,11 +8,10 @@ A dict subclass with runtime length, key and value type enforcement.
 import copy
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Self, cast, overload, override
+from typing import Any, Self, cast, overload, override
 
 from typing_extensions import TypeVar
 
-from typingkit._deprecated import deprecated_names
 from typingkit.core._container import (
     MutableContainer,
     MutableSizedOptions,
@@ -225,15 +224,3 @@ class SizedDict(
                 data = {key: cast(Value, copy.deepcopy(fill_value)) for key in key_list}
 
         return cls(data)
-
-
-# Old names, to be removed in 0.3.0
-if TYPE_CHECKING:
-    TypedDict = SizedDict
-    TypedDictOptions = SizedDictOptions
-else:
-    __getattr__ = deprecated_names(
-        __name__,
-        globals(),
-        {"TypedDict": "SizedDict", "TypedDictOptions": "SizedDictOptions"},
-    )

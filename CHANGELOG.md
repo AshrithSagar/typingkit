@@ -5,6 +5,10 @@ Changes that may break code are marked with **Breaking**.
 
 ## 0.3.0
 
+- **Breaking:** remove the old names `TypedList`, `TypedDict`, `TypedSequence` and `TypedMapping`, and `TypedListOptions` and `TypedDictOptions`.
+  Write `Sized` for `Typed`.
+  Pickles that contain the old names no longer load, so load and save them again with 0.2 first.
+  `TypedNDArray` keeps its name.
 - Fix annotations that Python first reads while an object with type arguments is made, which then kept those arguments.
   A constructor of `Curve[Literal[3]]` that calls a method with `enforce_shapes` made that one refuse the arrays of a `Curve[Literal[4]]`.
 - Fix the error for a limit with several sizes, such as `AtMost[Literal[2, 4]]`.

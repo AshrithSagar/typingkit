@@ -64,14 +64,14 @@ uv run --with torch --with jax pyright src tests/other_libraries
 
 The tests have a folder for each part, and a file for each topic:
 
-| Path                     | Contents                                                              |
-| ------------------------ | --------------------------------------------------------------------- |
-| `tests/core/`            | `RuntimeGeneric`, options, annotations and the `Sized` containers     |
-| `tests/arrays/`          | `TypedNDArray`, `enforce_shapes` and dimension operators              |
-| `tests/other_libraries/` | PyTorch and JAX                                                       |
-| `tests/stress/`          | Random operations, threads, memory and limits                         |
-| `tests/mypy_plugin/`     | The mypy plugin. Not part of pytest                                   |
-| `tests/*.py`             | The package as a whole: examples in the docs, public names, old names |
+| Path                     | Contents                                                          |
+| ------------------------ | ----------------------------------------------------------------- |
+| `tests/core/`            | `RuntimeGeneric`, options, annotations and the `Sized` containers |
+| `tests/arrays/`          | `TypedNDArray`, `enforce_shapes` and dimension operators          |
+| `tests/other_libraries/` | PyTorch and JAX                                                   |
+| `tests/stress/`          | Random operations, threads, memory and limits                     |
+| `tests/mypy_plugin/`     | The mypy plugin. Not part of pytest                               |
+| `tests/*.py`             | The package as a whole: examples in the docs, and public names    |
 
 Add a test to the file of its topic, or a case to a table there, rather than a new file for each change.
 

@@ -107,7 +107,8 @@ Batch(TypedNDArray(np.zeros((4, 2))), TypedNDArray(np.zeros(5)))  # Raises: Size
 - An alias made with `type Vector[N] = ...` works in annotations, but can't be called.
   Use `Vector = TypedNDArray[tuple[N]]` for that.
 - Computed sizes such as `Add[N, Literal[1]]`, from `typingkit.numpy.dims`, are checked only at runtime.
-- `TypedList` and `TypedDict` are the old names of `SizedList` and `SizedDict`.
+- `TypedList` and `TypedDict` were the names of `SizedList` and `SizedDict` before 0.3.0.
+  They are gone now.
   Don't use them.
 - Checks cost time.
   In a hot loop, use plain arrays, or `with RuntimeOptions.scoped(validate=False):`.

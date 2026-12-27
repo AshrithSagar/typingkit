@@ -4,9 +4,6 @@ TypingKit core
 """
 # src/typingkit/core/__init__.py
 
-from typing import TYPE_CHECKING
-
-from typingkit._deprecated import deprecated_names
 from typingkit.core._container import MutableSizedOptions, SizedOptions
 from typingkit.core._options import (
     RuntimeOptions,
@@ -72,21 +69,3 @@ __all__ = [
     "LengthError",
     "SizeError",
 ]
-
-# Old names, to be removed in 0.3.0
-if TYPE_CHECKING:
-    TypedList = SizedList
-    TypedDict = SizedDict
-    TypedSequence = SizedSequence
-    TypedMapping = SizedMapping
-else:
-    __getattr__ = deprecated_names(
-        __name__,
-        globals(),
-        {
-            "TypedList": "SizedList",
-            "TypedDict": "SizedDict",
-            "TypedSequence": "SizedSequence",
-            "TypedMapping": "SizedMapping",
-        },
-    )

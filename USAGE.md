@@ -414,11 +414,6 @@ Fields are checked when an instance is created, not when they are set later.
 So prefer `frozen=True`, and `dataclasses.replace` to make a changed copy.
 A `__post_init__` of your own has to call `super().__post_init__()`.
 
-### Older names
-
-These were named `TypedList`, `TypedDict`, `TypedSequence` and `TypedMapping` before 0.2.11.
-The old names still work, with a `DeprecationWarning`, and will be removed in 0.3.0.
-
 ### Turning checks off
 
 ```python
