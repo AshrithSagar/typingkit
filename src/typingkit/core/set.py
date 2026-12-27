@@ -67,7 +67,7 @@ class SizedSet(
 ):
     """
     A ``set`` subclass with runtime element-type and optional length enforcement. The
-    length is the number of distinct items::
+    length is the number of distinct items:
 
         SizedSet[Literal[2], int]([1, 2, 2])  # Passes
     """

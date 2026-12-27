@@ -3,7 +3,7 @@ Typed JAX
 =======
 Needs the ``jax`` extra: ``pip install "typingkit[jax]"``.
 
-Checks the shapes and dtypes of JAX arrays::
+Checks the shapes and dtypes of JAX arrays:
 
     Points = TypedArray[tuple[N, Literal[2]], np.dtype[np.float32]]
 
@@ -74,7 +74,7 @@ else:
 
     class TypedArray(ArrayCheck[_ShapeT_co, _DTypeT_co]):
         """
-        Checks a ``jax.Array``, and returns it::
+        Checks a ``jax.Array``, and returns it:
 
             TypedArray[tuple[Literal[3]], np.dtype[np.float32]](jnp.zeros(3))
         """

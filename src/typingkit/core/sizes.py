@@ -35,7 +35,7 @@ class SizeRange(int):
 
 class AtLeast(Generic[Min], SizeRange):
     """
-    ``AtLeast[Literal[n]]``: a size of ``n`` or more::
+    ``AtLeast[Literal[n]]``: a size of ``n`` or more:
 
         SizedList[AtLeast[Literal[1]], int]  # Not empty
     """

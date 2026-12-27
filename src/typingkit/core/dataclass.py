@@ -48,7 +48,7 @@ _OWN: Any = object()
 class SizedDataclass(RuntimeGeneric[Unpack[Ts]]):
     """
     Base for dataclasses whose fields share sizes. Sizes that use the same TypeVar have
-    to be equal::
+    to be equal:
 
         @dataclass(frozen=True)
         class Batch(SizedDataclass[N]):

@@ -39,7 +39,16 @@ __all__ = [
 
 @dataclass(frozen=True)
 class SizedOptions(RuntimeOptions):
-    """Options of every ``Sized`` container."""
+    """
+    Options of every ``Sized`` container.
+
+    Attributes
+    ----------
+    validate_length : bool
+        Whether to check the length.
+    validate_item_type : bool
+        Whether to check the items.
+    """
 
     validate_length: bool = True
     validate_item_type: bool = True
@@ -50,6 +59,8 @@ class MutableSizedOptions(SizedOptions):
     """
     Options of the mutable containers.
 
+    Attributes
+    ----------
     validate_mutation : bool
         Whether changes are checked too, or only the initial contents.
     """

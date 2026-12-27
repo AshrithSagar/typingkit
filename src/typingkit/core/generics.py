@@ -780,7 +780,7 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
     Subclass instead of ``Generic`` to gain full TypeVar resolution through the
     inheritance graph, automatic child propagation, and a validation hook.
 
-    Usage::
+    Usage:
 
         T = TypeVar("T")
 
@@ -795,7 +795,7 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
 
         box = Box[int](42)
 
-    Per-class options::
+    Per-class options:
 
         class Box(RuntimeGeneric[T], options=RuntimeOptions(propagate=False)):
             ...
@@ -831,7 +831,7 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
         Consume and return the alias stashed during construction, or ``None``
         if absent or belonging to a different class. Reset-on-read.
 
-        Use in exotic construction hooks (e.g. ``__array_finalize__``)::
+        Use in exotic construction hooks (e.g. ``__array_finalize__``):
 
             def __array_finalize__(self, obj, /):
                 if obj is None:
@@ -1099,15 +1099,16 @@ def get_runtime_args(
     Return resolved type arguments, walking the full inheritance graph.
 
     Unlike ``typing.get_args``:
+
     - Bindings set in parent classes are visible.
-    - Always returns a full-length tuple, filling PEP 696 TypeVar defaults::
+    - Always returns a full-length tuple, filling PEP 696 TypeVar defaults:
 
-        length, key, value = get_runtime_args(SizedDict[Literal[2]])
-        # -> (Literal[2], Any, Any)
+            length, key, value = get_runtime_args(SizedDict[Literal[2]])
+            # -> (Literal[2], Any, Any)
 
-    - TypeVarTuple expands inline::
+    - TypeVarTuple expands inline:
 
-        a, *ts, b = get_runtime_args(MyClass[int, str, float, bool])
+            a, *ts, b = get_runtime_args(MyClass[int, str, float, bool])
 
     Pass ``upto`` to stop the walk at a specific ancestor.
     The common case (``upto=None``, specialised alias) is LRU-cached.
@@ -1147,7 +1148,7 @@ def is_runtime_specialised(
     tp: TypeForm[Any] | GenericAlias | TypeAliasType,  # type: ignore[valid-type]
 ) -> bool:
     """
-    Return True when every TypeVar in ``tp``'s mapping is concretely bound::
+    Return True when every TypeVar in ``tp``'s mapping is concretely bound:
 
         assert is_runtime_specialised(MyList[int])
     """
@@ -1166,7 +1167,7 @@ def resolve_runtime_annotation(
     Substitute TypeVars in ``annotation`` using the bindings of ``tp``.
 
     ``tp`` may be a specialised alias, a fully-bound subclass, or a
-    ``RuntimeGeneric`` instance::
+    ``RuntimeGeneric`` instance:
 
         resolve_runtime_annotation(list[T], Box[int])   # list[int]
         resolve_runtime_annotation(T, Box[int]())        # int

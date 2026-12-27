@@ -68,12 +68,12 @@ class SizedList(
     """
     A ``list`` subclass with runtime element-type and optional length enforcement.
 
-    Usage::
+    Usage:
 
         SizedList[Literal[3], int]([1, 2, 3])   # length + element type checked
         SizedList[int, int]([1, 2, 3])          # element type only
 
-    Changes are checked against the type too, before they are made::
+    Changes are checked against the type too, before they are made:
 
         SizedList[int, int]([1]).append(2)              # any length is allowed
         SizedList[int, int]([1]).append("a")            # ItemError

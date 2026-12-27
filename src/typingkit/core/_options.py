@@ -13,7 +13,7 @@ RuntimeOptionsProxy     – ContextVar-backed scoped override (context manager)
 Attaching options to a class
 -----------------------------
 Pass an ``options=`` keyword to the class statement — handled by
-``RuntimeGeneric.__init_subclass__``::
+``RuntimeGeneric.__init_subclass__``:
 
     class MyClass(RuntimeGeneric[A, B],
                     options=ListOptions(validate_a=False)):
@@ -24,7 +24,7 @@ Options are inherited through the MRO; a subclass that does not pass
 
 Subclassing RuntimeOptions
 --------------------------
-Add domain-specific flags by subclassing::
+Add domain-specific flags by subclassing:
 
     @dataclass(frozen=True)
     class MyClassRuntimeOptions(RuntimeOptions):
@@ -33,7 +33,7 @@ Add domain-specific flags by subclassing::
 
 Temporary overrides
 --------------------
-Use ``RuntimeOptions.scoped(...)`` as a context manager::
+Use ``RuntimeOptions.scoped(...)`` as a context manager:
 
     with RuntimeOptions.scoped(validate=False):
         MyClass[Literal[3], Literal[4]](...)
@@ -73,19 +73,13 @@ class RuntimeOptions:
     """
     Immutable per-class configuration for ``RuntimeGeneric``.
 
-    Fields
-    ------
+    Attributes
+    ----------
     validate : bool
-        Master switch.  When ``False``, ``__runtime_generic_post_init__`` is
-        skipped entirely — equivalent to plain ``Generic`` behaviour.  Takes
-        effect both at the alias-call level (``_RuntimeGenericAlias.__call__``)
-        and inside the post-init guard, so subclasses never see the call.
-
+        Whether to check anything. If ``False``, a class is a plain ``Generic``.
     propagate : bool
-        Whether to walk ``__runtime_generic_iter_children__`` and propagate
-        resolved types into child ``RuntimeGeneric`` instances.  Setting this
-        to ``False`` validates `self` but stops at the boundary — useful when
-        children manage their own lifecycle (e.g. lazy containers).
+        Whether to check the children too, which are attributes that are a
+        ``RuntimeGeneric`` themselves.
     """
 
     validate: bool = True
@@ -105,13 +99,13 @@ class RuntimeOptions:
         Context manager for temporary option overrides.
 
         Only the options given are changed.  They add to those of any enclosing
-        scope, so nested scopes compose correctly::
+        scope, so nested scopes compose correctly:
 
             with RuntimeOptions.scoped(validate=False):
                 with RuntimeOptions.scoped(propagate=False):
                     ...  # both validate=False and propagate=False
 
-        Called on a subclass, it affects only the classes using those options::
+        Called on a subclass, it affects only the classes using those options:
 
             with SizedListOptions.scoped(validate_length=False):
                 ...  # lists of any length, dicts are still checked
@@ -208,10 +202,12 @@ global_default_runtime_options: RuntimeOptions = _INITIAL_GLOBAL_DEFAULT
 
 
 def set_global_default_runtime_options(options: RuntimeOptions) -> None:
+    """Turn off the options that are ``False`` in ``options``, for every class."""
     global global_default_runtime_options
     global_default_runtime_options = options
 
 
 def reset_global_default_runtime_options() -> None:
+    """Undo ``set_global_default_runtime_options``."""
     global global_default_runtime_options
     global_default_runtime_options = _INITIAL_GLOBAL_DEFAULT

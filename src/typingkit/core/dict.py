@@ -59,7 +59,7 @@ class SizedDict(
     A ``dict`` subclass with runtime key and value type, and optional length,
     enforcement.
 
-    Usage::
+    Usage:
 
         SizedDict[Literal[2], str, int]({"a": 1, "b": 2})  # length and types checked
         SizedDict[int, str, int]({"a": 1})                 # unconstrained length

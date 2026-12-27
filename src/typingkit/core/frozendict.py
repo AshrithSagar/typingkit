@@ -46,7 +46,7 @@ class SizedFrozenDict(
     """
     An immutable mapping with runtime key and value type, and optional length,
     enforcement. It takes the same arguments as ``dict``, and is hashable if its values
-    are::
+    are:
 
         SizedFrozenDict[Literal[2], str, int](a=1, b=2)
 

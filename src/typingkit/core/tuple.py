@@ -47,7 +47,7 @@ class SizedTuple(
     Unlike a ``SizedList``, it can't change after it is checked. All items share one
     type, as in ``tuple[Item, ...]``.
 
-    Usage::
+    Usage:
 
         SizedTuple[Literal[3], int]([1, 2, 3])  # length + element type checked
         SizedTuple[int, int]([1, 2, 3])         # element type only

@@ -45,7 +45,7 @@ class SizedDeque(  # type: ignore[misc]
     A ``deque`` subclass with runtime element-type and optional length enforcement.
 
     The highest length its type allows becomes its ``maxlen``. As with any deque that
-    has one, adding to a full deque drops items from the other end::
+    has one, adding to a full deque drops items from the other end:
 
         recent = SizedDeque[AtMost[Literal[2]], int]([1, 2])
         recent.append(3)  # deque([2, 3], maxlen=2)

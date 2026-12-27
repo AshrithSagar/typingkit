@@ -8,7 +8,7 @@ integer arithmetic, so type checkers see ``Any`` for them, and leave those dimen
 unchecked instead of rejecting correct code. The experimental ``typingkit.mypy_plugin``
 evaluates them in mypy.
 
-To define an operator, subclass ``UnaryOp`` or ``BinaryOp`` and implement ``expr``::
+To define an operator, subclass ``UnaryOp`` or ``BinaryOp`` and implement ``expr``:
 
     class Half(UnaryOp[Arg1]):
         @classmethod

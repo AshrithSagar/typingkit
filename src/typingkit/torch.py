@@ -3,7 +3,7 @@ Typed PyTorch
 =======
 Needs the ``torch`` extra: ``pip install "typingkit[torch]"``.
 
-Checks the shapes and dtypes of PyTorch tensors::
+Checks the shapes and dtypes of PyTorch tensors:
 
     Points = TypedTensor[tuple[N, Literal[2]], np.dtype[np.float32]]
 
@@ -89,7 +89,7 @@ else:
 
     class TypedTensor(ArrayCheck[_ShapeT_co, _DTypeT_co]):
         """
-        Checks a ``torch.Tensor``, and returns it::
+        Checks a ``torch.Tensor``, and returns it:
 
             TypedTensor[tuple[Literal[3]], np.dtype[np.float32]](torch.zeros(3))
         """
