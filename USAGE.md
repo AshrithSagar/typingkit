@@ -258,6 +258,35 @@ SizedDict[Literal[1], str, int]({"a": 1})  # Passes
 SizedDict[Literal[1], str, int]({1: "a"})  # Raises: ItemError
 ```
 
+Items that are builtin containers are checked inside too:
+
+```python
+SizedList[int, list[int]]([[1, 2], [3]])  # Passes
+SizedList[int, list[int]]([[1, "a"]])  # Raises: ItemError
+SizedDict[int, str, tuple[int, ...]]({"a": (1, 2)})  # Passes
+```
+
+Every item is looked at, so this takes longer for large nested data.
+Iterators, and containers other than the builtin ones, aren't looked into.
+
+### Type aliases
+
+Sizes, items, shapes and dtypes can use `type` statements, `Annotated` and `NewType`.
+
+```python
+from typing import Annotated
+
+type Triple = Literal[3]
+type Name = Annotated[str, "Shown to users"]
+
+SizedList[Triple, Name](["a", "b", "c"])  # Passes
+SizedList[Triple, Name](["a"])  # Raises: LengthError
+TypedNDArray[tuple[Triple]](np.zeros(4))  # Raises: DimensionError
+```
+
+A `type` alias of a whole class works as an annotation, such as in `enforce_shapes`, but can't be called.
+To call it, make it with a plain assignment, as in `Vector = TypedNDArray[tuple[N]]`.
+
 ### Changing a container
 
 The type decides which changes are allowed.

@@ -71,6 +71,7 @@ SizedTuple[Literal[2], str](["a"])  # Raises: LengthError
 SizedList[AtLeast[Literal[1]], int]([])  # Raises: LengthError
 ```
 
+Items such as `list[int]` or `dict[str, int]` are checked inside too.
 A list with a fixed length can't grow or shrink, but its items can be replaced.
 
 ## Dataclasses
@@ -96,6 +97,8 @@ Batch(TypedNDArray(np.zeros((4, 2))), TypedNDArray(np.zeros(5)))  # Raises: Size
 - A class of your own that extends `RuntimeGeneric` is checked only when subscripted, as in `Curve[int](...)`.
 - `SizedDataclass` needs the `@dataclass` decorator.
   Setting a field later isn't checked, so use `frozen=True`.
+- An alias made with `type Vector[N] = ...` works in annotations, but can't be called.
+  Use `Vector = TypedNDArray[tuple[N]]` for that.
 - Computed sizes such as `Add[N, Literal[1]]`, from `typingkit.numpy.dims`, are checked only at runtime.
 - `TypedList` and `TypedDict` are the old names of `SizedList` and `SizedDict`.
   Don't use them.
