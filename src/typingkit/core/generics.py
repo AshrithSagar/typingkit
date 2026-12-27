@@ -385,7 +385,12 @@ def _walk_to_generic_anchor(
 
             parent_params = getattr(base_origin, "__parameters__", ())
             if not parent_params:
-                continue
+                if not hasattr(base_origin, "__orig_bases__"):
+                    continue  # Not generic, such as a mixin
+                # Has all of its type arguments, from the classes it extends
+                mapping, has_tvt_value = {}, False
+                current = base_origin
+                break
 
             mapping, has_tvt_value = _build_mapping(parent_params, get_args(resolved))
             current = base_origin

@@ -695,3 +695,16 @@ def test_alias_with_arguments_that_are_not_hashable() -> None:
     alias: Any = SizedList[Annotated[int, []], Annotated[int, []]]
     assert alias([1]) == [1]
     assert get_runtime_args(alias) == get_runtime_args(alias)
+
+
+def test_args_of_a_subclass_of_a_bound_class() -> None:
+    class Pair(SizedList[Literal[2], int]): ...
+
+    class Point(Pair): ...
+
+    class Mixin: ...
+
+    class Mixed(Mixin, Point): ...
+
+    for cls in (Pair, Point, Mixed):
+        assert get_runtime_args(cls) == (Literal[2], int)
