@@ -142,6 +142,14 @@ class TestContainers:
             T[Literal[2]](S([1, 2]), None, S(["a"]))
 
 
+def test_wrong_items_with_annotations_that_are_not_hashable() -> None:
+    for item_type in (list[Annotated[int, []]], tuple[Annotated[int, []], ...]):
+        with pytest.raises(ItemError):
+            S[int, item_type]([1])
+        with pytest.raises(ItemError):
+            S[int, item_type | None](["a"])
+
+
 def test_unwrap_annotation() -> None:
     type Swapped[A, B] = dict[B, A]
     assert unwrap_annotation(Swapped[int, str]) == dict[str, int]

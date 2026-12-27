@@ -173,9 +173,8 @@ def _is_assignable(value: Any, expected_type: Any) -> bool:
         return value is None
     if isinstance(expected_type, TypeVar):
         return _is_assignable(value, _default_or_bound(expected_type))
-    abstract = _NUMERIC_TOWER.get(expected_type)
-    if abstract is not None:
-        return isinstance(value, abstract)
+    if type(expected_type) is type:  # Other annotations may not be hashable
+        return isinstance(value, _NUMERIC_TOWER.get(expected_type, expected_type))
     origin = get_origin(expected_type)
     if is_union_origin(origin):
         return any(_is_assignable(value, arg) for arg in get_args(expected_type))

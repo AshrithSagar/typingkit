@@ -6,6 +6,7 @@ Changes that may break code are marked with **Breaking**.
 ## 0.2.23
 
 - Fix `SizedDeque` with several lengths, such as `SizedDeque[Literal[2, 5], int]`, which dropped items beyond the lowest of them.
+- Fix a crash for items with an `Annotated` that is not hashable inside their type, such as `list[Annotated[int, []]]`.
 
 ## 0.2.22
 
