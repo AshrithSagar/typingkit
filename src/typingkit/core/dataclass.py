@@ -67,6 +67,8 @@ class SizedDataclass(RuntimeGeneric[Unpack[Ts]]):
     ``__post_init__`` has to call ``super().__post_init__()``.
     """
 
+    _runtime_checks_bare_calls_: bool = False  # ``__post_init__`` does
+
     def __post_init__(self, *args: Any) -> None:
         if self.__runtime_generic_options__().validate:
             cls: type = type(self)

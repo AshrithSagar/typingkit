@@ -115,8 +115,8 @@ curve_4 = Curve2D[int](np.random.random((5, 3)))
 reveal_type(curve_2.points)  # "TypedNDArray[tuple[int, Literal[2]], dtype[Any]]"
 ```
 
-**Note:** Bindings are enforced only when the class is subscripted, as in `Curve2D[int](...)`.
-A bare `Curve2D(...)` accepts any shape.
+**Note:** A bare `Curve2D(...)` is checked too, as it fixes one of the sizes.
+A bare `Curve(...)` accepts any shape, as nothing is known about it.
 
 To write checks of your own, see [Runtime generics](docs/runtime-generics.md).
 

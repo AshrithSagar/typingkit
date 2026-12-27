@@ -95,7 +95,8 @@ Batch(TypedNDArray(np.zeros((4, 2))), TypedNDArray(np.zeros(5)))  # Raises: Size
 - Type checkers know the shape after operators, `T`, `@` and reductions such as `sum(axis=0)`.
   They don't after functions such as `np.exp`, or `reshape`, so wrap those results in the type you expect.
 - Results of NumPy operations aren't checked at runtime, unless wrapped or returned from an `@enforce_shapes` function.
-- A class of your own that extends `RuntimeGeneric` is checked only when subscripted, as in `Curve[int](...)`.
+- A class of your own that extends `RuntimeGeneric` is checked when subscripted, as in `Curve[int](...)`.
+  A bare `Curve2D(...)` is checked only if it fixes a type argument, as in `class Curve2D(Curve[Literal[2]])`.
 - `SizedDataclass` needs the `@dataclass` decorator.
   Setting a field later isn't checked, so use `frozen=True`.
 - An alias made with `type Vector[N] = ...` works in annotations, but can't be called.

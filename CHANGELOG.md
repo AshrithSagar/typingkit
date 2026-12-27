@@ -3,6 +3,13 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
+## 0.2.21
+
+- **Breaking:** a class that gives type arguments to the one it extends is checked against them when called without any.
+  With `class Point(TypedNDArray[tuple[Literal[3]]])`, `Point(np.ones(4))` raises an error.
+- Fix arrays with a shape of `Any`, which only accepted those without dimensions.
+- Fix `get_runtime_args` for a class that extends such a class.
+
 ## 0.2.20
 
 - **Breaking:** results without dimensions are scalars, as for any NumPy array.

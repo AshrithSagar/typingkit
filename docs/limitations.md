@@ -16,9 +16,9 @@ Pair = SizedList[Literal[2], int]
 
 ## At runtime
 
-### Only calls of an alias are checked
+### Only calls are checked
 
-An annotation checks nothing by itself, and neither does a class without type arguments:
+An annotation checks nothing by itself:
 
 ```python
 unchecked: Vector3 = np.ones(4)  # Passes: this is only for type checkers
@@ -26,16 +26,14 @@ unchecked: Vector3 = np.ones(4)  # Passes: this is only for type checkers
 checked = Vector3(np.ones(4))  # Raises: DimensionError
 ```
 
-This includes a class that has its type arguments from the one it extends:
+Neither does a class that has no type arguments, such as `TypedNDArray(...)` or `SizedList(...)`.
+Those that it gives to the class it extends do count:
 
 ```python
 class Point(TypedNDArray[tuple[Literal[3]]]): ...
 
-Point(np.ones(4))  # Passes, though it isn't a point
+Point(np.ones(4))  # Raises: DimensionError
 ```
-
-Checking those is planned for 0.3.0.
-Until then, call an alias such as `Vector3` instead.
 
 ### Results of operations aren't checked
 

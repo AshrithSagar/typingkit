@@ -37,6 +37,7 @@ from contextvars import ContextVar
 from dataclasses import fields, is_dataclass
 from functools import lru_cache, wraps
 from itertools import chain
+from threading import RLock
 from types import (
     BuiltinMethodType,
     GenericAlias,
@@ -86,6 +87,11 @@ Ts = TypeVarTuple("Ts")
 _runtime_typevar_ctx: ContextVar[dict[Any, Any]] = ContextVar("_runtime_typevar_ctx")
 _runtime_alias_ctx: ContextVar[GenericAlias | None] = ContextVar(
     "_runtime_alias_ctx", default=None
+)
+
+# The class that an alias is constructing, if that checks bare calls itself too
+_constructing_ctx: ContextVar[type | None] = ContextVar(
+    "_constructing_ctx", default=None
 )
 
 _get_typevar_ctx = _runtime_typevar_ctx.get
@@ -410,7 +416,13 @@ class AliasInfo:
     that the class may keep what it needs for its checks in ``prepared``.
     """
 
-    __slots__: tuple[str, ...] = ("origin", "args", "mapping", "prepared")
+    __slots__: tuple[str, ...] = (
+        "origin",
+        "args",
+        "mapping",
+        "prepared",
+        "checks_bare_calls",
+    )
 
     def __init__(
         self, origin: Any, args: tuple[Any, ...], mapping: dict[Any, Any]
@@ -419,6 +431,7 @@ class AliasInfo:
         self.args: tuple[Any, ...] = args
         self.mapping: dict[Any, Any] = mapping
         self.prepared: dict[str, Any] = {}
+        self.checks_bare_calls: bool = "_runtime_checked_bare_" in vars(origin)
 
 
 @lru_cache(maxsize=1024)
@@ -535,6 +548,113 @@ def _get_class_options(cls: type) -> RuntimeOptions:
     return _find_class_options(cls) or global_default_runtime_options
 
 
+# ── Bare calls ────────────────────────────────────────────────────────────────
+
+
+def _binds_type_arguments(cls: Any) -> bool:
+    """Whether ``cls`` extends a class with type arguments that aren't just TypeVars."""
+    if any(isinstance(param, TypeVarTuple) for param in cls.__parameters__):
+        return False  # Has no alias for an unknown number of arguments
+
+    def is_bound(arg: Any) -> bool:
+        if isinstance(arg, tuple):  # Of a TypeVarTuple
+            return any(map(is_bound, cast(tuple[Any, ...], arg)))
+        return type(arg) not in _TV_TYPES and not is_unpacked(arg)
+
+    return any(is_bound(arg) for _, arg in _collect_inherited_bindings(cls, ()))
+
+
+_IS_FIRST_NEW = "_runtime_is_first_new_"
+_first_new_lock = RLock()
+
+
+def _object_new(cls: Any, /, *args: Any, **kwargs: Any) -> Any:
+    """The ``__new__`` of ``object``, which leaves arguments to the constructor."""
+    return object.__new__(cls)
+
+
+def _check_bare_calls(cls: Any) -> None:
+    """
+    Make ``cls(...)`` check the object against the type arguments that ``cls`` gives to
+    the classes it extends, as ``X[...](...)`` does for an alias.
+
+    This wraps the constructor. A metaclass could do the same, but would conflict with
+    those of other classes to extend. So classes that don't need it are left as they are.
+
+    The class isn't finished here: a decorator such as ``dataclass`` may add a
+    constructor, but only if there is none. So wait until the first object is made.
+    """
+    own_new = cls.__dict__.get("__new__")
+    if hasattr(getattr(own_new, "__func__", None), _IS_FIRST_NEW):
+        own_new = None  # From the class that dataclass(slots=True) made this a copy of
+    is_done = False
+
+    def first_new(klass: Any, /, *args: Any, **kwargs: Any) -> Any:
+        nonlocal is_done
+        with _first_new_lock:
+            if not is_done:
+                if own_new is not None:
+                    cls.__new__ = own_new
+                elif super(cls, cls).__new__ in (object.__new__, _object_new):
+                    # Not deleted, as Python would then no longer let the constructor
+                    # alone take arguments
+                    cls.__new__ = staticmethod(_object_new)
+                else:
+                    del cls.__new__
+                _wrap_constructor(cls)
+                is_done = True
+        return klass.__new__(klass, *args, **kwargs)
+
+    vars(first_new)[_IS_FIRST_NEW] = True
+    cls._runtime_checked_bare_ = True
+    if own_new is None:
+        cls.__new__ = staticmethod(first_new)
+    else:
+        cls.__new__ = staticmethod(wraps(own_new.__func__)(first_new))
+
+
+def _wrap_constructor(cls: Any) -> None:
+    # Its own TypeVars stay, as nothing is known about them
+    alias = _RuntimeGenericAlias(cls, cls.__parameters__)
+    own_init = cls.__dict__.get("__init__")
+
+    def init(self: Any, args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
+        if own_init is not None:
+            own_init(self, *args, **kwargs)
+            return
+        inherited = super(cls, self).__init__
+        # That of object takes no arguments, unless only ``__new__`` is overridden.
+        # Defining an ``__init__`` here must not change that.
+        is_object_init = getattr(inherited, "__objclass__", None) is object
+        if not is_object_init or type(self).__new__ is _object_new:
+            inherited(*args, **kwargs)
+
+    @wraps(own_init or cls.__init__)
+    def __init__(self: Any, /, *args: Any, **kwargs: Any) -> None:
+        if type(self) is not cls:  # The constructor of a subclass checks it
+            init(self, args, kwargs)
+            return
+        if _constructing_ctx.get() is cls:  # An alias checks it, with its arguments
+            token = _constructing_ctx.set(None)
+            try:
+                init(self, args, kwargs)
+            finally:
+                _constructing_ctx.reset(token)
+            return
+        if not RuntimeOptions.resolve(_get_class_options(cls)).validate:
+            init(self, args, kwargs)
+            return
+        typevars = _runtime_typevar_ctx.set(alias_info(alias).mapping)
+        try:
+            init(self, args, kwargs)
+            self.__runtime_generic_post_init__(alias)
+        finally:
+            _runtime_typevar_ctx.reset(typevars)
+
+    __init__.__qualname__ = f"{cls.__qualname__}.__init__"
+    cls.__init__ = __init__
+
+
 # ── RuntimeGeneric ────────────────────────────────────────────────────────────
 
 
@@ -568,6 +688,8 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
 
     _runtime_validated: _RuntimeValidatedDescriptor = _RuntimeValidatedDescriptor()
     _runtime_options_: RuntimeOptions = global_default_runtime_options
+    # False for a class that does this by itself
+    _runtime_checks_bare_calls_: bool = True
 
     def __init_subclass__(
         cls,
@@ -577,6 +699,8 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
         super().__init_subclass__(**kwargs)
         if options is not None:
             cls._runtime_options_ = options
+        if cls._runtime_checks_bare_calls_ and _binds_type_arguments(cls):
+            _check_bare_calls(cls)
 
     @classmethod
     def __class_getitem__(cls, item: Any, /) -> GenericAlias:
@@ -785,6 +909,10 @@ class _RuntimeGenericAlias(GenericAlias):
         if not opts.validate:
             return super().__call__(*args, **kwargs)  # type: ignore[misc]  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType, reportAttributeAccessIssue]
 
+        # So that the constructor leaves the checks to this, see ``_check_bare_calls``
+        constructing_token = (
+            _constructing_ctx.set(origin) if info.checks_bare_calls else None
+        )
         typevar_token = _runtime_typevar_ctx.set(info.mapping)
         alias_token = _runtime_alias_ctx.set(self)  # type: ignore[arg-type]
         try:
@@ -793,6 +921,8 @@ class _RuntimeGenericAlias(GenericAlias):
         finally:
             _runtime_typevar_ctx.reset(typevar_token)
             _runtime_alias_ctx.reset(alias_token)
+            if constructing_token is not None:
+                _constructing_ctx.reset(constructing_token)
 
         return obj  # pyright: ignore[reportUnknownVariableType]
 
