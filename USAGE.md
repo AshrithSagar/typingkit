@@ -176,6 +176,7 @@ score(TypedNDArray(np.zeros((2, 2), int)), SizedList(["a", "b"]))  # Raises: DTy
 
 - In a method, the TypeVars of the class keep their sizes between calls on the same instance.
   Other TypeVars, and those of a plain function, are bound anew in each call.
+- An `async` function is checked when it is awaited.
 - An annotation on `*args` or `**kwargs` describes each of those arguments.
 - A value in a union is checked against the type that it is of.
   It isn't checked if several fit, such as in a union of two arrays.
