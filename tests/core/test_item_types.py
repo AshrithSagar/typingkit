@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 from typing_extensions import TypeVar
 
-from typingkit.core import ItemError, SizedDict, SizedList
+from typingkit.core import ItemError
 from typingkit.core._validators import _is_assignable, validate_items, validate_mapping
 
 
