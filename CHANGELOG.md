@@ -9,6 +9,7 @@ Changes that may break code are marked with **Breaking**.
 - Fix a crash for items with an `Annotated` that is not hashable inside their type, such as `list[Annotated[int, []]]`.
 - Changes that a list or deque does not allow either raise its error, so `pop(9)` raises an `IndexError` and not a `LengthError`.
 - Fix wrong objects that were accepted when several threads made the first ones of a class, or shared an instance with `enforce_shapes` methods.
+- Add stress tests, which also run on Python without the GIL.
 
 ## 0.2.22
 
