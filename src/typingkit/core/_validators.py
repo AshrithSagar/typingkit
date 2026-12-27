@@ -5,10 +5,22 @@ Runtime validators
 # src/typingkit/core/_validators.py
 
 import numbers
+import reprlib
+from collections import OrderedDict, abc, defaultdict, deque
 from collections.abc import Iterable, Sized
 from functools import lru_cache
 from types import NoneType
-from typing import Any, Literal, NoReturn, TypeVar, get_args, get_origin
+from typing import (
+    Any,
+    Literal,
+    NoReturn,
+    Tuple,
+    TypeVar,
+    Unpack,
+    cast,
+    get_args,
+    get_origin,
+)
 
 from typing_extensions import NoDefault
 
@@ -166,15 +178,80 @@ def _is_assignable(value: Any, expected_type: Any) -> bool:
         return any(
             type(value) is type(arg) and value == arg for arg in get_args(expected_type)
         )
+    if not _is_instance(value, origin if origin is not None else expected_type):
+        return False
+    if origin is None or expected_type is _BARE_TUPLE:
+        return True
+    return _are_items_assignable(value, origin, get_args(expected_type))
+
+
+def _is_instance(value: Any, cls: Any) -> bool:
     try:
-        return isinstance(value, origin if origin is not None else expected_type)
+        return isinstance(value, cls)
     except TypeError:
         return False
 
 
+_BARE_TUPLE: Any = Tuple  # Has the same origin and arguments as tuple[()]  # pyright: ignore[reportDeprecated]
+
+# Generic types whose type argument is the type of their items
+_COLLECTION_TYPES: frozenset[Any] = frozenset(
+    {
+        list,
+        set,
+        frozenset,
+        deque,
+        abc.Iterable,
+        abc.Collection,
+        abc.Container,
+        abc.Reversible,
+        abc.Sequence,
+        abc.MutableSequence,
+        abc.Set,
+        abc.MutableSet,
+    }
+)
+_MAPPING_TYPES: frozenset[Any] = frozenset(
+    {dict, defaultdict, OrderedDict, abc.Mapping, abc.MutableMapping}
+)
+
+
+def _are_items_assignable(value: Any, origin: Any, args: tuple[Any, ...]) -> bool:
+    """
+    Check what is inside ``value``, an instance of ``origin``, against ``origin[*args]``.
+
+    Only looks into builtin containers. Others may be lazy, or used up by iterating.
+    """
+    if origin is tuple:
+        if len(args) == 2 and args[1] is Ellipsis:
+            return all(_is_assignable(item, args[0]) for item in value)
+        if any(
+            get_origin(a) is Unpack or getattr(a, "__unpacked__", False) is True
+            for a in args
+        ):
+            return True  # Of varying length, such as tuple[int, *tuple[str, ...]]
+        return len(value) == len(args) and all(map(_is_assignable, value, args))
+    if origin in _MAPPING_TYPES:
+        if not isinstance(value, dict) or len(args) != 2:
+            return True
+        return all(
+            _is_assignable(key, args[0]) and _is_assignable(item, args[1])
+            for key, item in cast(dict[Any, Any], value).items()
+        )
+    if origin in _COLLECTION_TYPES and len(args) == 1:
+        if isinstance(value, (list, tuple, set, frozenset, deque, dict)):
+            items = cast(Iterable[Any], value)
+            return all(_is_assignable(item, args[0]) for item in items)
+    return True
+
+
 def _raise_item_error(what: str, item: Any, item_type: Any) -> NoReturn:
     expected = item_type.__name__ if isinstance(item_type, type) else item_type
-    raise ItemError(f"{what}: expected {str(expected)!r}, got {type(item).__name__!r}")
+    origin = get_origin(unwrap_annotation(item_type))
+    # Show the item if its own type is right, so what is wrong is inside it
+    inside = isinstance(origin, type) and _is_instance(item, origin)
+    got = reprlib.repr(item) if inside else repr(type(item).__name__)
+    raise ItemError(f"{what}: expected {str(expected)!r}, got {got}")
 
 
 def validate_items(items: Iterable[Any], item_type: Any, start: int = 0) -> None:

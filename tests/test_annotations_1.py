@@ -5,9 +5,10 @@ The kinds of annotations that type arguments may use.
 """
 # tests/test_annotations_1.py
 
-from collections.abc import Sequence
+from collections import deque
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal, NewType
+from typing import Annotated, Any, List, Literal, NewType, Tuple, Unpack
 
 import numpy as np
 import pytest
@@ -22,6 +23,7 @@ from typingkit.core import (
     SizedDataclass,
     SizedDict,
     SizedList,
+    SizedListOptions,
     SizeError,
 )
 from typingkit.core.generics import unwrap_annotation
@@ -240,3 +242,83 @@ class TestArrays:
         B(z(3), z(3))
         with pytest.raises(SizeError):
             B(z(3), z(4))
+
+
+type Json = dict[str, Json] | list[Json] | str | int | None
+
+
+class TestNestedItems:
+    """The items of builtin containers in a container are checked too."""
+
+    @pytest.mark.parametrize(
+        ("item_type", "good", "bad"),
+        [
+            (list[int], [1, 2], [1, "a"]),
+            (list[int], [], ("a",)),
+            (set[int], {1}, {"a"}),
+            (frozenset[int], frozenset({1}), frozenset({"a"})),
+            (deque[int], deque([1]), deque(["a"])),
+            (Sequence[int], (1, 2), (1, "a")),
+            (Iterable[int], [1], ["a"]),
+            (tuple[int, str], (1, "a"), ("a", 1)),
+            (tuple[int, str], (1, "a"), (1,)),
+            (tuple[int, ...], (1, 2, 3), (1, "a")),
+            (tuple[int, ...], (), ("a",)),
+            (tuple[()], (), (1,)),
+            (dict[str, int], {"a": 1}, {"a": "b"}),
+            (dict[str, int], {}, {1: 1}),
+            (Mapping[str, int], {"a": 1}, {1: 1}),
+            (list[list[int]], [[1], []], [[1], ["a"]]),
+            (list[int] | None, None, ["a"]),
+            (list[int] | list[str], ["a"], [1.5]),
+            (list[Any], ["a", 1], {}),
+            (list[float], [1, 2.5], ["a"]),
+            (List[int], [1], ["a"]),  # pyright: ignore[reportDeprecated]
+            (Tuple[int, ...], (1,), ("a",)),  # pyright: ignore[reportDeprecated]
+            (Pair[int], (1, 2), (1, 2, 3)),
+            (Json, {"a": [1, None, {"b": "c"}]}, {"a": [1.5]}),
+            (Sequence[str], "abc", 1),
+        ],
+        ids=str,
+    )
+    def test_item_type(self, item_type: Any, good: Any, bad: Any) -> None:
+        S[int, item_type]([good]).append(good)
+        with pytest.raises(ItemError):
+            S[int, item_type]([bad])
+        with pytest.raises(ItemError):
+            S[int, item_type]([good]).append(bad)
+
+    @pytest.mark.parametrize(
+        "item_type",
+        [
+            tuple,
+            Tuple,  # pyright: ignore[reportDeprecated]
+            tuple[int, *tuple[str, ...]],
+            tuple[int, Unpack[tuple[str, ...]]],
+        ],
+        ids=str,
+    )
+    def test_tuples_without_fixed_items(self, item_type: Any) -> None:
+        S[int, item_type]([(1, "a", "b")])
+        with pytest.raises(ItemError):
+            S[int, item_type]([[1]])
+
+    def test_dict_values(self) -> None:
+        D[int, str, list[int]]({"a": [1]})
+        with pytest.raises(ItemError, match="Value of key 'a'"):
+            D[int, str, list[int]]({"a": ["b"]})
+
+    def test_message(self) -> None:
+        with pytest.raises(ItemError, match=r"expected 'list\[int\]', got \['a'\]$"):
+            S[int, list[int]]([["a"]])
+        with pytest.raises(ItemError, match=r"expected 'list\[int\]', got 'int'$"):
+            S[int, list[int]]([1])
+
+    def test_iterators_are_not_consumed(self) -> None:
+        items = iter(["a"])
+        S[int, Iterable[int]]([items])
+        assert list(items) == ["a"]
+
+    def test_scoped_validate_item_type_off(self) -> None:
+        with SizedListOptions.scoped(validate_item_type=False):
+            S[int, list[int]]([["a"]])
