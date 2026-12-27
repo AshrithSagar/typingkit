@@ -397,3 +397,17 @@ with SizedListOptions.scoped(validate_mutation=False):  # Only check new lists
 with RuntimeOptions.scoped(validate=False):  # For everything
     SizedList[Literal[3], int](["a"])
 ```
+
+### What checks cost
+
+A check adds a few microseconds to creating an array or a small container, or to calling a function under `enforce_shapes`.
+For arrays it doesn't depend on their size.
+Containers take longer with more items, mostly for nested ones such as `list[int]`.
+
+Two things help in a hot loop:
+
+- Make an alias once, outside of the loop, as in `Vector3 = TypedNDArray[tuple[Literal[3]]]`.
+  Subscripting the type each time makes it about 1.5 times slower.
+- Enter `scoped(validate=False)` once, around the loop.
+
+`benchmarks/run.py` in the repository times all of these.
