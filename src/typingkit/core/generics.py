@@ -615,8 +615,7 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
         custom ``__runtime_generic_post_init__`` override.
         """
         for val, resolved in self.__runtime_generic_iter_children__(mapping):
-            if isinstance(val, RuntimeGeneric):
-                val.__runtime_generic_post_init__(resolved)
+            propagate_runtime(val, resolved)
 
 
 _alias_getattribute = GenericAlias.__getattribute__
@@ -708,9 +707,15 @@ class _RuntimeGenericAlias(GenericAlias):
 
 
 def propagate_runtime(obj: Any, resolved_type: Any) -> None:
-    """Fire ``__runtime_generic_post_init__`` on a RuntimeGeneric instance. No-op otherwise."""
-    if isinstance(obj, RuntimeGeneric):
-        obj.__runtime_generic_post_init__(resolved_type)
+    """
+    Fire ``__runtime_generic_post_init__`` on a RuntimeGeneric instance, with the part of
+    ``resolved_type`` that describes it. No-op if there is none, such as for ``Any``.
+    """
+    if not isinstance(obj, RuntimeGeneric):
+        return
+    member = generic_member(resolved_type, obj)
+    if member is not None and isinstance(obj, get_origin(member)):
+        obj.__runtime_generic_post_init__(member)
 
 
 def get_runtime_origin(tp: Any) -> Any:
