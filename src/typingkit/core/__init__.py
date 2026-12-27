@@ -20,6 +20,12 @@ from typingkit.core.generics import RuntimeGeneric
 from typingkit.core.list import SizedList, SizedListOptions
 from typingkit.core.mapping import SizedMapping
 from typingkit.core.sequence import SizedSequence
+from typingkit.core.set import (
+    SizedFrozenSet,
+    SizedFrozenSetOptions,
+    SizedSet,
+    SizedSetOptions,
+)
 from typingkit.core.sizes import AtLeast, AtMost, Between
 from typingkit.core.tuple import SizedTuple, SizedTupleOptions
 
@@ -38,6 +44,10 @@ __all__ = [
     "SizedDictOptions",
     "SizedDeque",
     "SizedDequeOptions",
+    "SizedFrozenSet",
+    "SizedFrozenSetOptions",
+    "SizedSet",
+    "SizedSetOptions",
     "SizedMapping",
     "SizedSequence",
     "AtLeast",

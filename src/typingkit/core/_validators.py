@@ -19,6 +19,7 @@ __all__ = [
     "ItemError",
     "validate_items",
     "validate_mapping",
+    "validate_members",
     "LengthError",
     "validate_length",
 ]
@@ -168,6 +169,13 @@ def validate_items(items: Iterable[Any], item_type: Any, start: int = 0) -> None
     for index, item in enumerate(items, start):
         if not _is_assignable(item, item_type):
             _raise_item_error(f"Item at index {index}", item, item_type)
+
+
+def validate_members(items: Iterable[Any], item_type: Any) -> None:
+    """Like ``validate_items``, for items without an order."""
+    for item in items:
+        if not _is_assignable(item, item_type):
+            _raise_item_error(f"Item {item!r}", item, item_type)
 
 
 def validate_mapping(
