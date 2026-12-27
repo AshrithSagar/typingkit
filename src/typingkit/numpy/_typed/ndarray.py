@@ -386,7 +386,7 @@ class TypedNDArray(
         # get_runtime_args fills defaults — safe to unpack directly.
         shape_spec, dtype_spec = get_runtime_args(alias)
 
-        opts = self.__class__._runtime_options_
+        opts = self.__runtime_generic_options__()
         # Narrow to NDArrayOptions for domain-specific flags.
         if isinstance(opts, NDArrayOptions):
             check_shape = opts.validate_shape

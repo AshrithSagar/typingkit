@@ -481,6 +481,11 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
         _set_alias_ctx(None)
         return alias
 
+    @classmethod
+    def __runtime_generic_options__(cls) -> RuntimeOptions:
+        """The options in effect for this class, including any ``scoped()`` ones."""
+        return RuntimeOptions.resolve(_get_class_options(cls))
+
     def __runtime_generic_validate__(self, alias: GenericAlias) -> None:
         """Subclass validation hook. Override this, not ``__runtime_generic_post_init__``."""
         pass
@@ -519,7 +524,7 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
             return
         self._runtime_validated = True
 
-        opts = RuntimeOptions.resolve(_get_class_options(type(self)))
+        opts = self.__runtime_generic_options__()
 
         if not opts.validate:
             return

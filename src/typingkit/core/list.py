@@ -28,7 +28,7 @@ from typingkit._compat import is_union_origin
 from typingkit._deprecated import deprecated_names
 from typingkit.core._options import RuntimeOptions
 from typingkit.core._validators import LengthError, validate_length
-from typingkit.core.generics import RuntimeGeneric, get_runtime_args, mapping_from_alias
+from typingkit.core.generics import RuntimeGeneric, get_runtime_args
 
 __all__ = [
     "SizedList",
@@ -125,20 +125,13 @@ class SizedList(
         # Safe to unpack directly against the class's parameter list.
         length, item_type = get_runtime_args(alias)
 
-        opts = self.__class__._runtime_options_
+        opts = self.__runtime_generic_options__()
         # Narrow to SizedListOptions for the domain-specific flag.
         # Falls back gracefully if a subclass switched to a plain RuntimeOptions.
         if isinstance(opts, SizedListOptions) and opts.validate_length:
             validate_length(self, length)
         if isinstance(opts, SizedListOptions) and opts.validate_item_type:
             _validate_items(self, item_type)
-
-        # Propagate resolved types into child RuntimeGeneric instances.
-        # We call this here (rather than relying on the base post_init) because
-        # we've already resolved the mapping above — avoids a second build.
-        self.__runtime_generic_propagate_children__(
-            mapping_from_alias(alias, type(self))
-        )
 
     @override
     def __len__(self) -> Length:

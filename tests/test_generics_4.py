@@ -43,6 +43,8 @@ from typingkit.core.generics import (
     get_runtime_mapping,
     is_runtime_specialised,
 )
+from typingkit.core.list import ItemError, SizedList, SizedListOptions
+from typingkit.numpy._typed.ndarray import NDArrayOptions, TypedNDArray
 
 # ── Fixtures / helpers ────────────────────────────────────────────────────────
 
@@ -580,3 +582,58 @@ class TestAliasClassmethods:
 
     def test_metadata_is_kept(self):
         assert self.Tagged[int].make.__doc__ == "Construct an instance."
+
+
+# ── Container options ─────────────────────────────────────────────────────────
+
+
+class TestContainerOptions:
+    def test_scoped_container_option(self):
+        with SizedListOptions.scoped(validate_length=False):
+            assert SizedList[Literal[2], int]([1]) == [1]
+            with pytest.raises(ItemError):
+                SizedList[Literal[2], int](["a"])
+        with pytest.raises(LengthError):
+            SizedList[Literal[2], int]([1])
+
+    def test_scoped_container_option_only_affects_that_container(self):
+        with SizedListOptions.scoped(validate_length=False):
+            with pytest.raises(LengthError):
+                SizedDict[Literal[2]]({"a": 1})
+
+    def test_scoped_ndarray_option(self):
+        with NDArrayOptions.scoped(validate_shape=False):
+            assert TypedNDArray[tuple[Literal[2]]]([1, 2, 3]).shape == (3,)
+
+    def test_nested_scopes_of_different_containers(self):
+        with SizedListOptions.scoped(validate_length=False):
+            with RuntimeOptions.scoped(propagate=False):
+                resolved = RuntimeOptions.resolve(SizedListOptions())
+                assert resolved == SizedListOptions(
+                    validate_length=False, propagate=False
+                )
+
+    def test_container_option_needs_the_container_scope(self):
+        with pytest.raises(TypeError):
+            with RuntimeOptions.scoped(validate_length=False):
+                ...
+
+    def test_propagate_false_stops_at_the_container(self):
+        inner = SizedList([1])
+        item: Any = SizedList[Literal[2], int]
+        with RuntimeOptions.scoped(propagate=False):
+            assert SizedList[int, item]([inner]) == [[1]]
+        with pytest.raises(LengthError):
+            SizedList[int, item]([inner])
+
+    def test_children_are_propagated_once(self):
+        calls: list[Any] = []
+
+        class Counting(SizedList[int, Any]):
+            def __runtime_generic_iter_children__(self, mapping):
+                calls.append(mapping)
+                return ()
+
+        obj: Any = Counting([1])
+        obj.__runtime_generic_post_init__(SizedList[int, Any])
+        assert len(calls) == 1

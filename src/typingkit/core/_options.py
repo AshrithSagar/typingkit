@@ -57,10 +57,11 @@ __all__ = [
 
 # ── Scoped override ───────────────────────────────────────────────────────────
 
-# Only the options passed to ``scoped()``, so the others keep their values.
-_scoped_overrides: ContextVar[dict[str, Any] | None] = ContextVar(
-    "_scoped_overrides", default=None
-)
+# The active ``scoped()`` calls, outermost first: the options class each was called
+# on, and only the options passed to it, so the others keep their values.
+_scoped_overrides: ContextVar[
+    tuple[tuple[type[RuntimeOptions], dict[str, Any]], ...]
+] = ContextVar("_scoped_overrides", default=())
 
 
 # ── Options dataclass ─────────────────────────────────────────────────────────
@@ -97,8 +98,8 @@ class RuntimeOptions:
 
     # ── Scoped context manager ────────────────────────────────────────────────
 
-    @staticmethod
-    def scoped(**overrides: Any) -> _RuntimeOptionsScopedCtx:
+    @classmethod
+    def scoped(cls, **overrides: Any) -> _RuntimeOptionsScopedCtx:
         """
         Context manager for temporary option overrides.
 
@@ -108,8 +109,13 @@ class RuntimeOptions:
             with RuntimeOptions.scoped(validate=False):
                 with RuntimeOptions.scoped(propagate=False):
                     ...  # both validate=False and propagate=False
+
+        Called on a subclass, it affects only the classes using those options::
+
+            with SizedListOptions.scoped(validate_length=False):
+                ...  # lists of any length, dicts are still checked
         """
-        return _RuntimeOptionsScopedCtx(overrides)
+        return _RuntimeOptionsScopedCtx(cls, overrides)
 
     # ── Internal resolution ───────────────────────────────────────────────────
 
@@ -129,8 +135,14 @@ class RuntimeOptions:
         if not global_default_runtime_options.propagate and effective.propagate:
             effective = replace(effective, propagate=False)
 
-        overrides = _scoped_overrides.get()
-        return replace(effective, **overrides) if overrides else effective
+        return _apply_scoped(effective)
+
+
+def _apply_scoped(options: RuntimeOptions) -> RuntimeOptions:
+    for options_cls, overrides in _scoped_overrides.get():
+        if isinstance(options, options_cls):
+            options = replace(options, **overrides)
+    return options
 
 
 # ── Context manager implementation ────────────────────────────────────────────
@@ -139,16 +151,24 @@ class RuntimeOptions:
 class _RuntimeOptionsScopedCtx:
     """Returned by ``RuntimeOptions.scoped()``; not part of the public API."""
 
-    __slots__: tuple[str, ...] = ("_overrides", "_token")
+    __slots__: tuple[str, ...] = ("_options_cls", "_overrides", "_token")
 
-    def __init__(self, overrides: dict[str, Any]) -> None:
+    def __init__(
+        self, options_cls: type[RuntimeOptions], overrides: dict[str, Any]
+    ) -> None:
+        self._options_cls: type[RuntimeOptions] = options_cls
         self._overrides: dict[str, Any] = overrides
-        self._token: Token[dict[str, Any] | None] | None = None
+        self._token: (
+            Token[tuple[tuple[type[RuntimeOptions], dict[str, Any]], ...]] | None
+        ) = None
 
     def __enter__(self) -> RuntimeOptions:
-        overrides = (_scoped_overrides.get() or {}) | self._overrides
-        options = replace(RuntimeOptions(), **overrides)  # Rejects unknown options
-        self._token = _scoped_overrides.set(overrides)
+        options = replace(  # Rejects unknown options
+            _apply_scoped(self._options_cls()), **self._overrides
+        )
+        self._token = _scoped_overrides.set(
+            (*_scoped_overrides.get(), (self._options_cls, self._overrides))
+        )
         return options
 
     def __exit__(self, *_: Any) -> None:
