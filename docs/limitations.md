@@ -68,11 +68,6 @@ Calling the method of the builtin class goes around the checks, as in `list.appe
 `SizedList[int, list[int]]` checks every item of each list.
 Iterators, and classes other than the builtin containers, are only checked to be of the right class.
 
-### Bounds of TypeVars aren't checked
-
-`SizedList[str, int]` is accepted, though a length can't be a `str`.
-Type checkers do report it.
-
 ## In type checkers
 
 ### There is no arithmetic on sizes

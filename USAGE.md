@@ -238,6 +238,8 @@ Floats(np.zeros(3, np.float32))  # Passes
 Floats(np.zeros(3, np.int64))  # Raises: DTypeError
 ```
 
+So does a TypeVar with a bound, as in `np.dtype[F]` with `F = TypeVar("F", bound=np.floating)`.
+
 ### Computed dimensions
 
 `typingkit.numpy.dims` has operators for dimensions that depend on others.

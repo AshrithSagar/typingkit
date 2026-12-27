@@ -25,7 +25,7 @@ from typing import (
 from typing_extensions import NoDefault
 
 from typingkit._compat import is_union_origin
-from typingkit.core.generics import is_unpacked, unwrap_annotation
+from typingkit.core.generics import is_unpacked, typevar_bound, unwrap_annotation
 from typingkit.core.sizes import get_size_bounds, is_size_range
 
 __all__ = [
@@ -65,11 +65,13 @@ def length_constraint(length: Any) -> LengthConstraint:
 @lru_cache(maxsize=1024, typed=True)
 def _length_constraint(length: Any) -> LengthConstraint:
     if isinstance(length, TypeVar):
-        # Unbound: fall back to its default, or treat as unconstrained
-        default = getattr(length, "__default__", None)
-        if default is None or default is length:
+        # Not given a size: fall back to its default, or what its bound allows
+        default = getattr(length, "__default__", NoDefault)
+        if default is length:
             return None
-        return length_constraint(default)
+        return length_constraint(
+            typevar_bound(length) if default is NoDefault else default
+        )
 
     if length is NoneType:
         raise LengthError(f"Invalid length annotation: {length!r}")
@@ -156,6 +158,12 @@ _NUMERIC_TOWER: dict[type, type] = {
 }
 
 
+def _default_or_bound(typevar: TypeVar) -> Any:
+    """What a TypeVar that isn't given a type stands for."""
+    default = getattr(typevar, "__default__", NoDefault)
+    return typevar_bound(typevar) if default is NoDefault else default
+
+
 def _is_assignable(value: Any, expected_type: Any) -> bool:
     if type(expected_type) is not type:  # Plain classes are the common case
         expected_type = unwrap_annotation(expected_type)
@@ -164,9 +172,7 @@ def _is_assignable(value: Any, expected_type: Any) -> bool:
     if expected_type is None:
         return value is None
     if isinstance(expected_type, TypeVar):
-        # Unbound: fall back to its default, or accept anything
-        default = getattr(expected_type, "__default__", NoDefault)
-        return default is NoDefault or _is_assignable(value, default)
+        return _is_assignable(value, _default_or_bound(expected_type))
     abstract = _NUMERIC_TOWER.get(expected_type)
     if abstract is not None:
         return isinstance(value, abstract)
@@ -197,8 +203,7 @@ def _accepts_types(expected_type: Any, types: Iterable[type]) -> bool:
         if expected_type is None:
             expected_type = NoneType
         elif isinstance(expected_type, TypeVar):
-            default = getattr(expected_type, "__default__", NoDefault)
-            return default is NoDefault or _accepts_types(default, types)
+            return _accepts_types(_default_or_bound(expected_type), types)
         elif is_union_origin(get_origin(expected_type)):
             args = get_args(expected_type)
             return all(any(_accepts_types(arg, (t,)) for arg in args) for t in types)

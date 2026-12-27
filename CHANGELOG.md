@@ -7,6 +7,8 @@ Changes that may break code are marked with **Breaking**.
 
 - **Breaking:** a class that gives type arguments to the one it extends is checked against them when called without any.
   With `class Point(TypedNDArray[tuple[Literal[3]]])`, `Point(np.ones(4))` raises an error.
+- **Breaking:** type arguments have to be within the bound or constraints of their TypeVar, so `SizedList[str, int]([1])` raises a `TypeError`.
+  A TypeVar that isn't given a type stands for its bound, as in `np.dtype[F]` with an `F` bound to `np.floating`.
 - Fix arrays with a shape of `Any`, which only accepted those without dimensions.
 - Fix `get_runtime_args` for a class that extends such a class.
 

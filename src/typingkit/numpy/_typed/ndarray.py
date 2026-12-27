@@ -81,6 +81,7 @@ from typingkit.core.generics import (
     RuntimeGeneric,
     alias_info,
     get_runtime_args,
+    typevar_bound,
     unwrap_annotation,
 )
 from typingkit.core.sizes import is_size_range
@@ -201,7 +202,9 @@ _ABSTRACT_SCALARS: frozenset[Any] = frozenset(
 def _is_dtype_allowed(actual: np.dtype, expected: Any) -> bool:
     """Whether ``np.dtype[expected]`` describes ``actual``."""
     expected = unwrap_annotation(expected)
-    if expected is Any or isinstance(expected, TypeVar):
+    if isinstance(expected, TypeVar):
+        expected = unwrap_annotation(typevar_bound(expected))
+    if expected is Any:
         return True
     if is_union_origin(get_origin(expected)):
         return any(_is_dtype_allowed(actual, arg) for arg in get_args(expected))
@@ -227,8 +230,7 @@ def _validate_dtype(
 
     # ~TypeVar
     if isinstance(expected, TypeVar):
-        # [TODO] Verify bounds, contraints, default
-        return None
+        expected = unwrap_annotation(typevar_bound(expected))
 
     # np.dtype[...]
     if isinstance(expected, GenericAlias):
@@ -238,7 +240,6 @@ def _validate_dtype(
             assert len(args) == 1
             exp = args[0]
 
-            # [TODO] Verify bounds, contraints, default of a TypeVar
             if not _is_dtype_allowed(actual, exp):
                 name = exp.__name__ if isinstance(exp, type) else exp
                 raise DTypeError(f"expected {name}, got {actual}")
@@ -298,6 +299,11 @@ def _validate_shape(expected: _AnyShape, actual: _Shape) -> None:
 
         # TypeVar
         elif isinstance(exp, TypeVar):
+            constraint = length_constraint(typevar_bound(exp))
+            if constraint is not None and not is_length_allowed(act, constraint):
+                raise DimensionError(
+                    f"Dimension {idx}: expected {describe_lengths(constraint)}, got {act}"
+                )
             if exp in bindings:
                 prev_index, prev_value = bindings[exp]
                 if prev_value != act:
@@ -354,6 +360,8 @@ class ShapeSpec:
         for index, dim in enumerate(dims):
             origin = get_origin(dim)
             if isinstance(dim, TypeVar):
+                if length_constraint(typevar_bound(dim)) is not None:
+                    self.is_simple = False
                 if dim in first:
                     self.repeated.append((first[dim], index))
                 else:

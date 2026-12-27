@@ -41,6 +41,9 @@ Calling it does the following:
 2. Calls `__runtime_generic_validate__` with the alias.
 3. Does the same for the children: attributes that are a `RuntimeGeneric` too, and have an annotation in the class.
 
+Before that, the type arguments themselves are checked against the bounds and constraints of the TypeVars.
+So `SizedList[str, int]([1])` raises a `TypeError`, as a length has to be an `int`.
+
 An object is only checked once.
 If a check raises, the caller never gets the object.
 

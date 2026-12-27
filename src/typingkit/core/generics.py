@@ -48,12 +48,15 @@ from types import (
 from typing import (
     Annotated,
     Any,
+    ForwardRef,
     Generic,
+    Literal,
     NewType,
     Self,
     TypeAliasType,
     TypeVar,
     TypeVarTuple,
+    Union,  # pyright: ignore[reportDeprecated]
     Unpack,
     cast,
     get_args,
@@ -422,6 +425,7 @@ class AliasInfo:
         "mapping",
         "prepared",
         "checks_bare_calls",
+        "is_within_bounds",
     )
 
     def __init__(
@@ -431,6 +435,7 @@ class AliasInfo:
         self.args: tuple[Any, ...] = args
         self.mapping: dict[Any, Any] = mapping
         self.prepared: dict[str, Any] = {}
+        self.is_within_bounds: bool = False  # Until that is checked
         self.checks_bare_calls: bool = "_runtime_checked_bare_" in vars(origin)
 
 
@@ -529,6 +534,81 @@ def is_specialised(annotation: Any, base: type | tuple[type, ...]) -> bool:
 def describes(cls: type, value: Any) -> bool:
     """Whether ``value`` is a ``cls``, or the builtin or plain array that it extends."""
     return isinstance(value, cls) or issubclass(cls, type(value))
+
+
+# ── Bounds ────────────────────────────────────────────────────────────────────
+
+# Type checkers allow the types on the right where the one on the left is expected
+_PROMOTIONS: dict[Any, tuple[type, ...]] = {
+    float: (float, int),
+    complex: (complex, float, int),
+}
+
+
+def satisfies_bound(arg: Any, bound: Any) -> bool:
+    """
+    Whether the type ``arg`` is within ``bound``. True as well if that can't be told, so
+    that nothing correct is rejected.
+    """
+    arg, bound = unwrap_annotation(arg), unwrap_annotation(bound)
+    if arg is Any or bound is Any or isinstance(arg, (TypeVar, str, ForwardRef)):
+        return True
+    arg_origin, bound_origin = get_origin(arg), get_origin(bound)
+    if is_union_origin(arg_origin):
+        return all(satisfies_bound(member, bound) for member in get_args(arg))
+    if is_union_origin(bound_origin):
+        return any(satisfies_bound(arg, member) for member in get_args(bound))
+    if arg_origin is Literal:
+        return all(satisfies_bound(type(value), bound) for value in get_args(arg))
+    if isinstance(arg, int):  # A size, though not written as a type
+        return satisfies_bound(int, bound)
+
+    arg_class = NoneType if arg is None else arg_origin or arg
+    bound_class = NoneType if bound is None else bound_origin or bound
+    if not (isinstance(arg_class, type) and isinstance(bound_class, type)):
+        return True
+    try:
+        if not issubclass(arg_class, _PROMOTIONS.get(bound_class, bound_class)):
+            return False
+    except TypeError:  # Such as a Protocol that isn't for use at runtime
+        return True
+    # The dimensions in a shape
+    bound_args = get_args(bound)
+    if arg_origin is tuple and len(bound_args) == 2 and bound_args[1] is Ellipsis:
+        return all(
+            item is Ellipsis
+            or is_unpacked(item)
+            or satisfies_bound(item, bound_args[0])
+            for item in get_args(arg)
+        )
+    return True
+
+
+def typevar_bound(typevar: Any) -> Any:
+    """The types that a TypeVar can be, as one annotation. ``Any`` if it has no limit."""
+    if typevar.__constraints__:
+        return Union[typevar.__constraints__]  # pyright: ignore[reportDeprecated]
+    return Any if typevar.__bound__ is None else typevar.__bound__
+
+
+def _check_bounds(info: AliasInfo) -> None:
+    for typevar, arg in info.mapping.items():
+        if not isinstance(typevar, TypeVar):
+            continue
+        if satisfies_bound(arg, typevar_bound(typevar)):
+            continue
+        limits = typevar.__constraints__ or (typevar.__bound__,)
+        names = ", ".join(map(_type_name, limits))
+        what = "one of" if typevar.__constraints__ else "within"
+        raise TypeError(
+            f"{_type_name(info.origin)}: {typevar.__name__!r} has to be"
+            + f" {what} {names}, got {_type_name(arg)}"
+        )
+    info.is_within_bounds = True
+
+
+def _type_name(tp: Any) -> str:
+    return tp.__name__ if type(tp) is type or isinstance(tp, type) else str(tp)
 
 
 # ── Options resolution helper ─────────────────────────────────────────────────
@@ -644,7 +724,10 @@ def _wrap_constructor(cls: Any) -> None:
         if not RuntimeOptions.resolve(_get_class_options(cls)).validate:
             init(self, args, kwargs)
             return
-        typevars = _runtime_typevar_ctx.set(alias_info(alias).mapping)
+        info = alias_info(alias)
+        if not info.is_within_bounds:
+            _check_bounds(info)
+        typevars = _runtime_typevar_ctx.set(info.mapping)
         try:
             init(self, args, kwargs)
             self.__runtime_generic_post_init__(alias)
@@ -852,7 +935,6 @@ class _RuntimeGenericAlias(GenericAlias):
         inst = super().__new__(cls, origin, args)
         _set_info(inst, None)
 
-        # [TODO]: Validate TypeVars specialisation, against bounds/constraints too [?]
         params = getattr(origin, "__parameters__", ())
         args_tuple: tuple[Any, ...] = args if isinstance(args, tuple) else (args,)  # pyright: ignore[reportUnknownVariableType]
         has_tvt = any(isinstance(p, TypeVarTuple) for p in params)
@@ -909,6 +991,8 @@ class _RuntimeGenericAlias(GenericAlias):
         if not opts.validate:
             return super().__call__(*args, **kwargs)  # type: ignore[misc]  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType, reportAttributeAccessIssue]
 
+        if not info.is_within_bounds:
+            _check_bounds(info)
         # So that the constructor leaves the checks to this, see ``_check_bare_calls``
         constructing_token = (
             _constructing_ctx.set(origin) if info.checks_bare_calls else None
