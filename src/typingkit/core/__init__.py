@@ -16,6 +16,7 @@ from typingkit.core._options import (
 from typingkit.core._validators import ItemError, LengthError
 from typingkit.core.deque import SizedDeque, SizedDequeOptions
 from typingkit.core.dict import SizedDict, SizedDictOptions
+from typingkit.core.frozendict import SizedFrozenDict, SizedFrozenDictOptions
 from typingkit.core.generics import RuntimeGeneric
 from typingkit.core.list import SizedList, SizedListOptions
 from typingkit.core.mapping import SizedMapping
@@ -48,6 +49,8 @@ __all__ = [
     "SizedFrozenSetOptions",
     "SizedSet",
     "SizedSetOptions",
+    "SizedFrozenDict",
+    "SizedFrozenDictOptions",
     "SizedMapping",
     "SizedSequence",
     "AtLeast",
