@@ -22,6 +22,8 @@ from typing import (
 
 from typing_extensions import TypeVar
 
+from typingkit.core._options import RuntimeOptions
+from typingkit.core.generics import RuntimeGeneric
 from typingkit.numpy._typed.dimexpr import DimExpr, _resolve_dim
 from typingkit.numpy._typed.ndarray import (
     DimensionError,
@@ -43,6 +45,18 @@ _active_class_context = ContextVar[dict[TypeVar, int]](
 
 P = ParamSpec("P")  # ParamSpec for function parameters
 R = TypeVar("R")  # TypeVar for return type
+
+
+_BASE_OPTIONS = RuntimeOptions()
+
+
+def _checks_shape(annotation: Any) -> bool:
+    """Whether the options in effect for the annotated class ask for shape checks."""
+    origin = get_origin(annotation)
+    if not (isinstance(origin, type) and issubclass(origin, RuntimeGeneric)):
+        return True  # Such as np.ndarray, which has no options
+    options = origin.__runtime_generic_options__()
+    return options.validate and getattr(options, "validate_shape", True)
 
 
 def _extract_shape_dims(annotation: Any) -> tuple[Any, ...] | None:
@@ -159,10 +173,14 @@ def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
     - Class-level TypeVars (from Generic[T]) are bound per-instance, persist across calls
     - Method-level TypeVars are validated per-call only, local to single invocation
     - Validates both parameter and return types
+    - Checks nothing while ``RuntimeOptions`` has ``validate=False``
     """
 
     @wraps(func)
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        if not RuntimeOptions.resolve(_BASE_OPTIONS).validate:
+            return func(*args, **kwargs)
+
         hints = get_type_hints(func, include_extras=True)
         sig = inspect.signature(func)
         bound_args = sig.bind(*args, **kwargs)
@@ -182,6 +200,8 @@ def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
             if param_name not in hints:
                 continue
             if not hasattr(param_value, "shape"):
+                continue
+            if not _checks_shape(hints[param_name]):
                 continue
 
             shape_dims = _extract_shape_dims(hints[param_name])
@@ -211,7 +231,7 @@ def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
         if "return" in hints and result is not None and hasattr(result, "shape"):
             shape_dims = _extract_shape_dims(hints["return"])
             actual_shape = getattr(result, "shape")
-            if shape_dims is not None:
+            if shape_dims is not None and _checks_shape(hints["return"]):
                 _validate_and_bind(
                     shape_dims=shape_dims,
                     actual_shape=actual_shape,
