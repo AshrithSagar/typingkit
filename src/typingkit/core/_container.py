@@ -25,6 +25,7 @@ from typingkit.core._validators import (
 )
 from typingkit.core.generics import (
     RuntimeGeneric,
+    describes_generic,
     get_runtime_args,
     propagate_runtime,
 )
@@ -85,6 +86,8 @@ class SizedContainer:
         self, mapping: dict[Any, Any]
     ) -> Iterable[tuple[Any, Any]]:
         item_type = mapping.get(self._item_typevars_[0], Any)
+        if not describes_generic(item_type):
+            return  # No items to check further, so don't go through them
         for item in self._contents():
             yield item, item_type
 
@@ -112,6 +115,8 @@ class PairsContainer(SizedContainer):
         self, mapping: dict[Any, Any]
     ) -> Iterable[tuple[Any, Any]]:
         key_type, value_type = (mapping.get(t, Any) for t in self._item_typevars_)
+        if not (describes_generic(key_type) or describes_generic(value_type)):
+            return
         for key, value in self._contents():
             yield key, key_type
             yield value, value_type
@@ -170,8 +175,9 @@ class MutableContainer(SizedContainer):
     def _propagate_items(
         self, items: Iterable[Any], item_types: tuple[Any, ...]
     ) -> None:
-        for item in items:
-            propagate_runtime(item, item_types[0])
+        if describes_generic(item_types[0]):
+            for item in items:
+                propagate_runtime(item, item_types[0])
 
     # ── Copying ───────────────────────────────────────────────────────────────
 

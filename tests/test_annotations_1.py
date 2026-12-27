@@ -26,7 +26,7 @@ from typingkit.core import (
     SizedListOptions,
     SizeError,
 )
-from typingkit.core.generics import unwrap_annotation
+from typingkit.core.generics import describes_generic, unwrap_annotation
 from typingkit.numpy import DimensionError, DTypeError, TypedNDArray, enforce_shapes
 from typingkit.numpy.dims import Add
 
@@ -370,3 +370,23 @@ class TestUnions:
 
         with pytest.raises(DimensionError):
             f(cast(Any, Tensor()))
+
+
+@pytest.mark.parametrize(
+    ("item_type", "expected"),
+    [
+        (int, False),
+        (Any, False),
+        (list[int], False),
+        (int | None, False),
+        (SizedList, False),
+        (Row, True),
+        (MaybeRow, True),
+        (Annotated[Row, "note"], True),
+        (UserId | Row, True),
+        (A[tuple[Three]], True),
+    ],
+    ids=str,
+)
+def test_describes_generic(item_type: Any, expected: bool) -> None:
+    assert describes_generic(item_type) is expected

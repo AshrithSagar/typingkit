@@ -478,6 +478,16 @@ def generic_member(annotation: Any, value: Any) -> Any | None:
     return found[0] if len(found) == 1 else None
 
 
+def describes_generic(annotation: Any) -> bool:
+    """Whether ``generic_member`` can find anything in ``annotation``."""
+    if type(annotation) is type:  # The common case: an item type such as int
+        return False
+    annotation = unwrap_annotation(annotation)
+    if is_union_origin(get_origin(annotation)):
+        return any(map(describes_generic, union_members(annotation)))
+    return is_specialised(annotation, RuntimeGeneric)
+
+
 def union_members(union: Any) -> list[Any]:
     """The types in a union, without None."""
     return [unwrap_annotation(arg) for arg in get_args(union) if arg is not NoneType]
