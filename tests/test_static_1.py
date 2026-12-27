@@ -8,9 +8,13 @@ At runtime, typingkit checks the value against that same type.
 """
 # tests/test_static_1.py
 
+# mypy: warn-unused-ignores
+# pyright: reportUnnecessaryTypeIgnoreComment = true, reportUnusedExpression = false
+
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
 import numpy as np
+import pytest
 
 from typingkit.numpy import TypedNDArray
 
@@ -173,6 +177,46 @@ def test_bitwise() -> None:
     assert_type(~mask, Mask)
     assert_type(counts & 1, TypedNDArray[tuple[Literal[2], Literal[3]], I64])
     assert_type(counts & mask, TypedNDArray[tuple[Literal[2], Literal[3]], Any])
+
+
+def test_matmul() -> None:
+    assert_type(matrix @ matrix.T, TypedNDArray[tuple[Literal[2], Literal[2]], F64])
+    assert_type(matrix.T @ matrix, TypedNDArray[tuple[Literal[3], Literal[3]], F64])
+    assert_type(matrix @ vector, TypedNDArray[tuple[Literal[2]], F64])
+    assert_type(vector @ matrix.T, TypedNDArray[tuple[Literal[2]], F64])
+    assert_type(matrix @ matrix.T @ matrix, Matrix)
+    assert_type(vector @ vector, Any)
+    assert_type(matrix @ singles, TypedNDArray[tuple[Literal[2]], Any])
+    assert_type(sizes @ sizes.T, TypedNDArray[tuple[int, int], F64])
+    assert_type(matrix @ sizes.T, TypedNDArray[tuple[Literal[2], int], F64])
+    assert_type(sizes @ matrix.T, TypedNDArray[tuple[int, Literal[2]], F64])
+    assert_type(sizes @ vector, TypedNDArray[tuple[int], F64])
+    assert_type(vector @ sizes.T, TypedNDArray[tuple[int], Any])
+    assert_type(matrix @ (vector * 1 + sizes).T, Any)
+    assert_type(matrix @ np.ones((5, 3, 2)), Any)
+    assert_type(matrix @ [1, 2, 3], Any)
+    assert_type([1, 2] @ matrix, Any)
+
+
+def test_matmul_reports_sizes_that_differ() -> None:
+    # Type checkers have to report these, or they complain about the unused comment
+    with pytest.raises(ValueError):
+        matrix @ matrix  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        matrix.T @ vector  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        vector @ matrix  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        vector @ column  # type: ignore[arg-type]
+
+
+def test_matmul_of_typevars() -> None:
+    def f[M: int, N: int, K: int](
+        a: TypedNDArray[tuple[M, K], F64], b: TypedNDArray[tuple[K, N], F64]
+    ) -> TypedNDArray[tuple[M, N], F64]:
+        return a @ b
+
+    assert f(matrix, matrix.T).shape == (2, 2)
 
 
 def test_in_place() -> None:

@@ -38,6 +38,132 @@ _ShapeT_co = TypeVar(
 )
 _DTypeT_co = TypeVar("_DTypeT_co", bound=np.dtype, default=np.dtype, covariant=True)
 
+# ── Matrix multiplication ─────────────────────────────────────────────────────
+
+# The sizes that are summed over, K, have to be equal. For two that are known, such as
+# those of (2, 3) @ (2, 3), there is no rule if they differ, and type checkers report it.
+#
+# A size that is only known to be an ``int`` goes with any other. If it is on the left,
+# the other one is an ``int`` too, so it fits. If it is on the right, it doesn't fit, and
+# type checkers go on to ``__rmatmul__``. That is for a K of exactly ``int``, which is why
+# K is invariant.
+
+_K = TypeVar("_K", bound=int)
+_M_co = TypeVar("_M_co", bound=int, covariant=True)
+_N_co = TypeVar("_N_co", bound=int, covariant=True)
+
+# There are no rules for more than 2 dimensions
+_ManyDims: TypeAlias = tuple[int, int, int, *tuple[int, ...]]
+
+class _MatMulUnknown:
+    def __call__(self, other: Any, /) -> Any: ...
+
+class _MatrixMatMul(Generic[_M_co, _K, _DTypeT_co]):
+    @overload
+    def __call__(self, other: np.ndarray[_UnknownShape, Any], /) -> Any: ...
+    @overload
+    def __call__[D: np.dtype](
+        self: _MatrixMatMul[Any, Any, D], other: np.ndarray[tuple[_K], D], /
+    ) -> TypedNDArray[tuple[_M_co], D]: ...
+    @overload
+    def __call__(
+        self, other: np.ndarray[tuple[_K], Any], /
+    ) -> TypedNDArray[tuple[_M_co], Any]: ...
+    @overload
+    def __call__[N: int, D: np.dtype](
+        self: _MatrixMatMul[Any, Any, D], other: np.ndarray[tuple[_K, N], D], /
+    ) -> TypedNDArray[tuple[_M_co, N], D]: ...
+    @overload
+    def __call__[N: int](
+        self, other: np.ndarray[tuple[_K, N], Any], /
+    ) -> TypedNDArray[tuple[_M_co, N], Any]: ...
+    @overload
+    def __call__(self, other: np.ndarray[_ManyDims, Any] | list[Any], /) -> Any: ...
+
+class _VectorMatMul(Generic[_K, _DTypeT_co]):
+    @overload
+    def __call__(self, other: np.ndarray[_UnknownShape, Any], /) -> Any: ...
+    @overload
+    def __call__(self, other: np.ndarray[tuple[_K], Any], /) -> Any: ...
+    @overload
+    def __call__[N: int, D: np.dtype](
+        self: _VectorMatMul[Any, D], other: np.ndarray[tuple[_K, N], D], /
+    ) -> TypedNDArray[tuple[N], D]: ...
+    @overload
+    def __call__[N: int](
+        self, other: np.ndarray[tuple[_K, N], Any], /
+    ) -> TypedNDArray[tuple[N], Any]: ...
+    @overload
+    def __call__(self, other: np.ndarray[_ManyDims, Any] | list[Any], /) -> Any: ...
+
+class _MatMul:
+    @overload
+    def __get__(
+        self, obj: StaticNDArray[_UnknownShape, Any], owner: Any = ..., /
+    ) -> _MatMulUnknown: ...
+    @overload
+    def __get__[K: int, D: np.dtype](
+        self, obj: StaticNDArray[tuple[K], D], owner: Any = ..., /
+    ) -> _VectorMatMul[K, D]: ...
+    @overload
+    def __get__[M: int, K: int, D: np.dtype](
+        self, obj: StaticNDArray[tuple[M, K], D], owner: Any = ..., /
+    ) -> _MatrixMatMul[M, K, D]: ...
+    @overload
+    def __get__(
+        self, obj: StaticNDArray[_SomeShape, Any], owner: Any = ..., /
+    ) -> _MatMulUnknown: ...
+
+class _MatrixRMatMul(Generic[_K, _N_co, _DTypeT_co]):
+    @overload
+    def __call__[M: int, D: np.dtype](
+        self: _MatrixRMatMul[int, Any, D], other: np.ndarray[tuple[M, int], D], /
+    ) -> TypedNDArray[tuple[M, _N_co], D]: ...
+    @overload
+    def __call__[M: int](
+        self: _MatrixRMatMul[int, Any, Any], other: np.ndarray[tuple[M, int], Any], /
+    ) -> TypedNDArray[tuple[M, _N_co], Any]: ...
+    @overload
+    def __call__(
+        self: _MatrixRMatMul[int, Any, Any], other: np.ndarray[tuple[int], Any], /
+    ) -> TypedNDArray[tuple[_N_co], Any]: ...
+    @overload
+    def __call__(self, other: list[Any], /) -> Any: ...
+
+class _VectorRMatMul(Generic[_K, _DTypeT_co]):
+    @overload
+    def __call__[M: int, D: np.dtype](
+        self: _VectorRMatMul[int, D], other: np.ndarray[tuple[M, int], D], /
+    ) -> TypedNDArray[tuple[M], D]: ...
+    @overload
+    def __call__[M: int](
+        self: _VectorRMatMul[int, Any], other: np.ndarray[tuple[M, int], Any], /
+    ) -> TypedNDArray[tuple[M], Any]: ...
+    @overload
+    def __call__(
+        self: _VectorRMatMul[int, Any], other: np.ndarray[tuple[int], Any], /
+    ) -> Any: ...
+    @overload
+    def __call__(self, other: list[Any], /) -> Any: ...
+
+class _RMatMul:
+    @overload
+    def __get__(
+        self, obj: StaticNDArray[_UnknownShape, Any], owner: Any = ..., /
+    ) -> _MatMulUnknown: ...
+    @overload
+    def __get__[K: int, D: np.dtype](
+        self, obj: StaticNDArray[tuple[K], D], owner: Any = ..., /
+    ) -> _VectorRMatMul[K, D]: ...
+    @overload
+    def __get__[K: int, N: int, D: np.dtype](
+        self, obj: StaticNDArray[tuple[K, N], D], owner: Any = ..., /
+    ) -> _MatrixRMatMul[K, N, D]: ...
+    @overload
+    def __get__(
+        self, obj: StaticNDArray[_SomeShape, Any], owner: Any = ..., /
+    ) -> _MatMulUnknown: ...
+
 # ── Transposing ───────────────────────────────────────────────────────────────
 
 class _Transposed:
@@ -348,6 +474,9 @@ class StaticNDArray(np.ndarray[_ShapeT_co, _DTypeT_co]):
     __rpow__: _Arithmetic
     __truediv__: _Division
     __rtruediv__: _Division
+
+    __matmul__: _MatMul
+    __rmatmul__: _RMatMul
 
     __eq__: _Comparison
     __ne__: _Comparison
