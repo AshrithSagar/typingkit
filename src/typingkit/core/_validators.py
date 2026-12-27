@@ -16,7 +16,6 @@ from typing import (
     NoReturn,
     Tuple,
     TypeVar,
-    Unpack,
     cast,
     get_args,
     get_origin,
@@ -25,7 +24,7 @@ from typing import (
 from typing_extensions import NoDefault
 
 from typingkit._compat import is_union_origin
-from typingkit.core.generics import unwrap_annotation
+from typingkit.core.generics import is_unpacked, unwrap_annotation
 from typingkit.core.sizes import get_size_bounds, is_size_range
 
 __all__ = [
@@ -225,10 +224,7 @@ def _are_items_assignable(value: Any, origin: Any, args: tuple[Any, ...]) -> boo
     if origin is tuple:
         if len(args) == 2 and args[1] is Ellipsis:
             return all(_is_assignable(item, args[0]) for item in value)
-        if any(
-            get_origin(a) is Unpack or getattr(a, "__unpacked__", False) is True
-            for a in args
-        ):
+        if any(is_unpacked(arg) for arg in args):
             return True  # Of varying length, such as tuple[int, *tuple[str, ...]]
         return len(value) == len(args) and all(map(_is_assignable, value, args))
     if origin in _MAPPING_TYPES:

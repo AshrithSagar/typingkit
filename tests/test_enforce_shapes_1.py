@@ -491,3 +491,89 @@ class TestSignatures:
             add(zeros(3))  # type: ignore[call-arg]
         with pytest.raises(TypeError, match="takes 2 positional arguments"):
             add(zeros(3), zeros(3), zeros(3))  # type: ignore[call-arg]
+
+
+class TestTuples:
+    """Arrays and containers in a tuple are checked like single ones."""
+
+    def test_return_value(self) -> None:
+        @enforce_shapes
+        def split(
+            a: TypedNDArray[tuple[M, N]], m: int, n: int
+        ) -> tuple[TypedNDArray[tuple[M]], TypedNDArray[tuple[N]]]:
+            return zeros(m), zeros(n)
+
+        split(zeros(2, 3), 2, 3)
+        with pytest.raises(DimensionError, match="return value item 1 dimension 0"):
+            split(zeros(2, 3), 2, 2)
+
+    def test_items_share_new_sizes(self) -> None:
+        @enforce_shapes  # type: ignore[arg-type]
+        def f(m: int, n: int) -> tuple[TypedNDArray[tuple[N]], SizedList[N, int]]:
+            return zeros(m), SizedList(range(n))
+
+        f(2, 2)
+        with pytest.raises(SizeError):
+            f(2, 3)
+
+    def test_other_items_are_left_alone(self) -> None:
+        @enforce_shapes
+        def f(size: int) -> tuple[str, TypedNDArray[tuple[Literal[2]]] | None]:
+            return "a", zeros(size) if size else None
+
+        f(0)
+        f(2)
+        with pytest.raises(DimensionError):
+            f(3)
+
+    def test_any_number_of_items(self) -> None:
+        @enforce_shapes  # type: ignore[arg-type]
+        def f(*sizes: int) -> tuple[TypedNDArray[tuple[N]], ...]:
+            return tuple(zeros(size) for size in sizes)
+
+        f()
+        f(2, 2, 2)
+        with pytest.raises(DimensionError, match="item 2"):
+            f(2, 2, 3)
+
+    def test_wrong_number_of_items(self) -> None:
+        @enforce_shapes  # type: ignore[arg-type]
+        def f(values: Any) -> tuple[TypedNDArray[tuple[N]], int]:
+            return values
+
+        with pytest.raises(LengthError, match="return value: expected 2 items, got 1"):
+            f((zeros(2),))
+        assert f([zeros(2)]) is not None  # Not a tuple, so not checked
+
+    def test_nested_and_optional(self) -> None:
+        type Pair = tuple[int, tuple[TypedNDArray[tuple[Literal[2]]], str]]
+
+        @enforce_shapes
+        def f(pair: Pair | None = None) -> None: ...
+
+        f()
+        f((1, (zeros(2), "a")))
+        with pytest.raises(DimensionError, match="Dimension 0") as info:
+            f((1, (zeros(3), "a")))
+        assert info.value.__notes__ == ["In f(...), parameter `pair` item 1 item 0"]
+
+    def test_array_or_tuple(self) -> None:
+        @enforce_shapes
+        def f(
+            a: TypedNDArray[tuple[N]] | tuple[TypedNDArray[tuple[N]], int],
+            b: TypedNDArray[tuple[N]],
+        ) -> None: ...
+
+        f(zeros(2), zeros(2))
+        f((zeros(2), 1), zeros(2))
+        for a in (zeros(2), (zeros(2), 1)):
+            with pytest.raises(DimensionError):
+                f(a, zeros(3))
+
+    def test_tuples_of_varying_length_are_not_checked(self) -> None:
+        @enforce_shapes
+        def f(
+            a: tuple[TypedNDArray[tuple[Literal[2]]], *tuple[int, ...]],
+        ) -> None: ...
+
+        f((zeros(2), 1, 2))

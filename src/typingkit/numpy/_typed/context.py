@@ -28,6 +28,7 @@ from typing_extensions import TypeVar
 from typingkit._compat import is_union_origin
 from typingkit.core._options import RuntimeOptions
 from typingkit.core._validators import (
+    LengthError,
     SizeError,
     describe_lengths,
     is_length_allowed,
@@ -36,6 +37,7 @@ from typingkit.core.dataclass import SizedDataclass
 from typingkit.core.generics import (
     RuntimeGeneric,
     describes,
+    is_unpacked,
     union_members,
     unwrap_annotation,
 )
@@ -137,6 +139,8 @@ class _Checked:
         "union",
         "is_container",
         "shape_dims",
+        "items",
+        "is_homogeneous",
     )
 
     def __init__(self, annotation: Any) -> None:
@@ -148,18 +152,38 @@ class _Checked:
                 annotation = members[0]
         self.annotation: Any = annotation
         self.is_container: bool = _is_container(annotation)
-        self.shape_dims: tuple[Any, ...] | None = (
-            None if self.is_container else _extract_shape_dims(annotation)
-        )
+        self.shape_dims: tuple[Any, ...] | None = None
+        # Those of a tuple, if any can be checked. One for all of them if homogeneous
+        self.items: tuple[_Checked, ...] = ()
+        self.is_homogeneous: bool = False
+        if get_origin(annotation) is tuple:
+            self._set_items(get_args(annotation))
+        elif not self.is_container:
+            self.shape_dims = _extract_shape_dims(annotation)
         # The types in a union that can be checked
         self.union: tuple[_Checked, ...] | None = None
         if len(members) > 1:
             checked = [_Checked(member) for member in members]
             self.union = tuple(member for member in checked if member.is_checkable)
 
+    def _set_items(self, args: tuple[Any, ...]) -> None:
+        if any(is_unpacked(arg) for arg in args):
+            return  # Of varying length, such as tuple[int, *tuple[str, ...]]
+        self.is_homogeneous = len(args) == 2 and args[1] is Ellipsis
+        items = tuple(
+            _Checked(arg) for arg in (args[:1] if self.is_homogeneous else args)
+        )
+        if any(item.is_checkable for item in items):
+            self.items = items
+
     @property
     def is_checkable(self) -> bool:
-        return self.is_container or bool(self.union) or self.shape_dims is not None
+        return (
+            self.shape_dims is not None
+            or self.is_container
+            or bool(self.items)
+            or bool(self.union)
+        )
 
     def member_for(self, value: Any) -> "_Checked | None":
         """What to check ``value`` against: the one type in a union that it is of."""
@@ -258,6 +282,24 @@ class _Call:
             self._check_container(value, member, where)
         elif member.shape_dims is not None and hasattr(value, "shape"):
             self._check_array(value, member, member.shape_dims, where)
+        elif member.items and isinstance(value, tuple):
+            self._check_tuple(cast(tuple[Any, ...], value), member, where)
+
+    def _check_tuple(
+        self, value: tuple[Any, ...], checked: _Checked, where: str
+    ) -> None:
+        if checked.is_homogeneous:
+            for index, item in enumerate(value):
+                self.check(item, checked.items[0], f"{where} item {index}")
+            return
+        if len(value) != len(checked.items):
+            raise LengthError(
+                f"In {self.func_name}(...), {where}: "
+                + f"expected {len(checked.items)} items, got {len(value)}"
+            )
+        for index, (item, checked_item) in enumerate(zip(value, checked.items)):
+            if checked_item.is_checkable:
+                self.check(item, checked_item, f"{where} item {index}")
 
     def _check_array(
         self,

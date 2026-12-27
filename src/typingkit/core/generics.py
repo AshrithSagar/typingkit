@@ -454,6 +454,11 @@ def union_members(union: Any) -> list[Any]:
     return [unwrap_annotation(arg) for arg in get_args(union) if arg is not NoneType]
 
 
+def is_unpacked(tp: Any) -> bool:
+    """Whether ``tp`` stands for several types: ``*Ts`` or ``*tuple[int, ...]``."""
+    return get_origin(tp) is Unpack or getattr(tp, "__unpacked__", False) is True
+
+
 def is_specialised(annotation: Any, base: type | tuple[type, ...]) -> bool:
     """Whether ``annotation`` is ``X[...]``, for an ``X`` that extends ``base``."""
     origin = get_origin(annotation)
