@@ -341,8 +341,9 @@ class _Call:
             check_dtype = options.validate and getattr(options, "validate_dtype", True)
         shape = value.shape
         try:
-            if check_dtype and checked.dtype and isinstance(value, np.ndarray):
-                checked.dtype.validate(cast(np.ndarray, value).dtype)
+            if check_dtype and checked.dtype:
+                if isinstance(value, (np.ndarray, np.generic)):
+                    checked.dtype.validate(cast(np.ndarray, value).dtype)
             if check_shape:
                 spec.validate(shape)
         except Exception as error:

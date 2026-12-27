@@ -553,6 +553,8 @@ class TypedNDArray(
     def __runtime_generic_view__(cls, value: Any) -> Self:
         if isinstance(value, cls):
             return value
+        if isinstance(value, np.generic):
+            value = np.asarray(value)  # The result of a.sum(), for tuple[()]
         if isinstance(value, np.ndarray):
             return cast(Self, value.view(cls))  # pyright: ignore[reportUnnecessaryCast]
         raise TypeError(f"expected an array, got {type(value).__name__!r}")
@@ -689,6 +691,22 @@ class TypedNDArray(
         alias = self.__runtime_generic_pending_alias__()
         if alias is not None:
             self.__runtime_generic_post_init__(alias)
+
+    @override
+    def __array_wrap__(  # type: ignore[override]
+        self,
+        array: np.ndarray,
+        context: tuple[np.ufunc, tuple[Any, ...], int] | None = None,
+        return_scalar: builtins.bool = False,
+        /,
+    ) -> Any:
+        """
+        numpy hook for the results of functions. By default, those of a subclass are
+        never scalars, but ``a.sum()`` should be the same here as for any array.
+        """
+        if return_scalar:
+            return array[()]
+        return super().__array_wrap__(array, context, return_scalar)
 
     # ── numpy API ─────────────────────────────────────────────────────────────
 
