@@ -9,17 +9,21 @@ Manages TypeVar binding contexts for shape validation.
 
 import inspect
 import weakref
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
 from typing import (
     Any,
     Callable,
     ParamSpec,
+    cast,
     get_args,
     get_origin,
     get_type_hints,
 )
 
+import numpy as np
 from typing_extensions import TypeVar
 
 from typingkit.core._options import RuntimeOptions
@@ -27,6 +31,7 @@ from typingkit.core.generics import RuntimeGeneric
 from typingkit.numpy._typed.dimexpr import DimExpr, _resolve_dim
 from typingkit.numpy._typed.ndarray import (
     DimensionError,
+    _validate_dtype,
     _validate_shape,
 )
 
@@ -49,13 +54,19 @@ R = TypeVar("R")  # TypeVar for return type
 _BASE_OPTIONS = RuntimeOptions()
 
 
-def _checks_shape(annotation: Any) -> bool:
-    """Whether the options in effect for the annotated class ask for shape checks."""
+def _enabled_checks(annotation: Any) -> tuple[bool, bool]:
+    """
+    Whether to check the shape, and the dtype, by the options in effect for the
+    annotated class.
+    """
     origin = get_origin(annotation)
     if not (isinstance(origin, type) and issubclass(origin, RuntimeGeneric)):
-        return True  # Such as np.ndarray, which has no options
+        return True, True  # Such as np.ndarray, which has no options
     options = origin.__runtime_generic_options__()
-    return options.validate and getattr(options, "validate_shape", True)
+    return (
+        options.validate and getattr(options, "validate_shape", True),
+        options.validate and getattr(options, "validate_dtype", True),
+    )
 
 
 def _extract_shape_dims(annotation: Any) -> tuple[Any, ...] | None:
@@ -74,6 +85,23 @@ def _extract_shape_dims(annotation: Any) -> tuple[Any, ...] | None:
         return None
 
     return tuple(_evaluate_dimexpr(dim) for dim in get_args(shape_spec))
+
+
+def _check_array_dtype(annotation: Any, value: Any) -> None:
+    """Check the dtype of an array against its annotation, if that has one."""
+    args = get_args(annotation)
+    if len(args) > 1 and isinstance(value, np.ndarray):
+        _validate_dtype(args[1], cast(np.ndarray, value).dtype)
+
+
+@contextmanager
+def _noting(note: str) -> Iterator[None]:
+    """Add ``note`` to an error raised in the block."""
+    try:
+        yield
+    except Exception as error:
+        error.add_note(note)
+        raise
 
 
 def _evaluate_dimexpr(dim: Any) -> Any:
@@ -171,7 +199,7 @@ def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
     - Works on methods and on plain functions
     - Class-level TypeVars (from Generic[T]) are bound per-instance, persist across calls
     - Method-level TypeVars are validated per-call only, local to single invocation
-    - Validates both parameter and return types
+    - Validates both parameter and return types, dtypes included
     - Checks nothing while ``RuntimeOptions`` has ``validate=False``
     """
 
@@ -200,11 +228,17 @@ def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
                 continue
             if not hasattr(param_value, "shape"):
                 continue
-            if not _checks_shape(hints[param_name]):
+
+            annotation = hints[param_name]
+            shape_dims = _extract_shape_dims(annotation)
+            if shape_dims is None:
                 continue
 
-            shape_dims = _extract_shape_dims(hints[param_name])
-            if shape_dims is None:
+            check_shape, check_dtype = _enabled_checks(annotation)
+            if check_dtype:
+                with _noting(f"In {func.__name__}(...), parameter `{param_name}`"):
+                    _check_array_dtype(annotation, param_value)
+            if not check_shape:
                 continue
 
             _validate_and_bind(
@@ -228,9 +262,14 @@ def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
 
         # Validate return
         if "return" in hints and result is not None and hasattr(result, "shape"):
-            shape_dims = _extract_shape_dims(hints["return"])
+            annotation = hints["return"]
+            shape_dims = _extract_shape_dims(annotation)
             actual_shape = getattr(result, "shape")
-            if shape_dims is not None and _checks_shape(hints["return"]):
+            check_shape, check_dtype = _enabled_checks(annotation)
+            if shape_dims is not None and check_dtype:
+                with _noting(f"In {func.__name__}(...), return value"):
+                    _check_array_dtype(annotation, result)
+            if shape_dims is not None and check_shape:
                 _validate_and_bind(
                     shape_dims=shape_dims,
                     actual_shape=actual_shape,

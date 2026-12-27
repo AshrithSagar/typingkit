@@ -18,6 +18,7 @@ from typingkit.core import (
 )
 from typingkit.numpy import (
     DimensionError,
+    DTypeError,
     NDArrayOptions,
     TypedNDArray,
     enforce_shapes,
@@ -87,3 +88,37 @@ class TestNestedCalls:
 
         with pytest.raises(DimensionError):
             outer(zeros(3))
+
+
+class TestDType:
+    @staticmethod
+    @enforce_shapes
+    def halve(
+        a: TypedNDArray[tuple[N], np.dtype[np.floating]],
+    ) -> TypedNDArray[tuple[N], np.dtype[np.float64]]:
+        return TypedNDArray(a / 2)
+
+    def test_parameter(self) -> None:
+        self.halve(TypedNDArray(np.ones(3)))
+        with pytest.raises(DTypeError, match="expected floating, got int") as info:
+            self.halve(TypedNDArray(np.ones(3, np.int64)))  # type: ignore[arg-type]
+        assert info.value.__notes__ == ["In halve(...), parameter `a`"]
+
+    def test_return_value(self) -> None:
+        with pytest.raises(DTypeError, match="expected float64, got float32") as info:
+            self.halve(TypedNDArray(np.ones(3, np.float32)))
+        assert info.value.__notes__ == ["In halve(...), return value"]
+
+    def test_plain_numpy_annotation(self) -> None:
+        @enforce_shapes
+        def f(a: np.ndarray[tuple[N], np.dtype[np.int64]]) -> None: ...
+
+        f(np.ones(3, np.int64))
+        with pytest.raises(DTypeError):
+            f(np.ones(3))  # type: ignore[arg-type]
+
+    def test_scoped_validate_dtype_off(self) -> None:
+        with NDArrayOptions.scoped(validate_dtype=False):
+            self.halve(TypedNDArray(np.ones(3, np.int64)))  # type: ignore[arg-type]
+            with pytest.raises(DimensionError):
+                add(zeros(3), zeros(4))
