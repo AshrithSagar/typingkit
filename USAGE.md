@@ -176,10 +176,22 @@ score(TypedNDArray(np.zeros((2, 2), int)), SizedList(["a", "b"]))  # Raises: DTy
 
 - In a method, the TypeVars of the class keep their sizes between calls on the same instance.
   Other TypeVars, and those of a plain function, are bound anew in each call.
+- An annotation on `*args` or `**kwargs` describes each of those arguments.
+- A value in a union is checked against the type that it is of.
+  It isn't checked if several fit, such as in a union of two arrays.
 - A value of another type, such as a list where an array is expected, isn't checked.
-  Neither are `*args` and `**kwargs`, nor a union of several arrays.
 - Checking takes a few microseconds per call.
   Turn it off with `RuntimeOptions.scoped(validate=False)`.
+
+Arrays and containers in a tuple are checked too, such as when a function returns several:
+
+```python
+@enforce_shapes
+def split(matrix: Matrix[M, N]) -> tuple[Vector[M], Vector[N]]:
+    return Vector(matrix[:, 0]), Vector(matrix[:, 0])  # The second should be a row
+
+split(Matrix(np.zeros((2, 3))))  # Raises: DimensionError
+```
 
 ### Abstract dtypes
 

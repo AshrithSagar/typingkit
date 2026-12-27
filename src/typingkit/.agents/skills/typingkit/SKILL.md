@@ -57,7 +57,7 @@ matvec(a, TypedNDArray(np.ones(3)))  # Passes
 matvec(a, TypedNDArray(np.ones(4)))  # Raises: DimensionError
 ```
 
-`@enforce_shapes` also checks dtypes, `Sized` containers, dataclasses, and `X | None`, in parameters and return values.
+`@enforce_shapes` also checks dtypes, `Sized` containers, dataclasses, tuples of these, and `X | None`, in parameters and return values.
 Use `np.dtype[np.floating]` or `np.dtype[np.integer]` to accept any float or integer.
 
 ## Containers
