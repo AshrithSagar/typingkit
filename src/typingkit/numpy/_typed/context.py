@@ -52,6 +52,7 @@ from typingkit.numpy._typed.ndarray import (
     DimensionError,
     DTypeSpec,
     ShapeSpec,
+    shape_dims,
 )
 
 # Class-level bindings by ``id`` of the instance, since instances may be unhashable
@@ -85,11 +86,12 @@ def _extract_shape_dims(annotation: Any) -> tuple[Any, ...] | None:
     if not args:
         return None
 
-    shape_spec = unwrap_annotation(args[0])
-    if get_origin(shape_spec) is not tuple:
+    # Other generic classes may have a shape too, but only if it is written as one
+    is_array = isinstance(origin, type) and issubclass(origin, np.ndarray)
+    if not is_array and get_origin(unwrap_annotation(args[0])) is not tuple:
         return None
 
-    return tuple(_evaluate_dimexpr(dim) for dim in get_args(shape_spec))
+    return tuple(_evaluate_dimexpr(dim) for dim in shape_dims(args[0]))
 
 
 def _evaluate_dimexpr(dim: Any) -> Any:

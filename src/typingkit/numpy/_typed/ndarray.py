@@ -252,6 +252,12 @@ def _validate_dtype(
     return None  # Fallback
 
 
+def shape_dims(shape: Any) -> _AnyShape:
+    """The dimensions in a shape. Those of ``Any``, or another unknown one, can vary."""
+    shape = unwrap_annotation(shape)
+    return get_args(shape) if get_origin(shape) is tuple else (Any, Ellipsis)
+
+
 def _resolve_shape(args: _AnyShape) -> _AnyShape:
     return tuple(_resolve_dim(arg) for arg in args)
 
@@ -409,7 +415,7 @@ class DTypeSpec:
 def _shape_spec(info: AliasInfo) -> ShapeSpec:
     spec = info.prepared.get("shape")
     if spec is None:
-        dims = get_args(unwrap_annotation(info.args[0]))
+        dims = shape_dims(info.args[0])
         spec = info.prepared["shape"] = ShapeSpec(_resolve_shape(dims))
     return spec
 
@@ -563,8 +569,8 @@ class TypedNDArray(
     def __runtime_generic_sizes__(
         self, alias: GenericAlias
     ) -> Iterable[tuple[Any, int]]:
-        shape_spec = unwrap_annotation(get_runtime_args(alias)[0])
-        dims = tuple(unwrap_annotation(dim) for dim in get_args(shape_spec))
+        shape = shape_dims(get_runtime_args(alias)[0])
+        dims = tuple(unwrap_annotation(dim) for dim in shape)
         if len(dims) == 2 and dims[1] is Ellipsis:  # tuple[N, ...]
             dims = dims[:1] * self.ndim
         if len(dims) == self.ndim:  # Otherwise validation raises RankError
