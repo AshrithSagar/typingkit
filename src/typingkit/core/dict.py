@@ -60,9 +60,8 @@ class SizedDict(
         length, _key, _value = get_runtime_args(alias)
 
         opts = self.__runtime_generic_options__()
-        # Narrow to SizedDictOptions for the domain-specific flag.
-        # Falls back gracefully if a subclass switched to a plain RuntimeOptions.
-        if isinstance(opts, SizedDictOptions) and opts.validate_length:
+        # A subclass may use a plain RuntimeOptions, without the specific flags
+        if getattr(opts, "validate_length", True):
             validate_length(self, length)
 
     @override

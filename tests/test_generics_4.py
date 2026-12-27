@@ -49,6 +49,7 @@ from typingkit.numpy._typed.ndarray import NDArrayOptions, TypedNDArray
 # ── Fixtures / helpers ────────────────────────────────────────────────────────
 
 T = TypeVar("T", default=Any)
+N = TypeVar("N", bound=int, default=int)
 A = TypeVar("A", default=Any)
 B = TypeVar("B", default=Any)
 
@@ -654,3 +655,12 @@ class TestFailedChecks:
         with pytest.raises(LengthError):
             SizedDict[Literal[2]].fromkeys("abc")
         assert len(SizedDict[Literal[3]].fromkeys("abc")) == 3
+
+    def test_plain_options_keep_the_container_checks(self):
+        class Items(SizedList[N, T], options=RuntimeOptions(propagate=False)): ...
+
+        items: Any = Items
+        with pytest.raises(LengthError):
+            items[Literal[2], int]([1])
+        with pytest.raises(ItemError):
+            items[Literal[1], int](["a"])

@@ -69,9 +69,9 @@ class SizedTuple(
         length, item_type = get_runtime_args(alias)
 
         opts = self.__runtime_generic_options__()
-        if isinstance(opts, SizedTupleOptions) and opts.validate_length:
+        if getattr(opts, "validate_length", True):
             validate_length(self, length)
-        if isinstance(opts, SizedTupleOptions) and opts.validate_item_type:
+        if getattr(opts, "validate_item_type", True):
             validate_items(self, item_type)
 
     @override
