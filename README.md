@@ -85,6 +85,9 @@ v6 = Vector[Literal[3, 4]]([4, 5, 6, 7])  # Passes
 # Allowed shapes are either (3,) or (4,)
 ```
 
+Apart from the checks, a `TypedNDArray` is a drop-in replacement for a NumPy array.
+Operations on it give the same results, and it works in other libraries that take arrays.
+
 See [USAGE.md](USAGE.md) for more details, and these guides:
 
 - [Runtime generics](docs/runtime-generics.md): make your own classes check their type arguments

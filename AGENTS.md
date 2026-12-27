@@ -56,8 +56,9 @@ To add a check, override that method, not `__runtime_generic_post_init__`.
 - Names in NumPy that exist only in its stubs, such as `np._OrderKACF`, must stay out of code that runs.
 - Both `typing.Union[X, Y]` and `X | Y` must work.
   Use the helpers in `_compat.py`.
-- Containers behave like the builtins they extend.
-  Only the checks are new.
+- Arrays behave like NumPy arrays, and containers like the builtins they extend.
+  A check may refuse a value when it is made, or a change to a container.
+  Everything else has to give the same result as without typingkit, which `tests/test_numpy_compat_1.py` checks for arrays.
 - Export public names in `__all__` of `typingkit.core` or `typingkit.numpy`.
   Everything else is private.
 - Checks must respect `RuntimeOptions`, including `scoped()`.

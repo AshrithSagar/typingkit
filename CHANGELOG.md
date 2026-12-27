@@ -3,6 +3,12 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
+## 0.2.20
+
+- **Breaking:** results without dimensions are scalars, as for any NumPy array.
+  `a.sum()` is a `np.float64`, and no longer a `TypedNDArray` with the shape `()`.
+- Type checkers know the type of those scalars.
+
 ## 0.2.19
 
 - Add guides to [runtime generics](docs/runtime-generics.md) and [limitations](docs/limitations.md), and this changelog.
