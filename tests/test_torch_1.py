@@ -212,6 +212,24 @@ def test_compile() -> None:
         compiled(torch.ones(3, 3))
 
 
+def test_compile_a_module() -> None:
+    class Linear(torch.nn.Module):  # type: ignore[misc, name-defined, unused-ignore]
+        def __init__(self) -> None:
+            super().__init__()
+            self.weights = torch.nn.Parameter(torch.ones(3, 4))
+
+        @enforce_shapes
+        def forward(self, x: TypedTensor[tuple[N, Literal[3]]]) -> Any:
+            T[tuple[N, Literal[4]]](x @ self.weights)  # type: ignore[valid-type]
+            return Matrix(x) @ self.weights
+
+    compiled = torch.compile(Linear(), backend="eager")
+    for _ in range(2):
+        assert compiled(torch.ones(2, 3)).shape == (2, 4)
+        with pytest.raises(DimensionError):
+            compiled(torch.ones(3, 3))
+
+
 def test_checks_around_a_compiled_function() -> None:
     def f(x: TypedTensor[tuple[Literal[3]]]) -> Any:
         return x * 2

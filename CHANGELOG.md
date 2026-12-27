@@ -3,6 +3,10 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
+## 0.2.25
+
+- Fix `TypedTensor` in functions under `torch.compile`, which raised an error with recent versions of PyTorch.
+
 ## 0.2.24
 
 - Type checkers follow the shapes of a `TypedTensor` or `TypedArray` through [operations of PyTorch and JAX](docs/pytorch-and-jax.md#type-checkers).

@@ -19,6 +19,9 @@ from typing import TYPE_CHECKING, Any, Self
 import numpy as np
 import torch  # type: ignore[import-not-found, unused-ignore]  # pyright: ignore[reportMissingImports]
 
+from typingkit.core.generics import (
+    _RuntimeGenericAlias,  # pyright: ignore[reportPrivateUsage]
+)
 from typingkit.numpy import (
     DimensionError,
     DTypeError,
@@ -90,3 +93,24 @@ else:
             if dtype is None:  # Such as the quantized ones
                 dtype = _DTYPES[array.dtype] = OtherDType(str(array.dtype), np.generic)
             return dtype
+
+    def _run_uncompiled(function: Any) -> None:
+        """
+        Make ``torch.compile`` run ``function`` as it is, rather than look into it.
+
+        ``torch.compiler.disable`` does this too, but it adds a wrapper, which would slow
+        down every class of typingkit. Importing what it needs also takes long.
+        """
+        function._torchdynamo_disable = True
+        try:
+            from torch._C._dynamo.eval_frame import (
+                _FrameAction,
+                _FrameExecStrategy,
+                set_code_exec_strategy,
+            )
+        except ImportError:  # These aren't public, so may change
+            return
+        skip = _FrameExecStrategy(_FrameAction.SKIP, _FrameAction.SKIP)
+        set_code_exec_strategy(function.__code__, skip)
+
+    _run_uncompiled(_RuntimeGenericAlias.__call__)
