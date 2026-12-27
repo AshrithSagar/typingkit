@@ -8,7 +8,7 @@ The kinds of annotations that type arguments may use.
 from collections import deque
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Annotated, Any, List, Literal, NewType, Tuple, Unpack
+from typing import Annotated, Any, List, Literal, NewType, Tuple, Unpack, cast
 
 import numpy as np
 import pytest
@@ -322,3 +322,51 @@ class TestNestedItems:
     def test_scoped_validate_item_type_off(self) -> None:
         with SizedListOptions.scoped(validate_item_type=False):
             S[int, list[int]]([["a"]])
+
+
+class TestUnions:
+    """The type of the value decides which part of a union it is checked against."""
+
+    def test_different_types(self) -> None:
+        @dataclass
+        class Table(SizedDataclass[N]):
+            index: TypedNDArray[tuple[N]]
+            names: TypedNDArray[tuple[N]] | SizedList[N, str] | None
+
+        T: Any = Table
+        T(z(2), S(["a", "b"]))
+        T(z(2), z(2))
+        T(z(2), None)
+        with pytest.raises(SizeError):
+            T(z(2), S(["a"]))
+        with pytest.raises(SizeError):
+            T(z(2), z(3))
+
+    def test_nested(self) -> None:
+        item_type = S[Literal[2], int] | D[Literal[1], str, int]
+        S[int, item_type]([S([1, 2]), D({"a": 1})])
+        with pytest.raises(LengthError):
+            S[int, item_type]([S([1])])
+        with pytest.raises(LengthError):
+            S[int, item_type]([D({})])
+
+    def test_enforce_shapes(self) -> None:
+        @enforce_shapes
+        def f(a: Vector[N], b: Vector[N] | SizedList[N, int]) -> None: ...
+
+        f(A(z(2)), A(z(2)))
+        f(A(z(2)), SizedList([1, 2]))
+        with pytest.raises(DimensionError):
+            f(A(z(2)), A(z(3)))
+        with pytest.raises(SizeError):
+            f(A(z(2)), SizedList([1]))
+
+    def test_other_kinds_of_arrays(self) -> None:
+        class Tensor:
+            shape = (3,)
+
+        @enforce_shapes
+        def f(a: Vector[Literal[2]] | None) -> None: ...
+
+        with pytest.raises(DimensionError):
+            f(cast(Any, Tensor()))

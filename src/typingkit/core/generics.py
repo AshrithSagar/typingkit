@@ -431,38 +431,38 @@ def mapping_from_alias(alias: Any, cls: Any) -> dict[Any, Any]:
     return mapping
 
 
-def generic_member(
-    annotation: Any, value: Any, base: type | tuple[type, ...] | None = None
-) -> Any | None:
+def generic_member(annotation: Any, value: Any) -> Any | None:
     """
     The part of ``annotation`` to check ``value`` against: ``annotation`` itself if it
-    is a specialised ``RuntimeGeneric``, or the only one in a union, such as ``X | None``.
-    None if there isn't one, or ``value`` is of another type in the union.
-
-    Pass ``base`` to look for other classes than ``RuntimeGeneric``.
+    is a specialised ``RuntimeGeneric``, or the one in a union that ``value`` is of.
+    None if there isn't one, or several fit.
     """
-    base = base or RuntimeGeneric
     annotation = unwrap_annotation(annotation)
     if not is_union_origin(get_origin(annotation)):
-        return annotation if _is_specialised(annotation, base) else None
+        return annotation if is_specialised(annotation, RuntimeGeneric) else None
     if value is None:
         return None
-    members = [
-        unwrap_annotation(arg) for arg in get_args(annotation) if arg is not NoneType
-    ]
-    found = [arg for arg in members if _is_specialised(arg, base)]
-    if len(found) != 1:
-        return None
-    # A builtin or plain array also counts as the class that extends it
-    origin = get_origin(found[0])
-    if len(members) == 1 or isinstance(value, origin):
-        return found[0]
-    return found[0] if issubclass(origin, type(value)) else None
+    members = union_members(annotation)
+    found = [arg for arg in members if is_specialised(arg, RuntimeGeneric)]
+    if len(members) > 1:
+        found = [arg for arg in found if describes(get_origin(arg), value)]
+    return found[0] if len(found) == 1 else None
 
 
-def _is_specialised(annotation: Any, base: type | tuple[type, ...]) -> bool:
+def union_members(union: Any) -> list[Any]:
+    """The types in a union, without None."""
+    return [unwrap_annotation(arg) for arg in get_args(union) if arg is not NoneType]
+
+
+def is_specialised(annotation: Any, base: type | tuple[type, ...]) -> bool:
+    """Whether ``annotation`` is ``X[...]``, for an ``X`` that extends ``base``."""
     origin = get_origin(annotation)
     return isinstance(origin, type) and issubclass(origin, base)
+
+
+def describes(cls: type, value: Any) -> bool:
+    """Whether ``value`` is a ``cls``, or the builtin or plain array that it extends."""
+    return isinstance(value, cls) or issubclass(cls, type(value))
 
 
 # ── Options resolution helper ─────────────────────────────────────────────────

@@ -33,7 +33,12 @@ from typingkit.core._validators import (
     is_length_allowed,
 )
 from typingkit.core.dataclass import SizedDataclass
-from typingkit.core.generics import RuntimeGeneric, generic_member, unwrap_annotation
+from typingkit.core.generics import (
+    RuntimeGeneric,
+    describes,
+    union_members,
+    unwrap_annotation,
+)
 from typingkit.numpy._typed.dimexpr import (
     DimExpr,
     _resolve_dim,
@@ -78,14 +83,6 @@ def _enabled_checks(annotation: Any) -> tuple[bool, bool]:
         options.validate and getattr(options, "validate_shape", True),
         options.validate and getattr(options, "validate_dtype", True),
     )
-
-
-_CHECKABLE = (np.ndarray, RuntimeGeneric)
-
-
-def _is_checkable(annotation: Any) -> bool:
-    origin = get_origin(annotation)
-    return isinstance(origin, type) and issubclass(origin, _CHECKABLE)
 
 
 def _is_container(annotation: Any) -> bool:
@@ -137,37 +134,41 @@ class _Checked:
 
     __slots__: tuple[str, ...] = (
         "where",
-        "union",
         "annotation",
+        "union",
         "is_container",
         "shape_dims",
     )
 
     def __init__(self, annotation: Any, where: str) -> None:
         annotation = unwrap_annotation(annotation)
-        self.where: str = where
-        # The union that ``annotation`` is from, if any
-        self.union: Any = None
+        members: list[Any] = []
         if is_union_origin(get_origin(annotation)):
-            self.union = annotation
-            members = [
-                member
-                for arg in get_args(annotation)
-                if _is_checkable(member := unwrap_annotation(arg))
-            ]
-            annotation = members[0] if len(members) == 1 else None
+            members = union_members(annotation)
+            if len(members) == 1:  # X | None is like X, as None is never checked
+                annotation = members[0]
+        self.where: str = where
         self.annotation: Any = annotation
         self.is_container: bool = _is_container(annotation)
         self.shape_dims: tuple[Any, ...] | None = (
             None if self.is_container else _extract_shape_dims(annotation)
         )
+        # The types in a union that can be checked
+        self.union: tuple[_Checked, ...] | None = None
+        if len(members) > 1:
+            checked = [_Checked(member, where) for member in members]
+            self.union = tuple(member for member in checked if member.is_checkable)
 
-    def applies_to(self, value: Any) -> bool:
-        """Whether ``value`` is of the annotated type, rather than another in a union."""
-        return (
-            self.union is None
-            or generic_member(self.union, value, _CHECKABLE) is not None
-        )
+    @property
+    def is_checkable(self) -> bool:
+        return self.is_container or bool(self.union) or self.shape_dims is not None
+
+    def member_for(self, value: Any) -> "_Checked | None":
+        """What to check ``value`` against: the one type in a union that it is of."""
+        if self.union is None:
+            return self
+        fitting = [m for m in self.union if describes(get_origin(m.annotation), value)]
+        return fitting[0] if len(fitting) == 1 else None
 
 
 class _Function:
@@ -201,7 +202,7 @@ class _Function:
         for p in parameters:
             if p.name in hints and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
                 checked = _Checked(hints[p.name], f"parameter `{p.name}`")
-                if checked.is_container or checked.shape_dims is not None:
+                if checked.is_checkable:
                     default = None if p.default is p.empty else p.default
                     self.parameters[p.name] = checked, default
         self.result: _Checked | None = (
@@ -252,12 +253,13 @@ class _Call:
 
     def check(self, value: Any, checked: _Checked) -> None:
         """Check ``value`` against its annotation, and bind the TypeVars in that."""
-        if not checked.applies_to(value):
+        member = checked.member_for(value)
+        if member is None:
             return
-        if checked.is_container:
-            self._check_container(value, checked)
-        elif checked.shape_dims is not None and hasattr(value, "shape"):
-            self._check_array(value, checked, checked.shape_dims)
+        if member.is_container:
+            self._check_container(value, member)
+        elif member.shape_dims is not None and hasattr(value, "shape"):
+            self._check_array(value, member, member.shape_dims)
 
     def _check_array(
         self, value: Any, checked: _Checked, shape_dims: tuple[Any, ...]
