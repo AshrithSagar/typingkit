@@ -14,6 +14,7 @@ from typingkit.core._options import (
     set_global_default_runtime_options,
 )
 from typingkit.core._validators import ItemError, LengthError
+from typingkit.core.deque import SizedDeque, SizedDequeOptions
 from typingkit.core.dict import SizedDict, SizedDictOptions
 from typingkit.core.generics import RuntimeGeneric
 from typingkit.core.list import SizedList, SizedListOptions
@@ -35,6 +36,8 @@ __all__ = [
     "SizedTupleOptions",
     "SizedDict",
     "SizedDictOptions",
+    "SizedDeque",
+    "SizedDequeOptions",
     "SizedMapping",
     "SizedSequence",
     "AtLeast",
