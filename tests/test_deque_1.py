@@ -149,3 +149,14 @@ def test_copies_keep_the_type(duplicate: Change) -> None:
 def test_options() -> None:
     with SizedDequeOptions.scoped(validate_length=False):
         assert len(Window([1, 2])) == 2
+
+
+def test_highest_of_several_lengths() -> None:
+    make: Any = SizedDeque[Literal[2, 5], int]
+    xs = make([1, 2, 3, 4, 5])
+    assert list(xs) == [1, 2, 3, 4, 5]
+    assert xs.maxlen == 5
+    xs.append(6)
+    assert list(xs) == [2, 3, 4, 5, 6]
+    with pytest.raises(LengthError):
+        make([1, 2]).append(3)

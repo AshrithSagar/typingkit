@@ -3,6 +3,10 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
+## 0.2.23
+
+- Fix `SizedDeque` with several lengths, such as `SizedDeque[Literal[2, 5], int]`, which dropped items beyond the lowest of them.
+
 ## 0.2.22
 
 - Add `typingkit.torch` and `typingkit.jax`, which check [PyTorch tensors and JAX arrays](docs/pytorch-and-jax.md).

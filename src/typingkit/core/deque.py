@@ -61,9 +61,11 @@ class SizedDeque(
     def _bind(self, binding: Binding) -> None:
         super()._bind(binding)
         highs = [high for _, high in binding.length or ((0, None),)]
-        limits = [high for high in (*highs, self.maxlen) if high is not None]
-        if None not in highs and self.maxlen != min(limits):
-            super().__init__(list(self), min(limits))
+        if None in highs:
+            return
+        highest = max(high for high in highs if high is not None)
+        if self.maxlen is None or self.maxlen > highest:
+            super().__init__(list(self), highest)
 
     @override
     def __len__(self) -> Length:
