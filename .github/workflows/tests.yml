@@ -64,8 +64,8 @@ jobs:
       - name: Types
         if: ${{ !cancelled() }}
         run: |
-          uv run --no-sync mypy src tests/test_*.py benchmarks
-          uv run --no-sync pyright src tests/test_static_1.py
+          uv run --no-sync mypy src tests/*.py tests/core tests/arrays benchmarks
+          uv run --no-sync pyright src tests/arrays/test_static.py
 
       - name: Mypy plugin
         if: ${{ !cancelled() }}
@@ -90,7 +90,7 @@ jobs:
           uv pip install torch --index-url https://download.pytorch.org/whl/cpu
           uv pip install jax
 
-      - run: uv run --no-sync pytest tests/test_torch_1.py tests/test_jax_1.py tests/test_docs.py tests/other_libraries
+      - run: uv run --no-sync pytest tests/other_libraries tests/test_docs.py
 
       - name: Types
         if: ${{ !cancelled() }}

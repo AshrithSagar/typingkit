@@ -7,7 +7,7 @@ share them between libraries, as each has its own type for the results.
 
 Where these have no rule, the result is the ``jax.Array`` that it would be otherwise.
 
-Add a case to ``tests/other_libraries/test_jax_static_1.py`` for each rule.
+Add a case to ``tests/other_libraries/test_jax_static.py`` for each rule.
 """
 # src/typingkit/numpy/_typed/_static_jax.pyi
 

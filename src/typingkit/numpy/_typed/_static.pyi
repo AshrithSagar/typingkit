@@ -5,7 +5,7 @@ What type checkers see for operations on a ``TypedNDArray``, where NumPy's own t
 the shape or get it wrong. Only type checkers read this. At runtime, ``TypedNDArray``
 extends ``np.ndarray`` itself.
 
-Add a case to ``tests/test_static_1.py`` for each rule. It checks them both with type
+Add a case to ``tests/arrays/test_static.py`` for each rule. It checks them both with type
 checkers and against the arrays that NumPy returns.
 """
 # src/typingkit/numpy/_typed/_static.pyi

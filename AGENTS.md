@@ -9,14 +9,14 @@ The same annotations also work in static type checkers.
 ## Commands
 
 ```shell
-uv sync                                                  # Install everything
-uv run pytest                                            # Tests, including the examples in the docs
-uv run ruff check --select I --fix src tests benchmarks  # Sort imports
-uv run ruff format src tests benchmarks                  # Format
-uv run mypy src tests/test_*.py benchmarks               # Must have no errors
-uv run pyright src tests/test_static_1.py                # Must have no errors
-uv run rumdl fmt .                                       # Format Markdown
-uv run python benchmarks/run.py                          # Time the checks
+uv sync                                                        # Install everything
+uv run pytest                                                  # Tests, including the examples in the docs
+uv run ruff check --select I --fix src tests benchmarks        # Sort imports
+uv run ruff format src tests benchmarks                        # Format
+uv run mypy src tests/*.py tests/core tests/arrays benchmarks  # Must have no errors
+uv run pyright src tests/arrays/test_static.py                 # Must have no errors
+uv run rumdl fmt .                                             # Format Markdown
+uv run python benchmarks/run.py                                # Time the checks
 ```
 
 Run the tests on the oldest Python too, as typing internals differ between versions:
@@ -42,7 +42,7 @@ HYPOTHESIS_PROFILE=stress uv run pytest tests/stress
 The tests of `typingkit.torch` and `typingkit.jax` are skipped unless those are installed:
 
 ```shell
-uv run --with torch --with jax pytest tests/test_torch_1.py tests/test_jax_1.py tests/other_libraries
+uv run --with torch --with jax pytest tests/other_libraries
 uv run --with torch --with jax mypy src tests/other_libraries
 uv run --with torch --with jax pyright src tests/other_libraries
 ```
@@ -62,6 +62,19 @@ uv run --with torch --with jax pyright src tests/other_libraries
 | `src/typingkit/_compat.py`                 | Differences between Python versions                                         |
 | `src/typingkit/mypy_plugin.py`             | Experimental. Don't extend it, or make features depend on it                |
 
+The tests have a folder for each part, and a file for each topic:
+
+| Path                     | Contents                                                              |
+| ------------------------ | --------------------------------------------------------------------- |
+| `tests/core/`            | `RuntimeGeneric`, options, annotations and the `Sized` containers     |
+| `tests/arrays/`          | `TypedNDArray`, `enforce_shapes` and dimension operators              |
+| `tests/other_libraries/` | PyTorch and JAX                                                       |
+| `tests/stress/`          | Random operations, threads, memory and limits                         |
+| `tests/mypy_plugin/`     | The mypy plugin. Not part of pytest                                   |
+| `tests/*.py`             | The package as a whole: examples in the docs, public names, old names |
+
+Add a test to the file of its topic, or a case to a table there, rather than a new file for each change.
+
 `X[int](...)` works through `RuntimeGeneric.__class_getitem__`, which returns an alias.
 Calling the alias creates the object, then calls its `__runtime_generic_validate__`.
 To add a check, override that method, not `__runtime_generic_post_init__`.
@@ -75,7 +88,7 @@ To add a check, override that method, not `__runtime_generic_post_init__`.
   Use the helpers in `_compat.py`.
 - Arrays behave like NumPy arrays, and containers like the builtins they extend.
   A check may refuse a value when it is made, or a change to a container.
-  Everything else has to give the same result as without typingkit, which `tests/test_numpy_compat_1.py` checks for arrays.
+  Everything else has to give the same result as without typingkit, which `tests/arrays/test_numpy_compat.py` checks for arrays.
 - Export public names in `__all__` of `typingkit.core` or `typingkit.numpy`.
   Everything else is private.
 - Checks must respect `RuntimeOptions`, including `scoped()`.
@@ -93,7 +106,7 @@ To add a check, override that method, not `__runtime_generic_post_init__`.
 ### Static types
 
 `_static.pyi` holds the rules for what type checkers see, such as that `T` swaps the dimensions of a matrix.
-Add a case to `tests/test_static_1.py` for each rule.
+Add a case to `tests/arrays/test_static.py` for each rule.
 Its `assert_type` is checked by type checkers, and at runtime against the array that NumPy returns, so a wrong rule fails.
 When a result can't be known, say `tuple[Any, ...]` rather than guess.
 
