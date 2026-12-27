@@ -185,14 +185,14 @@ plugins = ["typingkit.mypy_plugin"]
 `typingkit.core` has containers that check their length and item types.
 Each one is a subclass of its builtin, except `SizedFrozenDict`.
 
-| Type | Builtin |
-| --- | --- |
-| `SizedList[Length, Item]` | `list` |
-| `SizedTuple[Length, Item]` | `tuple` |
-| `SizedDict[Length, Key, Value]` | `dict` |
-| `SizedDeque[Length, Item]` | `collections.deque` |
-| `SizedSet[Length, Item]` | `set` |
-| `SizedFrozenSet[Length, Item]` | `frozenset` |
+| Type                                  | Builtin                                                        |
+| ------------------------------------- | -------------------------------------------------------------- |
+| `SizedList[Length, Item]`             | `list`                                                         |
+| `SizedTuple[Length, Item]`            | `tuple`                                                        |
+| `SizedDict[Length, Key, Value]`       | `dict`                                                         |
+| `SizedDeque[Length, Item]`            | `collections.deque`                                            |
+| `SizedSet[Length, Item]`              | `set`                                                          |
+| `SizedFrozenSet[Length, Item]`        | `frozenset`                                                    |
 | `SizedFrozenDict[Length, Key, Value]` | A read-only `Mapping`, as `frozendict` is only in Python 3.15+ |
 
 ```python

@@ -15,12 +15,12 @@ Python strong typing suite, along with Typed NumPy: Static shape typing and runt
 <summary>Install uv (optional, recommended)</summary>
 
 Install [`uv`](https://docs.astral.sh/uv/), if not already.
-Check [here](https://docs.astral.sh/uv/getting-started/installation/) for installation instructions.
+See its [installation instructions](https://docs.astral.sh/uv/getting-started/installation/).
 
 It is recommended to use `uv`, as it will automatically install the dependencies in a virtual environment.
 If you don't want to use `uv`, skip to the next step.
 
-**TL;DR: Just run**
+**TL;DR:** Just run
 
 ```shell
 curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -33,7 +33,8 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 <summary>Install the package</summary>
 
 The dependencies are listed in the [pyproject.toml](pyproject.toml) file.
-Requires Python 3.12+. The only required dependencies are `numpy` and `typing-extensions`.
+Requires Python 3.12+.
+The only required dependencies are `numpy` and `typing-extensions`.
 
 Install the package from the PyPI release:
 
