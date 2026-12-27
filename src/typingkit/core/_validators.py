@@ -13,6 +13,7 @@ from typing import Any, Literal, NoReturn, TypeVar, get_args, get_origin
 from typing_extensions import NoDefault
 
 from typingkit._compat import is_union_origin
+from typingkit.core.generics import unwrap_annotation
 from typingkit.core.sizes import get_size_bounds, is_size_range
 
 __all__ = [
@@ -39,7 +40,6 @@ class SizeError(Exception):
 type LengthConstraint = tuple[tuple[int, int | None], ...] | None
 
 
-@lru_cache(maxsize=1024, typed=True)
 def length_constraint(length: Any) -> LengthConstraint:
     """
     Normalise a length annotation: a concrete ``int``, ``Literal[...]``, a size limit
@@ -47,6 +47,11 @@ def length_constraint(length: Any) -> LengthConstraint:
 
     Raises ``LengthError`` for explicitly invalid annotations (e.g. ``NoneType``).
     """
+    return _length_constraint(unwrap_annotation(length))
+
+
+@lru_cache(maxsize=1024, typed=True)
+def _length_constraint(length: Any) -> LengthConstraint:
     if isinstance(length, TypeVar):
         # Unbound: fall back to its default, or treat as unconstrained
         default = getattr(length, "__default__", None)
@@ -140,6 +145,8 @@ _NUMERIC_TOWER: dict[type, type] = {
 
 
 def _is_assignable(value: Any, expected_type: Any) -> bool:
+    if type(expected_type) is not type:  # Plain classes are the common case
+        expected_type = unwrap_annotation(expected_type)
     if expected_type is Any:
         return True
     if expected_type is None:

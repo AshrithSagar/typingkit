@@ -45,8 +45,10 @@ from types import (
     get_original_bases,
 )
 from typing import (
+    Annotated,
     Any,
     Generic,
+    NewType,
     Self,
     TypeAliasType,
     TypeVar,
@@ -60,6 +62,7 @@ from typing import (
     override,
 )
 
+import typing_extensions
 from typing_extensions import NoDefault, TypeForm
 
 from typingkit._compat import is_union_origin, subscript_origin
@@ -216,7 +219,12 @@ def _collect_inherited_bindings(
 
 def _augment_with_inherited(cls: type, mapping: dict[Any, Any]) -> None:
     """Mutate ``mapping`` in-place with inherited bindings (more-derived wins)."""
-    for k, v in _collect_inherited_bindings(cls, tuple(mapping.items())):
+    known_key = tuple(mapping.items())
+    try:
+        inherited = _collect_inherited_bindings(cls, known_key)
+    except TypeError:  # Not hashable, such as Annotated[int, []]
+        inherited = _collect_inherited_bindings.__wrapped__(cls, known_key)
+    for k, v in inherited:
         mapping.setdefault(k, v)
 
 
@@ -259,6 +267,33 @@ def _substitute(tp: Any, mapping: dict[Any, Any]) -> Any:
         return subscript_origin(origin, tuple(resolved))
     except TypeError:
         return tp
+
+
+# typing_extensions has its own TypeAliasType on some Python versions
+_ALIAS_TYPES: tuple[type, ...] = (TypeAliasType, typing_extensions.TypeAliasType)
+
+
+def unwrap_annotation(tp: Any) -> Any:
+    """
+    What ``tp`` stands for: the type in ``Annotated[...]``, the value of a type alias
+    made by a ``type`` statement, or the type under a ``NewType``.
+
+    Only the outermost type is unwrapped, as aliases may refer to themselves.
+    """
+    while True:
+        origin = get_origin(tp)
+        if origin is Annotated:
+            tp = tp.__origin__
+        elif isinstance(origin, _ALIAS_TYPES):
+            alias: Any = origin
+            mapping, _ = _build_mapping(alias.__type_params__, get_args(tp))
+            tp = _substitute(alias.__value__, mapping)
+        elif isinstance(tp, _ALIAS_TYPES):
+            tp = cast(Any, tp).__value__
+        elif isinstance(tp, NewType):
+            tp = tp.__supertype__
+        else:
+            return tp
 
 
 def _resolve_runtime_ctx(tp: Any) -> Any:
@@ -407,11 +442,14 @@ def generic_member(
     Pass ``base`` to look for other classes than ``RuntimeGeneric``.
     """
     base = base or RuntimeGeneric
+    annotation = unwrap_annotation(annotation)
     if not is_union_origin(get_origin(annotation)):
         return annotation if _is_specialised(annotation, base) else None
     if value is None:
         return None
-    members = [arg for arg in get_args(annotation) if arg is not NoneType]
+    members = [
+        unwrap_annotation(arg) for arg in get_args(annotation) if arg is not NoneType
+    ]
     found = [arg for arg in members if _is_specialised(arg, base)]
     if len(found) != 1:
         return None
