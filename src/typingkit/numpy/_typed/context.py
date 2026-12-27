@@ -265,9 +265,11 @@ def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
         bound_args = sig.bind(*args, **kwargs)
         bound_args.apply_defaults()
 
-        # The instance for a method. For a plain function it is just an argument,
-        # whose class rarely declares the function's TypeVars, so none bind to it.
-        call = _Call(func.__name__, next(iter(bound_args.arguments.values()), None))
+        # The instance, if this is a method: the first argument, not annotated
+        first, owner = next(iter(bound_args.arguments.items()), ("", None))
+        if first != "self" and first in hints:
+            owner = None
+        call = _Call(func.__name__, owner)
 
         with call.checks():
             for name, value in bound_args.arguments.items():

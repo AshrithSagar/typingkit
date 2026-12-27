@@ -314,3 +314,25 @@ class TestContainers:
         def f(box: Box[N]) -> None: ...
 
         f(Box())
+
+
+class TestInstance:
+    """Only the ``self`` of a method keeps sizes between calls."""
+
+    def test_first_argument_of_a_function(self) -> None:
+        @enforce_shapes
+        def f(batch: Batch[M], other: TypedNDArray[tuple[N]]) -> None: ...
+
+        batch = Batch(zeros(4, 2), zeros(4))
+        f(batch, zeros(5))  # The N here isn't the N of the Batch class
+        f(batch, zeros(6))
+
+    def test_annotated_self(self) -> None:
+        class Annotated(RuntimeGeneric[N]):
+            @enforce_shapes
+            def f(self: "Any", a: TypedNDArray[tuple[N]]) -> None: ...
+
+        instance = Annotated[int]()
+        instance.f(zeros(3))
+        with pytest.raises(DimensionError):
+            instance.f(zeros(4))
