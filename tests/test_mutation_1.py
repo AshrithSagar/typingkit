@@ -5,6 +5,7 @@ Tests for changing the Sized containers after they are created
 
 import copy
 import pickle
+import re
 from collections.abc import Callable
 from typing import Any, Literal
 
@@ -246,6 +247,23 @@ def test_deepcopy_is_deep_and_handles_cycles() -> None:
     new = copy.deepcopy(items)
     assert new[0] == [1] and new[0] is not items[0]
     assert new[1] is new
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda xs: xs.pop(9),
+        lambda xs: xs.remove(9),
+        lambda xs: xs.__delitem__(9),
+        lambda xs: xs.__setitem__(9, "a"),
+    ],
+)
+def test_error_of_a_list_comes_first(change: Change) -> None:
+    """What a list doesn't allow either raises the same error as for a list."""
+    with pytest.raises((IndexError, ValueError)) as expected:
+        change([1, 2, 3])
+    with pytest.raises(expected.type, match=re.escape(str(expected.value))):
+        change(Three([1, 2, 3]))
 
 
 class TestOptions:

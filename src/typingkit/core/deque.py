@@ -105,28 +105,25 @@ class SizedDeque(
 
     @override
     def insert(self, i: SupportsIndex, x: Item, /) -> None:
+        start = min(max(i.__index__(), 0), len(self))
         # A full deque raises IndexError
-        self._check_change(
-            self._length_with(1), (x,), min(max(i.__index__(), 0), len(self))
-        )
+        call = "insert", i.__index__(), x
+        self._check_change(self._length_with(1), (x,), start, call=call)
         super().insert(i.__index__(), x)
 
     @override
     def pop(self) -> Item:  # type: ignore[override]
-        if len(self):  # Otherwise let it raise the usual IndexError
-            self._check_change(len(self) - 1)
+        self._check_change(len(self) - 1, call=("pop",))
         return super().pop()
 
     @override
     def popleft(self) -> Item:
-        if len(self):
-            self._check_change(len(self) - 1)
+        self._check_change(len(self) - 1, call=("popleft",))
         return super().popleft()
 
     @override
     def remove(self, value: Item, /) -> None:
-        if len(self):  # Otherwise let it raise the usual ValueError
-            self._check_change(len(self) - 1)
+        self._check_change(len(self) - 1, call=("remove", value))
         super().remove(value)
 
     @override
@@ -136,12 +133,13 @@ class SizedDeque(
 
     @override
     def __setitem__(self, key: SupportsIndex, value: Item, /) -> None:  # type: ignore[override]
-        self._check_change(None, (value,), key.__index__())
+        call = "__setitem__", key.__index__(), value
+        self._check_change(None, (value,), key.__index__(), call=call)
         super().__setitem__(key, value)
 
     @override
     def __delitem__(self, key: SupportsIndex, /) -> None:  # type: ignore[override]
-        self._check_change(len(self) - 1)
+        self._check_change(len(self) - 1, call=("__delitem__", key.__index__()))
         super().__delitem__(key)
 
     @override

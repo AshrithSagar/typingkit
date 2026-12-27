@@ -111,14 +111,12 @@ class SizedList(
 
     @override
     def pop(self: "_Resizable[Item]", index: SupportsIndex = -1, /) -> Item:  # type: ignore[override]
-        if len(self):  # Otherwise let it raise the usual IndexError
-            self._check_change(len(self) - 1)
+        self._check_change(len(self) - 1, call=("pop", index))
         return list.pop(self, index)
 
     @override
     def remove(self: "_Resizable[Item]", value: Item, /) -> None:  # type: ignore[override]
-        if len(self):  # Otherwise let it raise the usual ValueError
-            self._check_change(len(self) - 1)
+        self._check_change(len(self) - 1, call=("remove", value))
         list.remove(self, value)
 
     @override
@@ -134,19 +132,21 @@ class SizedList(
     def __setitem__(self, key: SupportsIndex | slice, value: Any, /) -> None:
         if isinstance(key, slice):
             value = list(value)
+        call = "__setitem__", key, value
+        if isinstance(key, slice):
             replaced = range(len(self))[key]
             # With a step, list itself raises if the length would change
             resizes = key.step is None or key.step == 1
             length = len(self) - len(replaced) + len(value) if resizes else None
-            self._check_change(length, value, replaced.start)
+            self._check_change(length, value, replaced.start, call=call)
         else:
-            self._check_change(None, (value,), key.__index__())
+            self._check_change(None, (value,), key.__index__(), call=call)
         super().__setitem__(key, value)
 
     @override
     def __delitem__(self, key: SupportsIndex | slice, /) -> None:
         removed = len(range(len(self))[key]) if isinstance(key, slice) else 1
-        self._check_change(len(self) - removed)
+        self._check_change(len(self) - removed, call=("__delitem__", key))
         super().__delitem__(key)
 
     @override

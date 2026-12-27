@@ -158,12 +158,34 @@ class MutableContainer(SizedContainer):
     # ── Checking changes ──────────────────────────────────────────────────────
 
     def _check_change(
-        self, length: int | None = None, items: Collection[Any] = (), start: int = 0
+        self,
+        length: int | None = None,
+        items: Collection[Any] = (),
+        start: int = 0,
+        *,
+        call: tuple[Any, ...] | None = None,
     ) -> None:
         """
         Check a change that results in ``length`` items, None if it stays the same, and
         adds ``items``, the first of them at index ``start``.
+
+        ``call`` is the name of the method and its arguments, if the builtin may not
+        allow it either, such as ``pop`` with an index that is out of range. Its usual
+        error is raised then.
         """
+        try:
+            self._check_binding(length, items, start)
+            return
+        except Exception as error:
+            refusal = error
+        if call is not None:
+            name, *args = call
+            getattr(self._dump(), name)(*args)
+        raise refusal
+
+    def _check_binding(
+        self, length: int | None, items: Collection[Any], start: int
+    ) -> None:
         binding = self._binding
         if binding is None:
             return

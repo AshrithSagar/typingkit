@@ -7,6 +7,7 @@ Changes that may break code are marked with **Breaking**.
 
 - Fix `SizedDeque` with several lengths, such as `SizedDeque[Literal[2, 5], int]`, which dropped items beyond the lowest of them.
 - Fix a crash for items with an `Annotated` that is not hashable inside their type, such as `list[Annotated[int, []]]`.
+- Changes that a list or deque does not allow either raise its error, so `pop(9)` raises an `IndexError` and not a `LengthError`.
 
 ## 0.2.22
 
