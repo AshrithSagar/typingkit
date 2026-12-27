@@ -5,6 +5,7 @@ What ``enforce_shapes`` checks, and when.
 """
 # tests/test_enforce_shapes_1.py
 
+import asyncio
 import inspect
 import typing
 from collections import deque
@@ -625,3 +626,49 @@ class TestVariadicParameters:
         def f(*args: *tuple[TypedNDArray[tuple[N]], int]) -> None: ...
 
         f(zeros(2), 1)
+
+
+class TestAsync:
+    @staticmethod
+    @enforce_shapes
+    async def grow(a: TypedNDArray[tuple[N]], by: int) -> TypedNDArray[tuple[N]]:
+        await asyncio.sleep(0)
+        TypedNDArray[tuple[N]](np.zeros(a.shape[0]))  # N is still bound here
+        return zeros(a.shape[0] + by)
+
+    def test_return_value(self) -> None:
+        assert asyncio.run(self.grow(zeros(3), 0)).shape == (3,)
+        with pytest.raises(DimensionError, match="return value"):
+            asyncio.run(self.grow(zeros(3), 1))
+
+    def test_sizes_hold_in_the_function(self) -> None:
+        @enforce_shapes
+        async def f(a: TypedNDArray[tuple[N]]) -> None:
+            await asyncio.sleep(0)
+            TypedNDArray[tuple[N]](np.zeros(9))
+
+        with pytest.raises(DimensionError, match="expected 3, got 9"):
+            asyncio.run(f(zeros(3)))
+
+    def test_concurrent_calls_have_their_own_sizes(self) -> None:
+        async def main() -> list[int]:
+            arrays = await asyncio.gather(
+                *(self.grow(zeros(n), 0) for n in range(1, 5))
+            )
+            return [len(array) for array in arrays]
+
+        assert asyncio.run(main()) == [1, 2, 3, 4]
+
+    def test_parameters(self) -> None:
+        @enforce_shapes
+        async def f(a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]]) -> None: ...
+
+        with pytest.raises(DimensionError):
+            asyncio.run(f(zeros(3), zeros(4)))
+
+    def test_stays_a_coroutine_function(self) -> None:
+        assert inspect.iscoroutinefunction(self.grow)
+
+    def test_checks_off(self) -> None:
+        with RuntimeOptions.scoped(validate=False):
+            assert asyncio.run(self.grow(zeros(3), 1)).shape == (4,)

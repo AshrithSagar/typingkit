@@ -9,6 +9,7 @@ Manages TypeVar binding contexts for shape validation.
 
 import inspect
 import weakref
+from contextvars import Token
 from functools import wraps
 from typing import (
     Any,
@@ -259,6 +260,7 @@ class _Call:
         "class_context",
         "method_context",
         "computed",
+        "tokens",
     )
 
     def __init__(self, func_name: str, owner: Any) -> None:
@@ -271,6 +273,21 @@ class _Call:
         # Sizes to check when every TypeVar is bound: what they are of, the annotated
         # size, the actual one, and the error to raise
         self.computed: list[tuple[str, Any, int, type[DimensionError | SizeError]]] = []
+
+    def __enter__(self) -> None:
+        """Put the sizes into effect, for arrays made while the function runs."""
+        self.tokens: tuple[Token[Any], Token[Any]] = (
+            method_sizes.set(self.method_context),
+            class_sizes.set(self.class_context),
+        )
+
+    def __exit__(self, *_: object) -> None:
+        method_sizes.reset(self.tokens[0])
+        class_sizes.reset(self.tokens[1])
+
+    def check_result(self, result: Any, checks: _Function) -> None:
+        if checks.result is not None:
+            self.run(self.check, result, checks.result, "return value")
 
     def run(self, check: Callable[..., None], *args: Any) -> None:
         """
@@ -436,31 +453,38 @@ def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
 
     checks: _Function | None = None
 
+    def start(args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[_Call, _Function]:
+        """Check the arguments of a call."""
+        # Read on the first call, as annotations may refer to names defined later
+        nonlocal checks
+        if checks is None:
+            checks = _Function(func)
+        call = _Call(checks.name, args[0] if checks.is_method and args else None)
+        call.run(checks.check_arguments, call, args, kwargs)
+        return call, checks
+
+    if inspect.iscoroutinefunction(func):
+        # Its body runs, and returns, only when awaited. So check it all then.
+        @wraps(func)
+        async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
+            if not RuntimeOptions.resolve(_BASE_OPTIONS).validate:
+                return await func(*args, **kwargs)
+            call, checks = start(args, kwargs)
+            with call:
+                result = await func(*args, **kwargs)
+            call.check_result(result, checks)
+            return result
+
+        return cast(Callable[P, R], async_wrapper)
+
     @wraps(func)
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
         if not RuntimeOptions.resolve(_BASE_OPTIONS).validate:
             return func(*args, **kwargs)
-
-        # On the first call, as annotations may refer to names that are defined later
-        nonlocal checks
-        if checks is None:
-            checks = _Function(func)
-
-        call = _Call(checks.name, args[0] if checks.is_method and args else None)
-        call.run(checks.check_arguments, call, args, kwargs)
-
-        # Execute function with active contexts
-        method_token = method_sizes.set(call.method_context)
-        class_token = class_sizes.set(call.class_context)
-        try:
+        call, checks = start(args, kwargs)
+        with call:
             result = func(*args, **kwargs)
-        finally:
-            method_sizes.reset(method_token)
-            class_sizes.reset(class_token)
-
-        if checks.result is not None:
-            call.run(call.check, result, checks.result, "return value")
-
+        call.check_result(result, checks)
         return result
 
     return wrapper
