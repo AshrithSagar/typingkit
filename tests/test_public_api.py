@@ -62,9 +62,20 @@ def test_introspection_is_public() -> None:
 
 def import_without(libraries: str, module: str) -> str:
     """The error of a new Python that has none of ``libraries``, or nothing."""
-    code = f"import sys; sys.modules.update(dict.fromkeys({libraries.split()!r}))"
+    code = f"""
+import sys
+
+class Missing:
+    @staticmethod
+    def find_spec(name, path=None, target=None):
+        if name in {libraries.split()!r}:
+            raise ModuleNotFoundError(f"No module named {{name!r}}", name=name)
+
+sys.meta_path.insert(0, Missing)
+import typingkit.{module}
+"""
     result = subprocess.run(
-        [sys.executable, "-c", f"{code}; import typingkit.{module}"],
+        [sys.executable, "-c", code],
         capture_output=True,
         text=True,
     )
