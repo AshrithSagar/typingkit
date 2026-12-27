@@ -29,6 +29,7 @@ from typingkit.core.generics import (
     _collect_inherited_bindings,
     _runtime_typevar_ctx,
     _substitute,
+    describes_generic,
     generic_member,
     mapping_from_alias,
 )
@@ -41,6 +42,7 @@ __all__ = [
 Ts = TypeVarTuple("Ts")
 
 _LITERAL: Any = Literal  # For building Literals at runtime
+_OWN: Any = object()
 
 
 class SizedDataclass(RuntimeGeneric[Unpack[Ts]]):
@@ -72,47 +74,41 @@ class SizedDataclass(RuntimeGeneric[Unpack[Ts]]):
             # of Batch[int](...) must not replace them here.
             token = _runtime_typevar_ctx.set({})
             try:
-                self._check(dict(_collect_inherited_bindings(cls, ())))
+                self._check(_checked_fields(cls))
             finally:
                 _runtime_typevar_ctx.reset(token)
 
     @override
     def __runtime_generic_validate__(self, alias: GenericAlias) -> None:
-        self._check(mapping_from_alias(alias, type(self)))
+        self._check(_hashed_or_not(_checked_fields, type(self), alias))
 
-    def _check(self, bindings: dict[Any, Any]) -> None:
-        checked = list(self._checked_fields(bindings))
-        sizes = {
-            typevar: _LITERAL[size]
-            for typevar, size in self._bind_sizes(checked).items()
-        }
+    def _check(self, annotations: "_Fields") -> None:
+        checked = list(self._views(annotations))
+        sizes = tuple(self._bind_sizes(checked).items())
         for name, view, annotation in checked:
             try:
-                view.__runtime_generic_validate__(_substitute(annotation, sizes))
+                view.__runtime_generic_validate__(
+                    _hashed_or_not(_with_sizes, annotation, sizes)
+                )
             except Exception as error:
                 error.add_note(f"In field {name!r} of {type(self).__name__}")
                 raise
 
-    def _checked_fields(
-        self, bindings: dict[Any, Any]
+    def _views(
+        self, annotations: "_Fields"
     ) -> Iterator[tuple[str, RuntimeGeneric[Any], Any]]:
         """Yield the name, value and annotation of each field that has sizes."""
-        cls = type(self)
-        if not is_dataclass(self):
-            raise TypeError(
-                f"{cls.__name__} is a SizedDataclass, so it needs the @dataclass decorator"
-            )
-        hints = _type_hints(cls)
-        for field in fields(self):
-            value = getattr(self, field.name)
-            annotation = generic_member(hints[field.name], value)
+        for name, annotation in annotations:
+            value = getattr(self, name)
+            annotation = generic_member(annotation, value)
             if annotation is None:
                 continue
             try:
-                view = get_origin(annotation).__runtime_generic_view__(value)
+                origin: Any = get_origin(annotation)
+                view = origin.__runtime_generic_view__(value)
             except TypeError as error:
-                raise TypeError(f"Field {field.name!r} of {cls.__name__}: {error}")
-            yield field.name, view, _substitute(annotation, bindings)
+                raise TypeError(f"Field {name!r} of {type(self).__name__}: {error}")
+            yield name, view, annotation
 
     def _bind_sizes(
         self, checked: Iterable[tuple[str, RuntimeGeneric[Any], Any]]
@@ -136,12 +132,49 @@ class SizedDataclass(RuntimeGeneric[Unpack[Ts]]):
         self, alias: GenericAlias
     ) -> Iterable[tuple[Any, int]]:
         # For one inside another: its TypeVars, by what the outer one calls them
-        sizes = self._bind_sizes(self._checked_fields({}))
+        cls: type = type(self)
+        sizes = self._bind_sizes(self._views(_checked_fields(cls, None)))
         for typevar, annotation in mapping_from_alias(alias, get_origin(alias)).items():
             if typevar in sizes:
                 yield annotation, sizes[typevar]
 
 
+type _Fields = tuple[tuple[str, Any], ...]
+
+
 @lru_cache(maxsize=256)
-def _type_hints(cls: type) -> dict[str, Any]:
-    return get_type_hints(cls)
+def _checked_fields(cls: type, alias: Any = _OWN) -> _Fields:
+    """
+    The names and annotations of the fields that may have sizes. TypeVars are replaced
+    by what ``alias`` binds them to, by default only those of the classes that ``cls``
+    extends. With None they all stay.
+    """
+    if not is_dataclass(cls):
+        raise TypeError(
+            f"{cls.__name__} is a SizedDataclass, so it needs the @dataclass decorator"
+        )
+    if alias is _OWN:
+        bindings = dict(_collect_inherited_bindings(cls, ()))
+    else:
+        bindings = {} if alias is None else mapping_from_alias(alias, cls)
+    hints = get_type_hints(cls)
+    return tuple(
+        (field.name, _substitute(hints[field.name], bindings))
+        for field in fields(cls)
+        if describes_generic(hints[field.name])
+    )
+
+
+@lru_cache(maxsize=1024)
+def _with_sizes(annotation: Any, sizes: tuple[tuple[TypeVar, int], ...]) -> Any:
+    """``annotation`` with TypeVars replaced by their sizes."""
+    return _substitute(annotation, {typevar: _LITERAL[n] for typevar, n in sizes})
+
+
+def _hashed_or_not(cached: Any, *args: Any) -> Any:
+    """Call an ``lru_cache`` function, without the cache if ``args`` can't be hashed."""
+    try:
+        hash(args)
+    except TypeError:
+        return cached.__wrapped__(*args)
+    return cached(*args)

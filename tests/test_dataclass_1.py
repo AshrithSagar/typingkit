@@ -6,7 +6,7 @@ Tests for SizedDataclass
 import copy
 import pickle
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import numpy as np
 import pytest
@@ -21,7 +21,14 @@ from typingkit.core import (
     SizedList,
     SizeError,
 )
-from typingkit.numpy import DimensionError, DTypeError, RankError, TypedNDArray
+from typingkit.core import dataclass as dataclass_module
+from typingkit.numpy import (
+    DimensionError,
+    DTypeError,
+    RankError,
+    TypedNDArray,
+    enforce_shapes,
+)
 from typingkit.numpy.dims import Add
 
 N = TypeVar("N", bound=int, default=int)
@@ -214,3 +221,37 @@ def test_copy_and_pickle() -> None:
 def test_validation_can_be_turned_off() -> None:
     with RuntimeOptions.scoped(validate=False):
         assert B(z((4, 2)), z(5)).act.shape == (5,)
+
+
+def test_annotations_are_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    B(z((4, 2)), z(4))
+
+    def fail(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("read again")
+
+    monkeypatch.setattr(dataclass_module, "get_type_hints", fail)
+    monkeypatch.setattr(dataclass_module, "fields", fail)
+    B(z((5, 2)), z(5))
+    with pytest.raises(SizeError):
+        B(z((5, 2)), z(4))
+
+
+def test_annotations_that_are_not_hashable() -> None:
+    @dataclass
+    class Labelled(SizedDataclass[N]):
+        a: TypedNDArray[tuple[N], Annotated[np.dtype[np.float64], []]]
+        b: TypedNDArray[tuple[N]]
+
+    make: Any = Labelled
+    make(z(2), z(2))
+    make[Literal[2]](z(2), z(2))
+    with pytest.raises(SizeError):
+        make(z(2), z(3))
+
+
+def test_enforce_shapes_with_the_same_typevar() -> None:
+    @enforce_shapes
+    def f(a: TypedNDArray[tuple[N]]) -> Any:
+        return B(z((4, 2)), z(4))  # Has an N of its own
+
+    f(TypedNDArray(z(3)))
