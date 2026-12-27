@@ -20,13 +20,12 @@ from typingkit.core._validators import (
     check_length,
     length_constraint,
     validate_items,
-    validate_length,
     validate_mapping,
 )
 from typingkit.core.generics import (
     RuntimeGeneric,
+    alias_info,
     describes_generic,
-    get_runtime_args,
     propagate_runtime,
 )
 
@@ -66,6 +65,16 @@ class Binding(NamedTuple):
     item_types: tuple[Any, ...]
 
 
+def _binding(alias: GenericAlias) -> Binding:
+    info = alias_info(alias)
+    binding = info.prepared.get("binding")
+    if binding is None:
+        length, *item_types = info.args
+        binding = Binding(length_constraint(length), tuple(item_types))
+        info.prepared["binding"] = binding
+    return binding
+
+
 class SizedContainer:
     """
     Mixin for a ``RuntimeGeneric`` with a length and items, given in that order by its
@@ -92,14 +101,12 @@ class SizedContainer:
             yield item, item_type
 
     def __runtime_generic_validate__(self, alias: GenericAlias) -> None:
-        length, *item_types = get_runtime_args(alias)
-
         opts = self._options()
         # A subclass may use a plain RuntimeOptions, without the specific flags
         if getattr(opts, "validate_length", True):
-            validate_length(cast(Sized, self), length)
+            check_length(len(cast(Sized, self)), _binding(alias).length)
         if getattr(opts, "validate_item_type", True):
-            self._check_items(self._contents(), tuple(item_types))
+            self._check_items(self._contents(), alias_info(alias).args[1:])
 
     def _check_items(
         self, items: Collection[Any], item_types: tuple[Any, ...], start: int = 0
@@ -143,8 +150,7 @@ class MutableContainer(SizedContainer):
         validated = cast("RuntimeGeneric[Any]", self)._runtime_validated
         super().__runtime_generic_post_init__(alias)  # type: ignore[misc]  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
         if not validated and self._options().validate:
-            length, *item_types = get_runtime_args(alias)
-            self._bind(Binding(length_constraint(length), tuple(item_types)))
+            self._bind(_binding(alias))
 
     def _bind(self, binding: Binding) -> None:
         self._binding = binding
