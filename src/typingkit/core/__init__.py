@@ -18,6 +18,7 @@ from typingkit.core.generics import RuntimeGeneric
 from typingkit.core.list import SizedList, SizedListOptions
 from typingkit.core.mapping import SizedMapping
 from typingkit.core.sequence import SizedSequence
+from typingkit.core.sizes import AtLeast, AtMost, Between
 from typingkit.core.tuple import SizedTuple, SizedTupleOptions
 
 __all__ = [
@@ -33,6 +34,9 @@ __all__ = [
     "SizedDictOptions",
     "SizedMapping",
     "SizedSequence",
+    "AtLeast",
+    "AtMost",
+    "Between",
     "ItemError",
     "LengthError",
 ]

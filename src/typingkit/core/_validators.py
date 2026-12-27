@@ -12,6 +12,7 @@ from typing import Any, Literal, TypeVar, get_args, get_origin
 from typing_extensions import NoDefault
 
 from typingkit._compat import is_union_origin
+from typingkit.core.sizes import get_size_bounds, is_size_range
 
 __all__ = [
     "ItemError",
@@ -25,91 +26,97 @@ class LengthError(Exception):
     """Raised when an object's length doesn't match the expected length."""
 
 
-# Sentinel returned by _coerce_length when a length constraint is trivially satisfied.
-_UNCONSTRAINED = object()
+# The allowed lengths, as inclusive (lowest, highest) ranges. A highest of None means
+# no limit, and a constraint of None that any length is allowed.
+type LengthConstraint = tuple[tuple[int, int | None], ...] | None
 
 
-def _coerce_length(length: Any) -> Any:
+def length_constraint(length: Any) -> LengthConstraint:
     """
-    Normalise a length annotation into one of:
-      - ``_UNCONSTRAINED``  — no check needed (TypeVar with no default, Any, bare int type)
-      - ``int``             — exact required length
-      - ``frozenset[int]``  — one of several allowed lengths (from Literal / Union)
+    Normalise a length annotation: a concrete ``int``, ``Literal[...]``, a size limit
+    such as ``AtMost[...]``, a ``Union`` of those, a ``TypeVar``, ``int`` or ``Any``.
 
     Raises ``LengthError`` for explicitly invalid annotations (e.g. ``NoneType``).
     """
-    # Unbound TypeVar — fall back to its default, or treat as unconstrained
     if isinstance(length, TypeVar):
+        # Unbound: fall back to its default, or treat as unconstrained
         default = getattr(length, "__default__", None)
         if default is None or default is length:
-            return _UNCONSTRAINED
-        return _coerce_length(default)
+            return None
+        return length_constraint(default)
 
-    # Any / bare int supertype — unconstrained
-    if length is Any:
-        return _UNCONSTRAINED
-    if isinstance(length, type):
-        if length is NoneType:
-            raise LengthError(f"Invalid length annotation: {length!r}")
-        if issubclass(length, int):
-            return _UNCONSTRAINED  # e.g. Length=int means "any integer length"
+    if length is NoneType:
+        raise LengthError(f"Invalid length annotation: {length!r}")
+
+    if isinstance(length, int):
+        return ((length, length),)
+
+    if is_size_range(length):
+        low, high = (_single_length(bound) for bound in get_size_bounds(length))
+        if low is not None and high is not None and low > high:
+            raise TypeError(f"{length} is empty")
+        return ((low or 0, high),)
 
     origin = get_origin(length)
+    if origin is Literal or is_union_origin(origin):
+        ranges = set[tuple[int, int | None]]()
+        for arg in get_args(length):
+            constraint = length_constraint(arg)
+            if constraint is None:
+                return None  # Any branch being unconstrained -> whole union is
+            ranges.update(constraint)
+        return tuple(sorted(ranges, key=lambda r: (r[0], r[1] is None, r[1])))
 
-    # Literal[a, b, ...] -> frozenset of ints
-    if origin is Literal:
-        return _coerce_union_args(get_args(length))
-
-    # X | Y | Z  ->  union of coerced results
-    if is_union_origin(origin):
-        return _coerce_union_args(get_args(length))
-
-    # Concrete int (e.g. Literal[3] already resolved, or bare 3)
-    if isinstance(length, int):
-        return length
-
-    return _UNCONSTRAINED  # Unknown annotation shape — Skip
+    return None  # ``Any``, ``int``, or an unknown annotation
 
 
-def _coerce_union_args(args: tuple[Any, ...]) -> Any:
-    """Collapse a sequence of length annotations into a single ``frozenset`` or scalar."""
-    collected = set[int]()
-    for arg in args:
-        coerced = _coerce_length(arg)
-        if coerced is _UNCONSTRAINED:
-            return _UNCONSTRAINED  # Any branch being unconstrained -> whole union is
-        if isinstance(coerced, frozenset):
-            collected |= coerced
-        else:
-            collected.add(coerced)
-    return frozenset(collected) if len(collected) != 1 else next(iter(collected))  # type: ignore[arg-type]
+def _single_length(bound: Any) -> int | None:
+    """The value of one bound of a size limit, or None if it isn't fixed."""
+    constraint = None if bound is None else length_constraint(bound)
+    if constraint is None:
+        return None
+    ((low, high),) = constraint
+    if low != high:
+        raise TypeError(f"Expected a single size as a limit, got {bound}")
+    return low
+
+
+def is_length_allowed(actual: int, constraint: LengthConstraint) -> bool:
+    if constraint is None:
+        return True
+    for low, high in constraint:
+        if low <= actual and (high is None or actual <= high):
+            return True
+    return False
+
+
+def describe_lengths(constraint: tuple[tuple[int, int | None], ...]) -> str:
+    """Describe the allowed lengths, for an error message."""
+    if len(constraint) > 1 and all(low == high for low, high in constraint):
+        return f"one of {{{', '.join(str(low) for low, _ in constraint)}}}"
+    return " or ".join(
+        f"at least {low}"
+        if high is None
+        else str(low)
+        if low == high
+        else f"at most {high}"
+        if low == 0
+        else f"{low} to {high}"
+        for low, high in constraint
+    )
+
+
+def check_length(actual: int, constraint: LengthConstraint) -> None:
+    """Raise ``LengthError`` unless ``constraint`` allows a length of ``actual``."""
+    if constraint is not None and not is_length_allowed(actual, constraint):
+        raise LengthError(
+            f"Length mismatch: expected {describe_lengths(constraint)}, got {actual}"
+        )
 
 
 def validate_length(obj: Sized, length: Any) -> None:
-    """
-    Assert that ``len(obj)`` satisfies the ``length`` annotation.
-
-    ``length`` may be a concrete ``int``, a ``TypeVar``, ``Literal[...]``,
-    a ``Union`` of the above, or ``Any``.  Unconstrained annotations (bare
-    ``int`` type, unbound ``TypeVar``, ``Any``) are accepted without a check.
-    """
-    constraint = _coerce_length(length)
-    if constraint is _UNCONSTRAINED:
-        return None
-
-    actual = len(obj)
-
-    if isinstance(constraint, frozenset):
-        if actual not in constraint:
-            allowed = ", ".join(str(val) for val in sorted(constraint))  # pyright: ignore[reportUnknownArgumentType, reportUnknownVariableType, reportArgumentType]
-            raise LengthError(
-                f"Length mismatch: expected one of {{{allowed}}}, got {actual}"
-            )
-    else:
-        if actual != constraint:
-            raise LengthError(f"Length mismatch: expected {constraint}, got {actual}")
-
-    return None
+    """Assert that ``len(obj)`` satisfies the ``length`` annotation."""
+    check_length(len(obj), length_constraint(length))
 
 
 class ItemError(Exception):

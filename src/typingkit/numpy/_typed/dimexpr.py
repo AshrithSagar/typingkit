@@ -20,7 +20,9 @@ from typing import (
     override,
 )
 
+from typingkit._compat import is_union_origin, subscript_origin
 from typingkit.core.generics import _substitute
+from typingkit.core.sizes import is_size_range
 
 Arg1 = TypeVar("Arg1", bound=int)
 Arg2 = TypeVar("Arg2", bound=int)
@@ -142,12 +144,22 @@ def _resolve_dim(tp: Any) -> Any:
     if isinstance(tp, int):
         return tp
 
+    # AtLeast[...] / AtMost[...] / Between[...], checked against the actual size
+    if is_size_range(tp):
+        return tp
+
     origin = get_origin(tp)
 
     # Literal[N] -> N, Literal[M, N] -> unchanged, any of the values is allowed
     if origin is Literal:
         args = get_args(tp)
         return args[0] if len(args) == 1 else tp
+
+    # X | Y -> any of them is allowed
+    if is_union_origin(origin):
+        dims = [_resolve_dim(arg) for arg in get_args(tp)]
+        members = tuple(_LITERAL[d] if isinstance(d, int) else d for d in dims)
+        return subscript_origin(origin, members)
 
     # TypeAliasType
     if isinstance(origin, TypeAliasType):

@@ -70,7 +70,13 @@ from typing_extensions import TypeVar
 
 from typingkit._compat import is_union_origin
 from typingkit.core._options import RuntimeOptions
+from typingkit.core._validators import (
+    describe_lengths,
+    is_length_allowed,
+    length_constraint,
+)
 from typingkit.core.generics import RuntimeGeneric, get_runtime_args
+from typingkit.core.sizes import is_size_range
 
 ## ── Typings ──────────────────────────────────────────────────────────────────
 
@@ -273,6 +279,14 @@ def _validate_shape(expected: _AnyShape, actual: _Shape) -> None:
             if exp != act:
                 raise DimensionError(
                     f"Shape mismatch: expected {expected}, got {actual}"
+                )
+
+        # Size limit, or a union that includes one
+        elif is_size_range(exp) or is_union_origin(origin):
+            constraint = length_constraint(exp)
+            if constraint is not None and not is_length_allowed(act, constraint):
+                raise DimensionError(
+                    f"Dimension {idx}: expected {describe_lengths(constraint)}, got {act}"
                 )
 
         # Relaxed dimension
