@@ -297,7 +297,7 @@ def _validate_shape_against_contexts(shape_spec: _AnyShape, actual: _Shape) -> N
             continue
         actual_dim = actual[idx]
         # Check method_context first before class_context
-        expected_dim = method_context.get(dim) or class_context.get(dim)
+        expected_dim = method_context.get(dim, class_context.get(dim))
         if expected_dim is not None and actual_dim != expected_dim:
             raise DimensionError(
                 f"TypeVar {dim} mismatch at dimension {idx}: "

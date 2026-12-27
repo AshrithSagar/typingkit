@@ -436,3 +436,14 @@ class TestInstanceBindings:
         slotted.add(np.ones(3), np.ones(3))
         with pytest.raises(DimensionError):
             slotted.add(np.ones(3), np.ones(4))
+
+    def test_empty_dimension_is_a_binding_too(self) -> None:
+        class Ops:
+            @enforce_shapes
+            def f(self, a: TypedNDArray[tuple[N]]) -> None:
+                Array: Any = TypedNDArray
+                Array[tuple[N]](np.zeros(5))  # type: ignore[valid-type]
+
+        ops: Any = Ops()
+        with pytest.raises(DimensionError):
+            ops.f(np.zeros(0))
