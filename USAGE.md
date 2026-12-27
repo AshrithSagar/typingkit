@@ -150,3 +150,64 @@ def mat_vec_multiply(
 ) -> Vector[M]:
     return Vector[M](matrix @ vector)
 ```
+
+### Computed dimensions
+
+`typingkit.numpy.dims` has operators for dimensions that depend on others.
+
+```python
+from typingkit.numpy.dims import Add, Sub
+
+Padded = TypedNDArray[tuple[Add[Literal[3], Literal[2]]]]
+
+padded = Padded(np.zeros(5))  # Passes
+Padded(np.zeros(3))  # Fails: expected 5
+```
+
+They are evaluated at runtime.
+Python's type system has no integer arithmetic, so type checkers treat these dimensions as `Any` and don't check them.
+
+To define an operator, subclass `UnaryOp` or `BinaryOp` and implement `expr`.
+
+#### Mypy plugin (experimental)
+
+`typingkit.mypy_plugin` evaluates the built-in operators in mypy.
+Avoid it unless your project uses mypy only: other type checkers can't do the same, so they won't agree with it.
+It may change or be removed in any release.
+
+```toml
+[tool.mypy]
+plugins = ["typingkit.mypy_plugin"]
+```
+
+## Sized containers
+
+`typingkit.core` has containers that check their length and item types when created.
+
+```python
+from typingkit.core import SizedDict, SizedList, SizedTuple
+
+SizedList[Literal[3], int]([1, 2, 3])  # Passes
+SizedList[Literal[3], int]([1, 2])  # Raises: LengthError
+SizedList[Literal[2], int]([1, "a"])  # Raises: ItemError
+
+SizedTuple[Literal[2], int | str]([1, "a"])  # Passes
+SizedDict[Literal[1], str, int]({"a": 1})  # Passes: only the length is checked
+```
+
+A list or dict isn't checked again when it changes, so prefer `SizedTuple` when the length matters.
+
+These were named `TypedList`, `TypedDict`, `TypedSequence` and `TypedMapping` before 0.2.11.
+The old names still work, with a `DeprecationWarning`, and will be removed in 0.3.0.
+
+### Turning checks off
+
+```python
+from typingkit.core import RuntimeOptions, SizedListOptions
+
+with SizedListOptions.scoped(validate_length=False):  # For lists only
+    SizedList[Literal[3], int]([1, 2])
+
+with RuntimeOptions.scoped(validate=False):  # For everything
+    SizedList[Literal[3], int](["a"])
+```
