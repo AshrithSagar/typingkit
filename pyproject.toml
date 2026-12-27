@@ -1,6 +1,6 @@
 [project]
 name = "typingkit"
-version = "0.2.25"
+version = "0.3.0"
 description = "Python strong typing suite, along with Typed NumPy: Static shape typing and runtime shape validation."
 readme = "README.md"
 requires-python = ">=3.12"
