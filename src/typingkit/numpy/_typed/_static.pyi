@@ -84,6 +84,12 @@ class _VectorMatMul(Generic[_K, _DTypeT_co]):
     @overload
     def __call__(self, other: np.ndarray[_UnknownShape, Any], /) -> Any: ...
     @overload
+    def __call__[T: np.generic](
+        self: _VectorMatMul[Any, np.dtype[T]],
+        other: np.ndarray[tuple[_K], np.dtype[T]],
+        /,
+    ) -> T: ...
+    @overload
     def __call__(self, other: np.ndarray[tuple[_K], Any], /) -> Any: ...
     @overload
     def __call__[N: int, D: np.dtype](
@@ -167,17 +173,47 @@ class _RMatMul:
 # ── Reductions ────────────────────────────────────────────────────────────────
 
 # Those along one axis, such as ``a.sum(axis=0)``, remove that dimension, or make it 1 with
-# ``keepdims=True``. Other calls, such as ``a.sum()``, give ``Any``.
+# ``keepdims=True``. Without an axis, they give a scalar. Other calls give ``Any``.
 
 _A_co = TypeVar("_A_co", bound=int, covariant=True)
 _B_co = TypeVar("_B_co", bound=int, covariant=True)
 _C_co = TypeVar("_C_co", bound=int, covariant=True)
 _One: TypeAlias = Literal[1]
 
-class _ReduceUnknown:
+class _ReduceUnknown(Generic[_DTypeT_co]):
+    @overload
+    def __call__[T: np.generic](
+        self: _ReduceUnknown[np.dtype[T]],
+        axis: None = ...,
+        *,
+        keepdims: Literal[False] = ...,
+    ) -> T: ...
+    @overload
+    def __call__(self, *args: Any, **kwargs: Any) -> Any: ...
+
+class _Reduce1D(Generic[_DTypeT_co]):
+    @overload
+    def __call__[T: np.generic](
+        self: _Reduce1D[np.dtype[T]],
+        axis: Literal[0, -1] | None = ...,
+        *,
+        keepdims: Literal[False] = ...,
+    ) -> T: ...
+    @overload
+    def __call__(
+        self, axis: Literal[0, -1] | None = ..., *, keepdims: Literal[True]
+    ) -> TypedNDArray[tuple[_One], _DTypeT_co]: ...
+    @overload
     def __call__(self, *args: Any, **kwargs: Any) -> Any: ...
 
 class _Reduce2D(Generic[_A_co, _B_co, _DTypeT_co]):
+    @overload
+    def __call__[T: np.generic](
+        self: _Reduce2D[Any, Any, np.dtype[T]],
+        axis: None = ...,
+        *,
+        keepdims: Literal[False] = ...,
+    ) -> T: ...
     @overload
     def __call__(
         self, axis: Literal[0, -2], *, keepdims: Literal[False] = ...
@@ -198,6 +234,13 @@ class _Reduce2D(Generic[_A_co, _B_co, _DTypeT_co]):
     def __call__(self, *args: Any, **kwargs: Any) -> Any: ...
 
 class _Reduce3D(Generic[_A_co, _B_co, _C_co, _DTypeT_co]):
+    @overload
+    def __call__[T: np.generic](
+        self: _Reduce3D[Any, Any, Any, np.dtype[T]],
+        axis: None = ...,
+        *,
+        keepdims: Literal[False] = ...,
+    ) -> T: ...
     @overload
     def __call__(
         self, axis: Literal[0, -3], *, keepdims: Literal[False] = ...
@@ -229,9 +272,13 @@ class _ReduceToSame:
     """The result has the dtype of the array."""
 
     @overload
-    def __get__(
-        self, obj: StaticNDArray[_UnknownShape, Any], owner: Any = ..., /
-    ) -> _ReduceUnknown: ...
+    def __get__[D: np.dtype](
+        self, obj: StaticNDArray[_UnknownShape, D], owner: Any = ..., /
+    ) -> _ReduceUnknown[D]: ...
+    @overload
+    def __get__[A: int, D: np.dtype](
+        self, obj: StaticNDArray[tuple[A], D], owner: Any = ..., /
+    ) -> _Reduce1D[D]: ...
     @overload
     def __get__[A: int, B: int, D: np.dtype](
         self, obj: StaticNDArray[tuple[A, B], D], owner: Any = ..., /
@@ -241,45 +288,65 @@ class _ReduceToSame:
         self, obj: StaticNDArray[tuple[A, B, C], D], owner: Any = ..., /
     ) -> _Reduce3D[A, B, C, D]: ...
     @overload
-    def __get__(
-        self, obj: StaticNDArray[_SomeShape, Any], owner: Any = ..., /
-    ) -> _ReduceUnknown: ...
+    def __get__[D: np.dtype](
+        self, obj: StaticNDArray[_SomeShape, D], owner: Any = ..., /
+    ) -> _ReduceUnknown[D]: ...
 
 class _ReduceToFloat:
     """Like ``_ReduceToSame``, but the dtype is only known for floats."""
 
     @overload
+    def __get__[T: np.inexact](
+        self, obj: StaticNDArray[_UnknownShape, np.dtype[T]], owner: Any = ..., /
+    ) -> _ReduceUnknown[np.dtype[T]]: ...
+    @overload
     def __get__(
         self, obj: StaticNDArray[_UnknownShape, Any], owner: Any = ..., /
-    ) -> _ReduceUnknown: ...
+    ) -> _ReduceUnknown[np.dtype[Any]]: ...
+    @overload
+    def __get__[A: int, T: np.inexact](
+        self, obj: StaticNDArray[tuple[A], np.dtype[T]], owner: Any = ..., /
+    ) -> _Reduce1D[np.dtype[T]]: ...
+    @overload
+    def __get__[A: int](
+        self, obj: StaticNDArray[tuple[A], Any], owner: Any = ..., /
+    ) -> _Reduce1D[np.dtype[Any]]: ...
     @overload
     def __get__[A: int, B: int, T: np.inexact](
         self, obj: StaticNDArray[tuple[A, B], np.dtype[T]], owner: Any = ..., /
     ) -> _Reduce2D[A, B, np.dtype[T]]: ...
     @overload
+    def __get__[A: int, B: int](
+        self, obj: StaticNDArray[tuple[A, B], Any], owner: Any = ..., /
+    ) -> _Reduce2D[A, B, np.dtype[Any]]: ...
+    @overload
     def __get__[A: int, B: int, C: int, T: np.inexact](
         self, obj: StaticNDArray[tuple[A, B, C], np.dtype[T]], owner: Any = ..., /
     ) -> _Reduce3D[A, B, C, np.dtype[T]]: ...
     @overload
-    def __get__[A: int, B: int](
-        self, obj: StaticNDArray[tuple[A, B], Any], owner: Any = ..., /
-    ) -> _Reduce2D[A, B, Any]: ...
-    @overload
     def __get__[A: int, B: int, C: int](
         self, obj: StaticNDArray[tuple[A, B, C], Any], owner: Any = ..., /
-    ) -> _Reduce3D[A, B, C, Any]: ...
+    ) -> _Reduce3D[A, B, C, np.dtype[Any]]: ...
+    @overload
+    def __get__[T: np.inexact](
+        self, obj: StaticNDArray[_SomeShape, np.dtype[T]], owner: Any = ..., /
+    ) -> _ReduceUnknown[np.dtype[T]]: ...
     @overload
     def __get__(
         self, obj: StaticNDArray[_SomeShape, Any], owner: Any = ..., /
-    ) -> _ReduceUnknown: ...
+    ) -> _ReduceUnknown[np.dtype[Any]]: ...
 
 class _ReduceToBool:
-    """The result is an array of bools."""
+    """The result is a bool, or an array of them."""
 
     @overload
     def __get__(
         self, obj: StaticNDArray[_UnknownShape, Any], owner: Any = ..., /
-    ) -> _ReduceUnknown: ...
+    ) -> _ReduceUnknown[np.dtype[np.bool]]: ...
+    @overload
+    def __get__[A: int](
+        self, obj: StaticNDArray[tuple[A], Any], owner: Any = ..., /
+    ) -> _Reduce1D[np.dtype[np.bool]]: ...
     @overload
     def __get__[A: int, B: int](
         self, obj: StaticNDArray[tuple[A, B], Any], owner: Any = ..., /
@@ -291,15 +358,19 @@ class _ReduceToBool:
     @overload
     def __get__(
         self, obj: StaticNDArray[_SomeShape, Any], owner: Any = ..., /
-    ) -> _ReduceUnknown: ...
+    ) -> _ReduceUnknown[np.dtype[np.bool]]: ...
 
 class _ReduceToIndex:
-    """The result is an array of indices."""
+    """The result is an index, or an array of them."""
 
     @overload
     def __get__(
         self, obj: StaticNDArray[_UnknownShape, Any], owner: Any = ..., /
-    ) -> _ReduceUnknown: ...
+    ) -> _ReduceUnknown[np.dtype[np.intp]]: ...
+    @overload
+    def __get__[A: int](
+        self, obj: StaticNDArray[tuple[A], Any], owner: Any = ..., /
+    ) -> _Reduce1D[np.dtype[np.intp]]: ...
     @overload
     def __get__[A: int, B: int](
         self, obj: StaticNDArray[tuple[A, B], Any], owner: Any = ..., /
@@ -311,7 +382,7 @@ class _ReduceToIndex:
     @overload
     def __get__(
         self, obj: StaticNDArray[_SomeShape, Any], owner: Any = ..., /
-    ) -> _ReduceUnknown: ...
+    ) -> _ReduceUnknown[np.dtype[np.intp]]: ...
 
 # ── Transposing ───────────────────────────────────────────────────────────────
 
