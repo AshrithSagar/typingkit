@@ -14,7 +14,7 @@ checkers and against the arrays that NumPy returns.
 # mypy: disable-error-code="assignment, override"
 # pyright: reportIncompatibleMethodOverride = false
 
-from typing import Any, Generic, Never, Self, TypeAlias, overload
+from typing import Any, Generic, Literal, Never, Self, TypeAlias, overload
 
 import numpy as np
 from typing_extensions import TypeVar
@@ -163,6 +163,155 @@ class _RMatMul:
     def __get__(
         self, obj: StaticNDArray[_SomeShape, Any], owner: Any = ..., /
     ) -> _MatMulUnknown: ...
+
+# ── Reductions ────────────────────────────────────────────────────────────────
+
+# Those along one axis, such as ``a.sum(axis=0)``, remove that dimension, or make it 1 with
+# ``keepdims=True``. Other calls, such as ``a.sum()``, give ``Any``.
+
+_A_co = TypeVar("_A_co", bound=int, covariant=True)
+_B_co = TypeVar("_B_co", bound=int, covariant=True)
+_C_co = TypeVar("_C_co", bound=int, covariant=True)
+_One: TypeAlias = Literal[1]
+
+class _ReduceUnknown:
+    def __call__(self, *args: Any, **kwargs: Any) -> Any: ...
+
+class _Reduce2D(Generic[_A_co, _B_co, _DTypeT_co]):
+    @overload
+    def __call__(
+        self, axis: Literal[0, -2], *, keepdims: Literal[False] = ...
+    ) -> TypedNDArray[tuple[_B_co], _DTypeT_co]: ...
+    @overload
+    def __call__(
+        self, axis: Literal[0, -2], *, keepdims: Literal[True]
+    ) -> TypedNDArray[tuple[_One, _B_co], _DTypeT_co]: ...
+    @overload
+    def __call__(
+        self, axis: Literal[1, -1], *, keepdims: Literal[False] = ...
+    ) -> TypedNDArray[tuple[_A_co], _DTypeT_co]: ...
+    @overload
+    def __call__(
+        self, axis: Literal[1, -1], *, keepdims: Literal[True]
+    ) -> TypedNDArray[tuple[_A_co, _One], _DTypeT_co]: ...
+    @overload
+    def __call__(self, *args: Any, **kwargs: Any) -> Any: ...
+
+class _Reduce3D(Generic[_A_co, _B_co, _C_co, _DTypeT_co]):
+    @overload
+    def __call__(
+        self, axis: Literal[0, -3], *, keepdims: Literal[False] = ...
+    ) -> TypedNDArray[tuple[_B_co, _C_co], _DTypeT_co]: ...
+    @overload
+    def __call__(
+        self, axis: Literal[0, -3], *, keepdims: Literal[True]
+    ) -> TypedNDArray[tuple[_One, _B_co, _C_co], _DTypeT_co]: ...
+    @overload
+    def __call__(
+        self, axis: Literal[1, -2], *, keepdims: Literal[False] = ...
+    ) -> TypedNDArray[tuple[_A_co, _C_co], _DTypeT_co]: ...
+    @overload
+    def __call__(
+        self, axis: Literal[1, -2], *, keepdims: Literal[True]
+    ) -> TypedNDArray[tuple[_A_co, _One, _C_co], _DTypeT_co]: ...
+    @overload
+    def __call__(
+        self, axis: Literal[2, -1], *, keepdims: Literal[False] = ...
+    ) -> TypedNDArray[tuple[_A_co, _B_co], _DTypeT_co]: ...
+    @overload
+    def __call__(
+        self, axis: Literal[2, -1], *, keepdims: Literal[True]
+    ) -> TypedNDArray[tuple[_A_co, _B_co, _One], _DTypeT_co]: ...
+    @overload
+    def __call__(self, *args: Any, **kwargs: Any) -> Any: ...
+
+class _ReduceToSame:
+    """The result has the dtype of the array."""
+
+    @overload
+    def __get__(
+        self, obj: StaticNDArray[_UnknownShape, Any], owner: Any = ..., /
+    ) -> _ReduceUnknown: ...
+    @overload
+    def __get__[A: int, B: int, D: np.dtype](
+        self, obj: StaticNDArray[tuple[A, B], D], owner: Any = ..., /
+    ) -> _Reduce2D[A, B, D]: ...
+    @overload
+    def __get__[A: int, B: int, C: int, D: np.dtype](
+        self, obj: StaticNDArray[tuple[A, B, C], D], owner: Any = ..., /
+    ) -> _Reduce3D[A, B, C, D]: ...
+    @overload
+    def __get__(
+        self, obj: StaticNDArray[_SomeShape, Any], owner: Any = ..., /
+    ) -> _ReduceUnknown: ...
+
+class _ReduceToFloat:
+    """Like ``_ReduceToSame``, but the dtype is only known for floats."""
+
+    @overload
+    def __get__(
+        self, obj: StaticNDArray[_UnknownShape, Any], owner: Any = ..., /
+    ) -> _ReduceUnknown: ...
+    @overload
+    def __get__[A: int, B: int, T: np.inexact](
+        self, obj: StaticNDArray[tuple[A, B], np.dtype[T]], owner: Any = ..., /
+    ) -> _Reduce2D[A, B, np.dtype[T]]: ...
+    @overload
+    def __get__[A: int, B: int, C: int, T: np.inexact](
+        self, obj: StaticNDArray[tuple[A, B, C], np.dtype[T]], owner: Any = ..., /
+    ) -> _Reduce3D[A, B, C, np.dtype[T]]: ...
+    @overload
+    def __get__[A: int, B: int](
+        self, obj: StaticNDArray[tuple[A, B], Any], owner: Any = ..., /
+    ) -> _Reduce2D[A, B, Any]: ...
+    @overload
+    def __get__[A: int, B: int, C: int](
+        self, obj: StaticNDArray[tuple[A, B, C], Any], owner: Any = ..., /
+    ) -> _Reduce3D[A, B, C, Any]: ...
+    @overload
+    def __get__(
+        self, obj: StaticNDArray[_SomeShape, Any], owner: Any = ..., /
+    ) -> _ReduceUnknown: ...
+
+class _ReduceToBool:
+    """The result is an array of bools."""
+
+    @overload
+    def __get__(
+        self, obj: StaticNDArray[_UnknownShape, Any], owner: Any = ..., /
+    ) -> _ReduceUnknown: ...
+    @overload
+    def __get__[A: int, B: int](
+        self, obj: StaticNDArray[tuple[A, B], Any], owner: Any = ..., /
+    ) -> _Reduce2D[A, B, np.dtype[np.bool]]: ...
+    @overload
+    def __get__[A: int, B: int, C: int](
+        self, obj: StaticNDArray[tuple[A, B, C], Any], owner: Any = ..., /
+    ) -> _Reduce3D[A, B, C, np.dtype[np.bool]]: ...
+    @overload
+    def __get__(
+        self, obj: StaticNDArray[_SomeShape, Any], owner: Any = ..., /
+    ) -> _ReduceUnknown: ...
+
+class _ReduceToIndex:
+    """The result is an array of indices."""
+
+    @overload
+    def __get__(
+        self, obj: StaticNDArray[_UnknownShape, Any], owner: Any = ..., /
+    ) -> _ReduceUnknown: ...
+    @overload
+    def __get__[A: int, B: int](
+        self, obj: StaticNDArray[tuple[A, B], Any], owner: Any = ..., /
+    ) -> _Reduce2D[A, B, np.dtype[np.intp]]: ...
+    @overload
+    def __get__[A: int, B: int, C: int](
+        self, obj: StaticNDArray[tuple[A, B, C], Any], owner: Any = ..., /
+    ) -> _Reduce3D[A, B, C, np.dtype[np.intp]]: ...
+    @overload
+    def __get__(
+        self, obj: StaticNDArray[_SomeShape, Any], owner: Any = ..., /
+    ) -> _ReduceUnknown: ...
 
 # ── Transposing ───────────────────────────────────────────────────────────────
 
@@ -477,6 +626,18 @@ class StaticNDArray(np.ndarray[_ShapeT_co, _DTypeT_co]):
 
     __matmul__: _MatMul
     __rmatmul__: _RMatMul
+
+    max: _ReduceToSame
+    min: _ReduceToSame
+    sum: _ReduceToFloat
+    prod: _ReduceToFloat
+    mean: _ReduceToFloat
+    std: _ReduceToFloat
+    var: _ReduceToFloat
+    all: _ReduceToBool
+    any: _ReduceToBool
+    argmax: _ReduceToIndex
+    argmin: _ReduceToIndex
 
     __eq__: _Comparison
     __ne__: _Comparison

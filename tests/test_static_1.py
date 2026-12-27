@@ -34,6 +34,7 @@ F32: TypeAlias = np.dtype[np.float32]
 F64: TypeAlias = np.dtype[np.float64]
 I64: TypeAlias = np.dtype[np.int64]
 Bool: TypeAlias = np.dtype[np.bool]
+Index: TypeAlias = np.dtype[np.intp]
 
 Matrix: TypeAlias = TypedNDArray[tuple[Literal[2], Literal[3]], F64]
 Counts: TypeAlias = TypedNDArray[tuple[Literal[2], Literal[3]], I64]
@@ -217,6 +218,57 @@ def test_matmul_of_typevars() -> None:
         return a @ b
 
     assert f(matrix, matrix.T).shape == (2, 2)
+
+
+def test_reductions_of_a_matrix() -> None:
+    assert_type(matrix.sum(axis=0), TypedNDArray[tuple[Literal[3]], F64])
+    assert_type(matrix.sum(axis=1), TypedNDArray[tuple[Literal[2]], F64])
+    assert_type(matrix.mean(0), TypedNDArray[tuple[Literal[3]], F64])
+    assert_type(matrix.mean(axis=-1), TypedNDArray[tuple[Literal[2]], F64])
+    assert_type(matrix.std(axis=-2), TypedNDArray[tuple[Literal[3]], F64])
+    assert_type(matrix.var(axis=0), TypedNDArray[tuple[Literal[3]], F64])
+    assert_type(matrix.prod(axis=0), TypedNDArray[tuple[Literal[3]], F64])
+    assert_type(matrix.max(axis=0), TypedNDArray[tuple[Literal[3]], F64])
+    assert_type(counts.min(axis=1), TypedNDArray[tuple[Literal[2]], I64])
+    assert_type(counts.sum(axis=0), TypedNDArray[tuple[Literal[3]], Any])
+    assert_type(matrix.argmax(axis=1), TypedNDArray[tuple[Literal[2]], Index])
+    assert_type(matrix.argmin(axis=0), TypedNDArray[tuple[Literal[3]], Index])
+    assert_type((matrix > 0).all(axis=0), TypedNDArray[tuple[Literal[3]], Bool])
+    assert_type((matrix > 0).any(axis=1), TypedNDArray[tuple[Literal[2]], Bool])
+
+
+def test_reductions_that_keep_dimensions() -> None:
+    assert_type(
+        matrix.sum(axis=0, keepdims=True),
+        TypedNDArray[tuple[Literal[1], Literal[3]], F64],
+    )
+    assert_type(
+        matrix.max(axis=1, keepdims=True),
+        TypedNDArray[tuple[Literal[2], Literal[1]], F64],
+    )
+    assert_type(
+        matrix - matrix.mean(axis=0, keepdims=True), TypedNDArray[tuple[int, int], F64]
+    )
+
+
+def test_reductions_of_a_cube() -> None:
+    assert_type(cube.sum(axis=0), TypedNDArray[tuple[Literal[3], Literal[4]], F64])
+    assert_type(cube.sum(axis=1), TypedNDArray[tuple[Literal[2], Literal[4]], F64])
+    assert_type(cube.sum(axis=2), TypedNDArray[tuple[Literal[2], Literal[3]], F64])
+    assert_type(cube.sum(axis=-1), TypedNDArray[tuple[Literal[2], Literal[3]], F64])
+    assert_type(
+        cube.sum(axis=1, keepdims=True),
+        TypedNDArray[tuple[Literal[2], Literal[1], Literal[4]], F64],
+    )
+
+
+def test_other_reductions() -> None:
+    assert_type(matrix.sum(), Any)
+    assert_type(matrix.sum(axis=None), Any)
+    assert_type(cube.sum(axis=(0, 1)), Any)
+    assert_type(vector.sum(axis=0), Any)
+    assert_type(matrix.sum(axis=0, dtype=np.float32), Any)
+    assert_type((matrix * vector).sum(axis=0), Any)
 
 
 def test_in_place() -> None:
