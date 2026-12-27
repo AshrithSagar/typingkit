@@ -48,6 +48,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from types import GenericAlias
 from typing import (
+    TYPE_CHECKING,
     Any,
     Literal,
     NoReturn,
@@ -89,6 +90,14 @@ from typingkit.numpy._typed.dimexpr import (
     computed_constraint,
     is_computed,
 )
+
+if TYPE_CHECKING:
+    # A stub, so there is no source
+    from typingkit.numpy._typed._static import (  # pyright: ignore[reportMissingModuleSource]
+        StaticNDArray,
+    )
+else:
+    StaticNDArray = np.ndarray
 
 ## ── Typings ──────────────────────────────────────────────────────────────────
 
@@ -458,7 +467,7 @@ def _validate_shape_against_contexts(shape_spec: _AnyShape, actual: _Shape) -> N
 
 class TypedNDArray(
     RuntimeGeneric[_ShapeT_co, _DTypeT_co],
-    np.ndarray[_ShapeT_co, _DTypeT_co],
+    StaticNDArray[_ShapeT_co, _DTypeT_co],
     options=_DEFAULT_NDARRAY_OPTIONS,
 ):
     """

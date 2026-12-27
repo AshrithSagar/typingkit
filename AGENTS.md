@@ -14,7 +14,7 @@ uv run pytest                        # Tests, including the examples in the docs
 uv run ruff check --select I --fix src tests   # Sort imports
 uv run ruff format src tests         # Format
 uv run mypy src tests/test_*.py      # Must have no errors
-uv run pyright src                   # Must have no errors
+uv run pyright src tests/test_static_1.py   # Must have no errors
 uv run rumdl fmt .                   # Format Markdown
 uv run python benchmarks/run.py      # Time the checks
 ```
@@ -34,15 +34,16 @@ uv run mypy tests/mypy_plugin/test_mypy_plugin_expected.py
 
 ## Where things are
 
-| Path                              | Contents                                                              |
-| --------------------------------- | --------------------------------------------------------------------- |
-| `src/typingkit/core/generics.py`  | `RuntimeGeneric`, which everything else builds on                     |
-| `src/typingkit/core/_options.py`  | `RuntimeOptions` and `scoped()`                                       |
-| `src/typingkit/core/`             | The `Sized` containers, one file each, and their shared `_` modules   |
-| `src/typingkit/numpy/_typed/`     | `TypedNDArray`, `enforce_shapes` and dimension operators              |
-| `src/typingkit/numpy/dims.py`     | The public dimension operators                                        |
-| `src/typingkit/_compat.py`        | Differences between Python versions                                   |
-| `src/typingkit/mypy_plugin.py`    | Experimental. Don't extend it, or make features depend on it          |
+| Path                                     | Contents                                                            |
+| ---------------------------------------- | ------------------------------------------------------------------- |
+| `src/typingkit/core/generics.py`         | `RuntimeGeneric`, which everything else builds on                   |
+| `src/typingkit/core/_options.py`         | `RuntimeOptions` and `scoped()`                                     |
+| `src/typingkit/core/`                    | The `Sized` containers, one file each, and their shared `_` modules |
+| `src/typingkit/numpy/_typed/`            | `TypedNDArray`, `enforce_shapes` and dimension operators            |
+| `src/typingkit/numpy/_typed/_static.pyi` | What type checkers see for operations on arrays                     |
+| `src/typingkit/numpy/dims.py`            | The public dimension operators                                      |
+| `src/typingkit/_compat.py`               | Differences between Python versions                                 |
+| `src/typingkit/mypy_plugin.py`           | Experimental. Don't extend it, or make features depend on it        |
 
 `X[int](...)` works through `RuntimeGeneric.__class_getitem__`, which returns an alias.
 Calling the alias creates the object, then calls its `__runtime_generic_validate__`.
@@ -69,6 +70,13 @@ To add a check, override that method, not `__runtime_generic_post_init__`.
 - Python examples in `README.md`, `USAGE.md` and the skill run as tests, in order, in one namespace per file.
   An example must raise if a comment on it says `Fails` or names an error, such as `ShapeError`.
 - When you change behaviour that users see, update `USAGE.md`, and the skill if it covers it.
+
+### Static types
+
+`_static.pyi` holds the rules for what type checkers see, such as that `T` swaps the dimensions of a matrix.
+Add a case to `tests/test_static_1.py` for each rule.
+Its `assert_type` is checked by type checkers, and at runtime against the array that NumPy returns, so a wrong rule fails.
+When a result can't be known, say `tuple[Any, ...]` rather than guess.
 
 ## Commits
 
