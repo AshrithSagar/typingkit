@@ -9,14 +9,14 @@ The same annotations also work in static type checkers.
 ## Commands
 
 ```shell
-uv sync                              # Install everything
-uv run pytest                        # Tests, including the examples in the docs
-uv run ruff check --select I --fix src tests   # Sort imports
-uv run ruff format src tests         # Format
-uv run mypy src tests/test_*.py      # Must have no errors
-uv run pyright src tests/test_static_1.py   # Must have no errors
-uv run rumdl fmt .                   # Format Markdown
-uv run python benchmarks/run.py      # Time the checks
+uv sync                                                  # Install everything
+uv run pytest                                            # Tests, including the examples in the docs
+uv run ruff check --select I --fix src tests benchmarks  # Sort imports
+uv run ruff format src tests benchmarks                  # Format
+uv run mypy src tests/test_*.py benchmarks               # Must have no errors
+uv run pyright src tests/test_static_1.py                # Must have no errors
+uv run rumdl fmt .                                       # Format Markdown
+uv run python benchmarks/run.py                          # Time the checks
 ```
 
 Run the tests on the oldest Python too, as typing internals differ between versions:
