@@ -116,6 +116,18 @@ class TestFields:
     def test_optional(self) -> None:
         assert B(z((4, 2)), z(4), None).names is None
 
+    def test_union_with_another_type(self) -> None:
+        @dataclass
+        class Scaled(SizedDataclass[N]):
+            values: TypedNDArray[tuple[N]]
+            scale: TypedNDArray[tuple[N]] | float
+
+        S: Any = Scaled
+        assert S(z(3), 2.0).scale == 2.0
+        S(z(3), z(3))
+        with pytest.raises(SizeError):
+            S(z(3), z(4))
+
     def test_only_containers(self) -> None:
         @dataclass
         class Columns(SizedDataclass[N]):

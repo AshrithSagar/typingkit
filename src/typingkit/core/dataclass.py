@@ -16,7 +16,6 @@ from typing import (
     Literal,
     TypeVarTuple,
     Unpack,
-    get_args,
     get_origin,
     get_type_hints,
     override,
@@ -24,13 +23,13 @@ from typing import (
 
 from typing_extensions import TypeVar
 
-from typingkit._compat import is_union_origin
 from typingkit.core._validators import SizeError
 from typingkit.core.generics import (
     RuntimeGeneric,
     _collect_inherited_bindings,
     _runtime_typevar_ctx,
     _substitute,
+    generic_member,
     mapping_from_alias,
 )
 
@@ -106,7 +105,7 @@ class SizedDataclass(RuntimeGeneric[Unpack[Ts]]):
         hints = _type_hints(cls)
         for field in fields(self):
             value = getattr(self, field.name)
-            annotation = _generic_member(hints[field.name], value)
+            annotation = generic_member(hints[field.name], value)
             if annotation is None:
                 continue
             try:
@@ -146,18 +145,3 @@ class SizedDataclass(RuntimeGeneric[Unpack[Ts]]):
 @lru_cache(maxsize=256)
 def _type_hints(cls: type) -> dict[str, Any]:
     return get_type_hints(cls)
-
-
-def _generic_member(annotation: Any, value: Any) -> Any | None:
-    """``annotation`` if it is a ``RuntimeGeneric``, or the one in ``X | None``."""
-    if is_union_origin(get_origin(annotation)):
-        if value is None:
-            return None
-        members = [arg for arg in get_args(annotation) if _is_generic(arg)]
-        return members[0] if len(members) == 1 else None
-    return annotation if _is_generic(annotation) else None
-
-
-def _is_generic(annotation: Any) -> bool:
-    origin = get_origin(annotation)
-    return isinstance(origin, type) and issubclass(origin, RuntimeGeneric)

@@ -37,7 +37,13 @@ from contextvars import ContextVar
 from dataclasses import fields, is_dataclass
 from functools import lru_cache, wraps
 from itertools import chain
-from types import BuiltinMethodType, GenericAlias, MethodType, get_original_bases
+from types import (
+    BuiltinMethodType,
+    GenericAlias,
+    MethodType,
+    NoneType,
+    get_original_bases,
+)
 from typing import (
     Any,
     Generic,
@@ -56,7 +62,7 @@ from typing import (
 
 from typing_extensions import NoDefault, TypeForm
 
-from typingkit._compat import subscript_origin
+from typingkit._compat import is_union_origin, subscript_origin
 from typingkit.core._options import RuntimeOptions, global_default_runtime_options
 
 __all__ = [
@@ -388,6 +394,37 @@ def mapping_from_alias(alias: Any, cls: Any) -> dict[Any, Any]:
     mapping, _ = _build_mapping(parameters, get_args(alias))
     _augment_with_inherited(cls, mapping)
     return mapping
+
+
+def generic_member(
+    annotation: Any, value: Any, base: type | tuple[type, ...] | None = None
+) -> Any | None:
+    """
+    The part of ``annotation`` to check ``value`` against: ``annotation`` itself if it
+    is a specialised ``RuntimeGeneric``, or the only one in a union, such as ``X | None``.
+    None if there isn't one, or ``value`` is of another type in the union.
+
+    Pass ``base`` to look for other classes than ``RuntimeGeneric``.
+    """
+    base = base or RuntimeGeneric
+    if not is_union_origin(get_origin(annotation)):
+        return annotation if _is_specialised(annotation, base) else None
+    if value is None:
+        return None
+    members = [arg for arg in get_args(annotation) if arg is not NoneType]
+    found = [arg for arg in members if _is_specialised(arg, base)]
+    if len(found) != 1:
+        return None
+    # A builtin or plain array also counts as the class that extends it
+    origin = get_origin(found[0])
+    if len(members) == 1 or isinstance(value, origin):
+        return found[0]
+    return found[0] if issubclass(origin, type(value)) else None
+
+
+def _is_specialised(annotation: Any, base: type | tuple[type, ...]) -> bool:
+    origin = get_origin(annotation)
+    return isinstance(origin, type) and issubclass(origin, base)
 
 
 # ── Options resolution helper ─────────────────────────────────────────────────
