@@ -70,6 +70,7 @@ To add a check, override that method, not `__runtime_generic_post_init__`.
 - Python examples in `README.md`, `USAGE.md`, `docs/` and the skill run as tests, in order, in one namespace per file.
   An example must raise if a comment on it says `Fails` or names an error, such as `ShapeError`.
 - When you change behaviour that users see, update `USAGE.md`, and the skill if it covers it.
+  Add a line to `CHANGELOG.md`, with **Breaking** if code that worked may fail.
 
 ### Static types
 

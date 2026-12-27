@@ -89,6 +89,7 @@ See [USAGE.md](USAGE.md) for more details, and these guides:
 
 - [Runtime generics](docs/runtime-generics.md): make your own classes check their type arguments
 - [Limitations](docs/limitations.md): what isn't checked, and what to do about it
+- [Changelog](CHANGELOG.md)
 
 ### With coding agents
 

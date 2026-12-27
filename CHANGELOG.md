@@ -1,0 +1,67 @@
+# Changelog
+
+Everything in typingkit is experimental for now, so any release may change behaviour.
+Changes that may break code are marked with **Breaking**.
+
+## 0.2.19
+
+- Add guides to [runtime generics](docs/runtime-generics.md) and [limitations](docs/limitations.md), and this changelog.
+- Export `get_runtime_args`, `get_runtime_mapping`, `is_runtime_specialised` and `resolve_runtime_annotation` from `typingkit.core`.
+
+## 0.2.18
+
+- Type checkers follow shapes through operators, `@` and reductions such as `sum(axis=0)`.
+- **Breaking:** type checkers report products of sizes that can't match, such as (2, 3) `@` (2, 3).
+
+## 0.2.17
+
+- Fix the static type of `T`, `mT` and `transpose()`, which had the shape of the array before transposing.
+- `enforce_shapes` checks what `async` functions return.
+  Their arguments are now checked when awaited, not when called.
+
+## 0.2.16
+
+- Checks are faster: about 3 times for arrays and `enforce_shapes`, and 25 times for a list of 1000 integers.
+
+## 0.2.15
+
+- `enforce_shapes` checks arrays and containers in tuples, `*args` and `**kwargs`.
+- A value in a union is checked against the type that it is of.
+
+## 0.2.14
+
+- Sizes, items, shapes and dtypes can use `type` aliases, `Annotated` and `NewType`.
+- **Breaking:** items are checked inside of nested builtin containers, as in `SizedList[int, list[int]]`.
+- Fix containers nested in one with items of type `Any` or `X | None`, which raised an error.
+
+## 0.2.13
+
+- **Breaking:** `enforce_shapes` also checks dtypes, optional arrays, `Sized` containers and dataclasses.
+- Sizes computed from TypeVars, such as `Add[N, Literal[1]]`, are checked once those are bound.
+- Support abstract dtypes, such as `np.dtype[np.floating]`.
+- `enforce_shapes` respects `RuntimeOptions`.
+- Fix `enforce_shapes` for functions that call each other, or after a call that failed.
+
+## 0.2.12
+
+- **Breaking:** changes to `SizedList` and `SizedDict` are checked, such as `append`.
+- Add `SizedDeque`, `SizedSet`, `SizedFrozenSet`, `SizedFrozenDict` and `SizedDataclass`.
+- Add the size limits `AtLeast`, `AtMost` and `Between`.
+- `SizedDict` checks the types of its keys and values.
+- Include a skill for coding agents.
+
+## 0.2.11
+
+- Rename `TypedList`, `TypedDict`, `TypedSequence` and `TypedMapping` to `Sized...`.
+  The old names work until 0.3.0, with a warning.
+- Add `SizedTuple`.
+- `enforce_shapes` works on plain functions.
+- Export errors, options, `Shaped` and `dims` from `typingkit.numpy`.
+
+## 0.2.10
+
+- Support Python 3.12 to 3.15.
+- `rich` is only needed for the `debug` extra.
+- Fix lengths and dtypes with several allowed values, such as `Literal[3, 4]`.
+
+Older versions are listed under [tags](https://github.com/AshrithSagar/typingkit/tags).
