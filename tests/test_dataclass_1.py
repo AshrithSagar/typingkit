@@ -1,7 +1,7 @@
 """
-Tests for SizedRecord
+Tests for SizedDataclass
 """
-# tests/test_record_1.py
+# tests/test_dataclass_1.py
 
 import copy
 import pickle
@@ -16,9 +16,9 @@ from typingkit.core import (
     AtLeast,
     LengthError,
     RuntimeOptions,
+    SizedDataclass,
     SizedDict,
     SizedList,
-    SizedRecord,
     SizeError,
 )
 from typingkit.numpy import DimensionError, DTypeError, RankError, TypedNDArray
@@ -29,7 +29,7 @@ M = TypeVar("M", bound=int, default=int)
 
 
 @dataclass(frozen=True)
-class Batch(SizedRecord[N]):
+class Batch(SizedDataclass[N]):
     obs: TypedNDArray[tuple[N, Literal[2]]]
     act: TypedNDArray[tuple[N]]
     names: SizedList[N, str] | None = None
@@ -37,7 +37,7 @@ class Batch(SizedRecord[N]):
 
 
 @dataclass
-class Layer(SizedRecord[M, N]):
+class Layer(SizedDataclass[M, N]):
     weights: TypedNDArray[tuple[M, N], np.dtype[np.float64]]
     bias: TypedNDArray[tuple[M]]
     extended: TypedNDArray[tuple[Add[N, Literal[1]]]] | None = None
@@ -118,7 +118,7 @@ class TestFields:
 
     def test_only_containers(self) -> None:
         @dataclass
-        class Columns(SizedRecord[N]):
+        class Columns(SizedDataclass[N]):
             keys: SizedList[N, str]
             index: SizedDict[N, str, int]
             extra: list[int] = field(default_factory=list)
@@ -132,7 +132,7 @@ class TestFields:
         with pytest.raises(LengthError):
 
             @dataclass
-            class NotEmpty(SizedRecord[N]):
+            class NotEmpty(SizedDataclass[N]):
                 items: SizedList[AtLeast[Literal[1]], int]
 
             make: Any = NotEmpty
@@ -150,9 +150,9 @@ class TestClasses:
         with pytest.raises(DimensionError):  # Without any type arguments
             batch(z((5, 2)), z(5))
 
-    def test_nested_records(self) -> None:
+    def test_nested(self) -> None:
         @dataclass
-        class Pair(SizedRecord[M]):
+        class Pair(SizedDataclass[M]):
             first: Batch[M]
             second: Batch[M]
             weights: TypedNDArray[tuple[M]]
@@ -167,7 +167,7 @@ class TestClasses:
 
     def test_own_post_init(self) -> None:
         @dataclass
-        class Doubled(SizedRecord[N]):
+        class Doubled(SizedDataclass[N]):
             a: SizedList[N, int]
             b: Any = None
 
@@ -179,10 +179,10 @@ class TestClasses:
         assert doubled([1]).b == [1, 1]
 
     def test_must_be_a_dataclass(self) -> None:
-        class Plain(SizedRecord[N]): ...
+        class Plain(SizedDataclass[N]): ...
 
         plain: Any = Plain
-        with pytest.raises(TypeError, match="must be a dataclass"):
+        with pytest.raises(TypeError, match="needs the @dataclass"):
             plain[int]()
 
 

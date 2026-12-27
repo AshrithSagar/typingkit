@@ -14,13 +14,13 @@ from typingkit.core._options import (
     set_global_default_runtime_options,
 )
 from typingkit.core._validators import ItemError, LengthError, SizeError
+from typingkit.core.dataclass import SizedDataclass
 from typingkit.core.deque import SizedDeque, SizedDequeOptions
 from typingkit.core.dict import SizedDict, SizedDictOptions
 from typingkit.core.frozendict import SizedFrozenDict, SizedFrozenDictOptions
 from typingkit.core.generics import RuntimeGeneric
 from typingkit.core.list import SizedList, SizedListOptions
 from typingkit.core.mapping import SizedMapping
-from typingkit.core.record import SizedRecord
 from typingkit.core.sequence import SizedSequence
 from typingkit.core.set import (
     SizedFrozenSet,
@@ -54,7 +54,7 @@ __all__ = [
     "SizedFrozenDictOptions",
     "SizedMapping",
     "SizedSequence",
-    "SizedRecord",
+    "SizedDataclass",
     "AtLeast",
     "AtMost",
     "Between",

@@ -262,16 +262,16 @@ assert list(recent) == [2, 3]
 
 ### Fields that share a size
 
-Sizes that use the same TypeVar have to be equal in a dataclass based on `SizedRecord`.
+Sizes that use the same TypeVar have to be equal in a dataclass that extends `SizedDataclass`.
 This needs no type arguments.
 
 ```python
 from dataclasses import dataclass
 
-from typingkit.core import SizedRecord
+from typingkit.core import SizedDataclass
 
 @dataclass(frozen=True)
-class Batch(SizedRecord[N]):
+class Batch(SizedDataclass[N]):
     obs: TypedNDArray[tuple[N, Literal[2]]]
     act: TypedNDArray[tuple[N]]
 
@@ -282,8 +282,8 @@ Batch(obs, TypedNDArray(np.zeros(5)))  # Raises: SizeError
 Batch[Literal[3]](obs, TypedNDArray(np.zeros(4)))  # Fails: N is 4, not 3
 ```
 
-Fields are checked when the record is created, not when they are set later.
-So prefer `frozen=True`, and `dataclasses.replace` to change a record.
+Fields are checked when an instance is created, not when they are set later.
+So prefer `frozen=True`, and `dataclasses.replace` to make a changed copy.
 A `__post_init__` of your own has to call `super().__post_init__()`.
 
 ### Older names

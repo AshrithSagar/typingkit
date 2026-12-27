@@ -533,7 +533,7 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
     ) -> Iterable[tuple[Any, int]]:
         """
         Yield ``(annotation, size)`` pairs: each size in the type arguments of
-        ``alias``, with the actual one. Used by ``SizedRecord``.
+        ``alias``, with the actual one. Used by ``SizedDataclass``.
         """
         if self._runtime_view_of_:
             yield get_runtime_args(alias)[0], len(cast(Any, self))

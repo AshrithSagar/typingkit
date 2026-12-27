@@ -1,9 +1,9 @@
 """
-SizedRecord
+SizedDataclass
 =======
 Dataclasses whose fields share sizes.
 """
-# src/typingkit/core/record.py
+# src/typingkit/core/dataclass.py
 
 # pyright: reportPrivateUsage = false
 
@@ -35,7 +35,7 @@ from typingkit.core.generics import (
 )
 
 __all__ = [
-    "SizedRecord",
+    "SizedDataclass",
     "SizeError",
 ]
 
@@ -44,13 +44,13 @@ Ts = TypeVarTuple("Ts")
 _LITERAL: Any = Literal  # For building Literals at runtime
 
 
-class SizedRecord(RuntimeGeneric[Unpack[Ts]]):
+class SizedDataclass(RuntimeGeneric[Unpack[Ts]]):
     """
     Base for dataclasses whose fields share sizes. Sizes that use the same TypeVar have
     to be equal::
 
         @dataclass(frozen=True)
-        class Batch(SizedRecord[N]):
+        class Batch(SizedDataclass[N]):
             obs: TypedNDArray[tuple[N, Literal[2]]]
             act: TypedNDArray[tuple[N]]
 
@@ -60,9 +60,9 @@ class SizedRecord(RuntimeGeneric[Unpack[Ts]]):
     This needs no type arguments. With them, as in ``Batch[Literal[4]](...)``, the sizes
     are checked against those too.
 
-    Fields annotated with an array, a ``Sized`` container, another record, or one of
+    Fields annotated with an array, a ``Sized`` container, another one of these, or one of
     these or None, are checked, and may hold the plain array or builtin. Checks run when
-    a record is created, not when a field is set, so prefer ``frozen=True``. A
+    an instance is created, not when a field is set, so prefer ``frozen=True``. A
     ``__post_init__`` has to call ``super().__post_init__()``.
     """
 
@@ -101,7 +101,7 @@ class SizedRecord(RuntimeGeneric[Unpack[Ts]]):
         cls = type(self)
         if not is_dataclass(self):
             raise TypeError(
-                f"{cls.__name__} is a SizedRecord, so it must be a dataclass"
+                f"{cls.__name__} is a SizedDataclass, so it needs the @dataclass decorator"
             )
         hints = _type_hints(cls)
         for field in fields(self):
@@ -136,7 +136,7 @@ class SizedRecord(RuntimeGeneric[Unpack[Ts]]):
     def __runtime_generic_sizes__(
         self, alias: GenericAlias
     ) -> Iterable[tuple[Any, int]]:
-        # For a record in another one: its TypeVars, by what the outer one calls them
+        # For one inside another: its TypeVars, by what the outer one calls them
         sizes = self._bind_sizes(self._checked_fields({}))
         for typevar, annotation in mapping_from_alias(alias, get_origin(alias)).items():
             if typevar in sizes:
