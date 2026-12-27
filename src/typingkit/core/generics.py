@@ -37,7 +37,7 @@ from contextvars import ContextVar
 from dataclasses import fields, is_dataclass
 from functools import lru_cache, wraps
 from itertools import chain
-from types import GenericAlias, MethodType, get_original_bases
+from types import BuiltinMethodType, GenericAlias, MethodType, get_original_bases
 from typing import (
     Any,
     Generic,
@@ -524,17 +524,21 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
             return
         self._runtime_validated = True
 
-        opts = self.__runtime_generic_options__()
+        try:
+            opts = self.__runtime_generic_options__()
 
-        if not opts.validate:
-            return
+            if not opts.validate:
+                return
 
-        self.__runtime_generic_validate__(alias)
+            self.__runtime_generic_validate__(alias)
 
-        if opts.propagate:
-            self.__runtime_generic_propagate_children__(
-                mapping_from_alias(alias, type(self))
-            )
+            if opts.propagate:
+                self.__runtime_generic_propagate_children__(
+                    mapping_from_alias(alias, type(self))
+                )
+        except BaseException:
+            self._runtime_validated = False  # So that it is checked again next time
+            raise
 
     def __runtime_generic_propagate_children__(self, mapping: dict[Any, Any]) -> None:
         """
@@ -550,6 +554,7 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
 
 
 _alias_getattribute = GenericAlias.__getattribute__
+_METHOD_TYPES = (MethodType, BuiltinMethodType)  # The latter for dict.fromkeys
 
 
 class _RuntimeGenericAlias(GenericAlias):
@@ -594,7 +599,7 @@ class _RuntimeGenericAlias(GenericAlias):
         """
         # On the hot path of every construction, so keep the common exit cheap
         attr = _alias_getattribute(self, name)
-        if type(attr) is not MethodType or name.startswith("_"):
+        if type(attr) not in _METHOD_TYPES or name.startswith("_"):
             return attr
 
         if attr.__self__ is not get_origin(self):

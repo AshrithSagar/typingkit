@@ -637,3 +637,20 @@ class TestContainerOptions:
         obj: Any = Counting([1])
         obj.__runtime_generic_post_init__(SizedList[int, Any])
         assert len(calls) == 1
+
+
+# ── Failed checks ─────────────────────────────────────────────────────────────
+
+
+class TestFailedChecks:
+    def test_object_is_checked_again_after_failing(self):
+        inner = SizedList([1])
+        item: Any = SizedList[Literal[2], int]
+        for _ in range(2):
+            with pytest.raises(LengthError):
+                SizedList[int, item]([inner])
+
+    def test_builtin_classmethods_are_checked(self):
+        with pytest.raises(LengthError):
+            SizedDict[Literal[2]].fromkeys("abc")
+        assert len(SizedDict[Literal[3]].fromkeys("abc")) == 3
