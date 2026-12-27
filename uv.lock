@@ -844,7 +844,7 @@ wheels = [
 
 [[package]]
 name = "typingkit"
-version = "0.2.21"
+version = "0.2.22"
 source = { editable = "." }
 default-groups = "all"
 dependencies = [
