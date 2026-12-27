@@ -9,7 +9,7 @@ Manages TypeVar binding contexts for shape validation.
 
 import inspect
 import weakref
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
@@ -112,52 +112,57 @@ def _evaluate_dimexpr(dim: Any) -> Any:
     return dim
 
 
-def _validate_and_bind(
-    *,
-    shape_dims: tuple[Any, ...],
-    actual_shape: tuple[int, ...],
-    owner_cls: type,
-    func_name: str,
-    param_name: str | None,
-    class_context: dict[TypeVar, int],
-    method_context: dict[TypeVar, int],
-) -> None:
-    """
-    Performs:
-    1. Structural validation (_validate_shape)
-    2. TypeVar binding + consistency checks
-    """
+class _Call:
+    """One call of a function under ``enforce_shapes``, and the sizes bound in it."""
 
-    # Structural validation (Literal, int, rank, repeated TypeVar)
-    _validate_shape(shape_dims, actual_shape)
+    __slots__: tuple[str, ...] = (
+        "func_name",
+        "owner_cls",
+        "class_context",
+        "method_context",
+    )
 
-    for dim_idx, dim in enumerate(shape_dims):
-        if not isinstance(dim, TypeVar):
-            continue
-        if dim_idx >= len(actual_shape):
-            continue
+    def __init__(self, func_name: str, owner: Any) -> None:
+        self.func_name: str = func_name
+        self.owner_cls: type = type(owner)
+        self.class_context: dict[TypeVar, int] = _get_instance_class_context(owner)
+        self.method_context: dict[TypeVar, int] = {}
 
-        actual_dim = actual_shape[dim_idx]
-        is_class_level = _is_class_level_typevar(dim, owner_cls)
-        context = class_context if is_class_level else method_context
+    def check(self, value: Any, annotation: Any, where: str) -> None:
+        """Check ``value`` against its annotation, and bind the TypeVars in that."""
+        if hasattr(value, "shape"):
+            self._check_array(value, annotation, where)
 
-        if dim in context:
-            expected_dim = context[dim]
-            if actual_dim != expected_dim:
+    def _check_array(self, value: Any, annotation: Any, where: str) -> None:
+        shape_dims = _extract_shape_dims(annotation)
+        if shape_dims is None:
+            return
+        check_shape, check_dtype = _enabled_checks(annotation)
+        with _noting(f"In {self.func_name}(...), {where}"):
+            if check_dtype:
+                _check_array_dtype(annotation, value)
+            if check_shape:
+                # Literal, int, rank, repeated TypeVar
+                _validate_shape(shape_dims, value.shape)
+        if check_shape:
+            self._bind(zip(shape_dims, value.shape), where)
+
+    def _bind(self, sizes: Iterable[tuple[Any, int]], where: str) -> None:
+        """Bind each TypeVar to its size, or compare it to the size it has already."""
+        for index, (dim, actual) in enumerate(sizes):
+            if not isinstance(dim, TypeVar):
+                continue
+            is_class_level = _is_class_level_typevar(dim, self.owner_cls)
+            context = self.class_context if is_class_level else self.method_context
+            expected = context.setdefault(dim, actual)
+            if actual != expected:
                 level = "class" if is_class_level else "method"
-                location = (
-                    f"parameter `{param_name}`"
-                    if param_name is not None
-                    else "return value"
-                )
                 raise DimensionError(
-                    f"In {func_name}(...), {location} "
-                    + f"dimension {dim_idx} [{dim}] "
-                    + f"expected {expected_dim} ({level}-level binding), "
-                    + f"got {actual_dim}"
+                    f"In {self.func_name}(...), {where} "
+                    + f"dimension {index} [{dim}] "
+                    + f"expected {expected} ({level}-level binding), "
+                    + f"got {actual}"
                 )
-        else:
-            context[dim] = actual_dim
 
 
 def _is_class_level_typevar(typevar: TypeVar, owner_cls: type) -> bool:
@@ -215,70 +220,23 @@ def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
 
         # The instance for a method. For a plain function it is just an argument,
         # whose class rarely declares the function's TypeVars, so none bind to it.
-        owner: Any = next(iter(bound_args.arguments.values()), None)
-        owner_cls: type[Any] = type(owner)
-        class_context = _get_instance_class_context(owner)
-        method_context = dict[TypeVar, int]()
+        call = _Call(func.__name__, next(iter(bound_args.arguments.values()), None))
 
-        # Validate arguments
-        for param_name, param_value in bound_args.arguments.items():
-            if param_name == "self":
-                continue
-            if param_name not in hints:
-                continue
-            if not hasattr(param_value, "shape"):
-                continue
-
-            annotation = hints[param_name]
-            shape_dims = _extract_shape_dims(annotation)
-            if shape_dims is None:
-                continue
-
-            check_shape, check_dtype = _enabled_checks(annotation)
-            if check_dtype:
-                with _noting(f"In {func.__name__}(...), parameter `{param_name}`"):
-                    _check_array_dtype(annotation, param_value)
-            if not check_shape:
-                continue
-
-            _validate_and_bind(
-                shape_dims=shape_dims,
-                actual_shape=param_value.shape,
-                owner_cls=owner_cls,
-                func_name=func.__name__,
-                param_name=param_name,
-                class_context=class_context,
-                method_context=method_context,
-            )
+        for name, value in bound_args.arguments.items():
+            if name in hints:
+                call.check(value, hints[name], f"parameter `{name}`")
 
         # Execute function with active contexts
-        method_token = _method_typevar_context.set(method_context)
-        class_token = _active_class_context.set(class_context)
+        method_token = _method_typevar_context.set(call.method_context)
+        class_token = _active_class_context.set(call.class_context)
         try:
             result = func(*args, **kwargs)
         finally:
             _method_typevar_context.reset(method_token)
             _active_class_context.reset(class_token)
 
-        # Validate return
-        if "return" in hints and result is not None and hasattr(result, "shape"):
-            annotation = hints["return"]
-            shape_dims = _extract_shape_dims(annotation)
-            actual_shape = getattr(result, "shape")
-            check_shape, check_dtype = _enabled_checks(annotation)
-            if shape_dims is not None and check_dtype:
-                with _noting(f"In {func.__name__}(...), return value"):
-                    _check_array_dtype(annotation, result)
-            if shape_dims is not None and check_shape:
-                _validate_and_bind(
-                    shape_dims=shape_dims,
-                    actual_shape=actual_shape,
-                    owner_cls=owner_cls,
-                    func_name=func.__name__,
-                    param_name=None,
-                    class_context=class_context,
-                    method_context=method_context,
-                )
+        if "return" in hints:
+            call.check(result, hints["return"], "return value")
 
         return result
 
