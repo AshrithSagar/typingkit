@@ -6,8 +6,9 @@ Runtime validators
 
 import numbers
 import reprlib
+from abc import ABCMeta
 from collections import OrderedDict, abc, defaultdict, deque
-from collections.abc import Iterable, Sized
+from collections.abc import Collection, Iterable, Sized
 from functools import lru_cache
 from types import NoneType
 from typing import (
@@ -184,6 +185,44 @@ def _is_assignable(value: Any, expected_type: Any) -> bool:
     return _are_items_assignable(value, origin, get_args(expected_type))
 
 
+def _accepts_types(expected_type: Any, types: Iterable[type]) -> bool:
+    """
+    Whether every value of these types is assignable to ``expected_type``. False if that
+    depends on the values too, such as for ``Literal`` or ``list[int]``.
+    """
+    if type(expected_type) is not type:
+        expected_type = unwrap_annotation(expected_type)
+        if expected_type is Any:
+            return True
+        if expected_type is None:
+            expected_type = NoneType
+        elif isinstance(expected_type, TypeVar):
+            default = getattr(expected_type, "__default__", NoDefault)
+            return default is NoDefault or _accepts_types(default, types)
+        elif is_union_origin(get_origin(expected_type)):
+            args = get_args(expected_type)
+            return all(any(_accepts_types(arg, (t,)) for arg in args) for t in types)
+        elif type(expected_type) is not ABCMeta:
+            return False  # Other metaclasses may define isinstance by the value
+    abstract = _NUMERIC_TOWER.get(expected_type, expected_type)
+    return all(issubclass(t, abstract) for t in types)
+
+
+def _are_assignable(items: Collection[Any], expected_type: Any) -> bool:
+    # Many items have few types, so try those first
+    if _accepts_types(expected_type, set(map(type, items))):
+        return True
+    expected_type = unwrap_annotation(expected_type)
+    origin = get_origin(expected_type)
+    if origin in _LOOKED_INTO and expected_type is not _BARE_TUPLE:
+        args = get_args(expected_type)
+        return all(
+            isinstance(item, origin) and _are_items_assignable(item, origin, args)
+            for item in items
+        )
+    return all(_is_assignable(item, expected_type) for item in items)
+
+
 def _is_instance(value: Any, cls: Any) -> bool:
     try:
         return isinstance(value, cls)
@@ -213,6 +252,7 @@ _COLLECTION_TYPES: frozenset[Any] = frozenset(
 _MAPPING_TYPES: frozenset[Any] = frozenset(
     {dict, defaultdict, OrderedDict, abc.Mapping, abc.MutableMapping}
 )
+_LOOKED_INTO: frozenset[Any] = _COLLECTION_TYPES | _MAPPING_TYPES | {tuple}
 
 
 def _are_items_assignable(value: Any, origin: Any, args: tuple[Any, ...]) -> bool:
@@ -223,21 +263,20 @@ def _are_items_assignable(value: Any, origin: Any, args: tuple[Any, ...]) -> boo
     """
     if origin is tuple:
         if len(args) == 2 and args[1] is Ellipsis:
-            return all(_is_assignable(item, args[0]) for item in value)
+            return _are_assignable(value, args[0])
         if any(is_unpacked(arg) for arg in args):
             return True  # Of varying length, such as tuple[int, *tuple[str, ...]]
         return len(value) == len(args) and all(map(_is_assignable, value, args))
     if origin in _MAPPING_TYPES:
         if not isinstance(value, dict) or len(args) != 2:
             return True
-        return all(
-            _is_assignable(key, args[0]) and _is_assignable(item, args[1])
-            for key, item in cast(dict[Any, Any], value).items()
+        pairs = cast(dict[Any, Any], value)
+        return _are_assignable(pairs.keys(), args[0]) and _are_assignable(
+            pairs.values(), args[1]
         )
     if origin in _COLLECTION_TYPES and len(args) == 1:
         if isinstance(value, (list, tuple, set, frozenset, deque, dict)):
-            items = cast(Iterable[Any], value)
-            return all(_is_assignable(item, args[0]) for item in items)
+            return _are_assignable(cast(Collection[Any], value), args[0])
     return True
 
 
@@ -250,22 +289,29 @@ def _raise_item_error(what: str, item: Any, item_type: Any) -> NoReturn:
     raise ItemError(f"{what}: expected {str(expected)!r}, got {got}")
 
 
-def validate_items(items: Iterable[Any], item_type: Any, start: int = 0) -> None:
+def validate_items(items: Collection[Any], item_type: Any, start: int = 0) -> None:
+    if _are_assignable(items, item_type):
+        return
     for index, item in enumerate(items, start):
         if not _is_assignable(item, item_type):
             _raise_item_error(f"Item at index {index}", item, item_type)
 
 
-def validate_members(items: Iterable[Any], item_type: Any) -> None:
+def validate_members(items: Collection[Any], item_type: Any) -> None:
     """Like ``validate_items``, for items without an order."""
+    if _are_assignable(items, item_type):
+        return
     for item in items:
         if not _is_assignable(item, item_type):
             _raise_item_error(f"Item {item!r}", item, item_type)
 
 
 def validate_mapping(
-    pairs: Iterable[tuple[Any, Any]], key_type: Any, value_type: Any
+    pairs: Collection[tuple[Any, Any]], key_type: Any, value_type: Any
 ) -> None:
+    keys, values = zip(*pairs) if pairs else ((), ())
+    if _are_assignable(keys, key_type) and _are_assignable(values, value_type):
+        return
     for key, value in pairs:
         if not _is_assignable(key, key_type):
             _raise_item_error(f"Key {key!r}", key, key_type)

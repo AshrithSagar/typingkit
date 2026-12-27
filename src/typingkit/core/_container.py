@@ -99,7 +99,7 @@ class SizedContainer:
             self._check_items(self._contents(), tuple(item_types))
 
     def _check_items(
-        self, items: Iterable[Any], item_types: tuple[Any, ...], start: int = 0
+        self, items: Collection[Any], item_types: tuple[Any, ...], start: int = 0
     ) -> None:
         validate_items(items, item_types[0], start)
 
@@ -118,7 +118,7 @@ class PairsContainer(SizedContainer):
 
     @override
     def _check_items(
-        self, items: Iterable[Any], item_types: tuple[Any, ...], start: int = 0
+        self, items: Collection[Any], item_types: tuple[Any, ...], start: int = 0
     ) -> None:
         validate_mapping(items, *item_types)
 

@@ -5,7 +5,7 @@ Set subclasses with runtime element-type and length enforcement.
 """
 # src/typingkit/core/set.py
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import Any, Self, cast, override
@@ -53,7 +53,7 @@ class _Members(SizedContainer):
 
     @override
     def _check_items(
-        self, items: Iterable[Any], item_types: tuple[Any, ...], start: int = 0
+        self, items: Collection[Any], item_types: tuple[Any, ...], start: int = 0
     ) -> None:
         validate_members(items, item_types[0])
 
