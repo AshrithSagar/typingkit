@@ -11,6 +11,7 @@ import inspect
 import weakref
 from contextvars import Token
 from functools import wraps
+from threading import RLock
 from typing import (
     Any,
     Callable,
@@ -57,7 +58,7 @@ from typingkit.numpy._typed.ndarray import (
 )
 
 # Class-level bindings by ``id`` of the instance, since instances may be unhashable
-_instance_bindings: dict[int, tuple[weakref.ref[Any], dict[TypeVar, int]]] = {}
+_instance_bindings: dict[int, tuple[weakref.ref[Any], dict[TypeVar, int], RLock]] = {}
 
 P = ParamSpec("P")  # ParamSpec for function parameters
 R = TypeVar("R")  # TypeVar for return type
@@ -263,6 +264,7 @@ class _Call:
         "func_name",
         "class_typevars",
         "class_context",
+        "lock",
         "method_context",
         "computed",
         "tokens",
@@ -273,7 +275,8 @@ class _Call:
         self.class_typevars: tuple[Any, ...] = getattr(
             type(owner), "__parameters__", ()
         )
-        self.class_context: dict[TypeVar, int] = _get_instance_class_context(owner)
+        self.class_context: dict[TypeVar, int]
+        self.class_context, self.lock = _get_instance_class_context(owner)
         self.method_context: dict[TypeVar, int] = {}
         # Sizes to check when every TypeVar is bound: what they are of, the annotated
         # size, the actual one, and the error to raise
@@ -299,14 +302,21 @@ class _Call:
         Run ``check``, then the checks of computed sizes. If one fails, undo what they
         bound to the instance.
         """
-        before = self.class_context.copy()
-        try:
+        if self.lock is None:
             check(*args)
             self._check_computed()
-        except BaseException:
-            self.class_context.clear()
-            self.class_context.update(before)
-            raise
+            return
+        # Another thread that uses the instance must not see sizes that are undone, nor
+        # lose its own by that
+        with self.lock:
+            before = self.class_context.copy()
+            try:
+                check(*args)
+                self._check_computed()
+            except BaseException:
+                self.class_context.clear()
+                self.class_context.update(before)
+                raise
 
     def check(self, value: Any, checked: _Checked, where: str) -> None:
         """Check ``value`` against its annotation, and bind the TypeVars in that."""
@@ -421,20 +431,23 @@ class _Call:
         self.computed.clear()
 
 
-def _get_instance_class_context(instance: Any) -> dict[TypeVar, int]:
+def _get_instance_class_context(
+    instance: Any,
+) -> "tuple[dict[TypeVar, int], RLock | None]":
     """
-    Get or create the class-level TypeVar bindings of an instance.
+    Get or create the class-level TypeVar bindings of an instance, and their lock.
 
     They are dropped when the instance is, so a new object that reuses its ``id``
     starts afresh. Without weak reference support (``__slots__`` classes that don't
-    list ``__weakref__``), bindings can't be tracked and last for one call only.
+    list ``__weakref__``), bindings can't be tracked and last for one call only. That
+    needs no lock.
     """
     if not getattr(type(instance), "__parameters__", ()):
-        return {}  # Not generic, so nothing binds at class level
+        return {}, None  # Not generic, so nothing binds at class level
 
     key = id(instance)
     if (entry := _instance_bindings.get(key)) is not None:
-        return entry[1]
+        return entry[1:]
 
     def release(ref: weakref.ref[Any]) -> None:
         if (entry := _instance_bindings.get(key)) is not None and entry[0] is ref:
@@ -444,8 +457,8 @@ def _get_instance_class_context(instance: Any) -> dict[TypeVar, int]:
     try:
         ref = weakref.ref(instance, release)
     except TypeError:
-        return bindings
-    return _instance_bindings.setdefault(key, (ref, bindings))[1]
+        return bindings, None
+    return _instance_bindings.setdefault(key, (ref, bindings, RLock()))[1:]
 
 
 def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:

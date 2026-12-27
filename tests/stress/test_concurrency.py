@@ -156,3 +156,22 @@ def test_async_tasks() -> None:
                 group.create_task(loose())
 
     asyncio.run(main())
+
+
+def test_an_instance_shared_by_threads_keeps_one_size() -> None:
+    class Model(RuntimeGeneric[N]):
+        @enforce_shapes
+        def fit(self, a: TypedNDArray[tuple[N]]) -> int:
+            return len(a)
+
+    for _ in range(50):
+        model: Any = Model()
+
+        def work(index: int, model: Any = model) -> int | None:
+            try:
+                return int(model.fit(np.empty(index)))
+            except DimensionError:
+                return None
+
+        accepted = {size for size in in_threads(work) if size is not None}
+        assert len(accepted) == 1
