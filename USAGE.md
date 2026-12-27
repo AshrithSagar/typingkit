@@ -182,7 +182,18 @@ plugins = ["typingkit.mypy_plugin"]
 
 ## Sized containers
 
-`typingkit.core` has containers that check their length and item types when created.
+`typingkit.core` has containers that check their length and item types.
+Each one is a subclass of its builtin, except `SizedFrozenDict`.
+
+| Type | Builtin |
+| --- | --- |
+| `SizedList[Length, Item]` | `list` |
+| `SizedTuple[Length, Item]` | `tuple` |
+| `SizedDict[Length, Key, Value]` | `dict` |
+| `SizedDeque[Length, Item]` | `collections.deque` |
+| `SizedSet[Length, Item]` | `set` |
+| `SizedFrozenSet[Length, Item]` | `frozenset` |
+| `SizedFrozenDict[Length, Key, Value]` | A read-only `Mapping`, as `frozendict` is only in Python 3.15+ |
 
 ```python
 from typingkit.core import SizedDict, SizedList, SizedTuple
@@ -196,7 +207,86 @@ SizedDict[Literal[1], str, int]({"a": 1})  # Passes
 SizedDict[Literal[1], str, int]({1: "a"})  # Raises: ItemError
 ```
 
-A list or dict isn't checked again when it changes, so prefer `SizedTuple` when the length matters.
+### Changing a container
+
+The type decides which changes are allowed.
+A change that doesn't fit raises an error, and leaves the container as it was.
+
+```python
+# Any length: grows like a list, but only with the right items
+numbers = SizedList[int, int]([1, 2])
+numbers.append(3)  # Passes
+numbers.append("a")  # Raises: ItemError
+
+# Fixed length: items can be replaced, but not added or removed
+point = SizedList[Literal[2], int]([1, 2])
+point[0] = 5  # Passes
+point.append(3)  # Raises: LengthError
+
+# Without type arguments, it behaves like a list
+anything = SizedList([1, 2])
+anything.append("a")  # Passes
+```
+
+Type checkers also report `append` and the other resizing methods on a list with a fixed length.
+
+### Limits on the length
+
+```python
+from typingkit.core import AtLeast, AtMost, Between
+
+NonEmpty = SizedList[AtLeast[Literal[1]], int]
+NonEmpty([1, 2])  # Passes
+NonEmpty([])  # Raises: LengthError
+
+top3 = SizedList[AtMost[Literal[3]], int]([1, 2])
+top3.append(3)  # Passes
+top3.append(4)  # Raises: LengthError
+
+SizedTuple[Between[Literal[2], Literal[4]], int]([1, 2, 3])  # Passes
+SizedTuple[Literal[2, 4], int]([1, 2, 3])  # Raises: LengthError
+```
+
+They work as array dimensions too, as in `TypedNDArray[tuple[AtLeast[Literal[1]], Literal[2]]]`.
+Type checkers treat them as `Any`, so only the runtime checks them.
+
+A `SizedDeque` with a highest length drops old items when it is full, like `deque(maxlen=...)`:
+
+```python
+from typingkit.core import SizedDeque
+
+recent = SizedDeque[AtMost[Literal[2]], int]([1, 2])
+recent.append(3)  # Passes, and drops the 1
+assert list(recent) == [2, 3]
+```
+
+### Fields that share a size
+
+Sizes that use the same TypeVar have to be equal in a dataclass based on `SizedRecord`.
+This needs no type arguments.
+
+```python
+from dataclasses import dataclass
+
+from typingkit.core import SizedRecord
+
+@dataclass(frozen=True)
+class Batch(SizedRecord[N]):
+    obs: TypedNDArray[tuple[N, Literal[2]]]
+    act: TypedNDArray[tuple[N]]
+
+obs = TypedNDArray(np.zeros((4, 2)))
+
+Batch(obs, TypedNDArray(np.zeros(4)))  # Passes, N is 4
+Batch(obs, TypedNDArray(np.zeros(5)))  # Raises: SizeError
+Batch[Literal[3]](obs, TypedNDArray(np.zeros(4)))  # Fails: N is 4, not 3
+```
+
+Fields are checked when the record is created, not when they are set later.
+So prefer `frozen=True`, and `dataclasses.replace` to change a record.
+A `__post_init__` of your own has to call `super().__post_init__()`.
+
+### Older names
 
 These were named `TypedList`, `TypedDict`, `TypedSequence` and `TypedMapping` before 0.2.11.
 The old names still work, with a `DeprecationWarning`, and will be removed in 0.3.0.
@@ -208,6 +298,9 @@ from typingkit.core import RuntimeOptions, SizedListOptions
 
 with SizedListOptions.scoped(validate_length=False):  # For lists only
     SizedList[Literal[3], int]([1, 2])
+
+with SizedListOptions.scoped(validate_mutation=False):  # Only check new lists
+    SizedList[Literal[2], int]([1, 2]).append(3)
 
 with RuntimeOptions.scoped(validate=False):  # For everything
     SizedList[Literal[3], int](["a"])
