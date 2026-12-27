@@ -32,6 +32,13 @@ uv run python tests/mypy_plugin/test_mypy_plugin_logic.py
 uv run mypy tests/mypy_plugin/test_mypy_plugin_expected.py
 ```
 
+The stress tests do random operations, and compare the results with those of NumPy and the builtins.
+They try few by default, and many with:
+
+```shell
+HYPOTHESIS_PROFILE=stress uv run pytest tests/stress
+```
+
 The tests of `typingkit.torch` and `typingkit.jax` are skipped unless those are installed:
 
 ```shell
