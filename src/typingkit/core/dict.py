@@ -6,24 +6,24 @@ A dict subclass with runtime length, key and value type enforcement.
 # src/typingkit/core/dict.py
 
 import copy
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
-from types import GenericAlias
 from typing import TYPE_CHECKING, Any, Self, cast, overload, override
 
 from typing_extensions import TypeVar
 
 from typingkit._deprecated import deprecated_names
-from typingkit.core._container import MutableContainer, MutableSizedOptions
+from typingkit.core._container import (
+    MutableContainer,
+    MutableSizedOptions,
+    PairsContainer,
+)
 from typingkit.core._validators import (
     ItemError,
     LengthError,
-    validate_length,
-    validate_mapping,
 )
 from typingkit.core.generics import (
     RuntimeGeneric,
-    get_runtime_args,
     propagate_runtime,
 )
 
@@ -50,6 +50,7 @@ _DEFAULT_DICT_OPTIONS = SizedDictOptions()
 
 
 class SizedDict(
+    PairsContainer,
     MutableContainer,
     RuntimeGeneric[Length, Key, Value],
     dict[Key, Value],
@@ -66,29 +67,11 @@ class SizedDict(
     """
 
     _runtime_view_of_: type | None = dict
+    _item_typevars_: tuple[Any, ...] = (Key, Value)  # type: ignore[misc]
 
     @override
-    def __runtime_generic_iter_children__(
-        self, mapping: dict[Any, Any]
-    ) -> Iterable[tuple[Any, Any]]:
-        key_type = mapping.get(Key, Any)  # type: ignore[misc]
-        value_type = mapping.get(Value, Any)  # type: ignore[misc]
-        for key, value in self.items():
-            yield key, key_type
-            yield value, value_type
-
-    @override
-    def __runtime_generic_validate__(self, alias: GenericAlias) -> None:
-        # get_runtime_args always returns a full-length tuple (defaults filled).
-        # Safe to unpack directly against the class's parameter list.
-        length, key_type, value_type = get_runtime_args(alias)
-
-        opts = self.__runtime_generic_options__()
-        # A subclass may use a plain RuntimeOptions, without the specific flags
-        if getattr(opts, "validate_length", True):
-            validate_length(self, length)
-        if getattr(opts, "validate_item_type", True):
-            validate_mapping(self.items(), key_type, value_type)
+    def _contents(self) -> Collection[Any]:
+        return self.items()
 
     @override
     def __len__(self) -> Length:
@@ -99,12 +82,6 @@ class SizedDict(
         return self.__len__()
 
     # ── Changes ───────────────────────────────────────────────────────────────
-
-    @override
-    def _check_items(
-        self, items: Iterable[Any], item_types: tuple[Any, ...], start: int
-    ) -> None:
-        validate_mapping(items, *item_types)
 
     @override
     def _propagate_items(

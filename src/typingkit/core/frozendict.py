@@ -5,21 +5,18 @@ An immutable mapping with runtime length, key and value type enforcement.
 """
 # src/typingkit/core/frozendict.py
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from types import GenericAlias
 from typing import Any, Self, cast, override
 
 from typing_extensions import TypeVar
 
-from typingkit.core._container import SizedOptions
+from typingkit.core._container import PairsContainer, SizedOptions
 from typingkit.core._validators import (
     ItemError,
     LengthError,
-    validate_length,
-    validate_mapping,
 )
-from typingkit.core.generics import RuntimeGeneric, get_runtime_args
+from typingkit.core.generics import RuntimeGeneric
 
 __all__ = [
     "SizedFrozenDict",
@@ -41,6 +38,7 @@ class SizedFrozenDictOptions(SizedOptions):
 
 
 class SizedFrozenDict(
+    PairsContainer,
     RuntimeGeneric[Length, Key, Value],
     Mapping[Key, Value],
     options=SizedFrozenDictOptions(),
@@ -57,35 +55,20 @@ class SizedFrozenDict(
     """
 
     _runtime_view_of_: type | None = Mapping
+    _item_typevars_: tuple[Any, ...] = (Key, Value)  # type: ignore[misc]
 
     _data: dict[Key, Value]
 
     def __init__(self, /, *args: Any, **kwargs: Any) -> None:
         self._data = cast("dict[Key, Value]", dict(*args, **kwargs))
 
-    @override
-    def __runtime_generic_iter_children__(
-        self, mapping: dict[Any, Any]
-    ) -> Iterable[tuple[Any, Any]]:
-        key_type = mapping.get(Key, Any)  # type: ignore[misc]
-        value_type = mapping.get(Value, Any)  # type: ignore[misc]
-        for key, value in self._data.items():
-            yield key, key_type
-            yield value, value_type
-
-    @override
-    def __runtime_generic_validate__(self, alias: GenericAlias) -> None:
-        length, key_type, value_type = get_runtime_args(alias)
-
-        opts = self.__runtime_generic_options__()
-        if getattr(opts, "validate_length", True):
-            validate_length(self, length)
-        if getattr(opts, "validate_item_type", True):
-            validate_mapping(self._data.items(), key_type, value_type)
-
     @classmethod
     def fromkeys(cls, iterable: Iterable[Any], value: Any = None, /) -> Self:
         return cls(dict.fromkeys(iterable, value))
+
+    @override
+    def _contents(self) -> Collection[Any]:
+        return self._data.items()
 
     # ── Mapping ───────────────────────────────────────────────────────────────
 

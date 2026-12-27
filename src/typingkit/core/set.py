@@ -8,7 +8,6 @@ Set subclasses with runtime element-type and length enforcement.
 from collections.abc import Iterable
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
-from types import GenericAlias
 from typing import Any, Self, cast, override
 
 from typing_extensions import TypeVar
@@ -16,15 +15,15 @@ from typing_extensions import TypeVar
 from typingkit.core._container import (
     MutableContainer,
     MutableSizedOptions,
+    SizedContainer,
     SizedOptions,
 )
 from typingkit.core._validators import (
     ItemError,
     LengthError,
-    validate_length,
     validate_members,
 )
-from typingkit.core.generics import RuntimeGeneric, get_runtime_args
+from typingkit.core.generics import RuntimeGeneric
 
 __all__ = [
     "SizedSet",
@@ -49,17 +48,18 @@ class SizedFrozenSetOptions(SizedOptions):
     """Options of ``SizedFrozenSet``."""
 
 
-def _validate(self: Any, alias: GenericAlias) -> None:
-    length, item_type = get_runtime_args(alias)
+class _Members(SizedContainer):
+    """Items without an order, so errors name the item, not its index."""
 
-    opts = self.__runtime_generic_options__()
-    if getattr(opts, "validate_length", True):
-        validate_length(self, length)
-    if getattr(opts, "validate_item_type", True):
-        validate_members(self, item_type)
+    @override
+    def _check_items(
+        self, items: Iterable[Any], item_types: tuple[Any, ...], start: int = 0
+    ) -> None:
+        validate_members(items, item_types[0])
 
 
 class SizedSet(
+    _Members,
     MutableContainer,
     RuntimeGeneric[Length, Item],
     set[Item],
@@ -73,18 +73,7 @@ class SizedSet(
     """
 
     _runtime_view_of_: type | None = set
-
-    @override
-    def __runtime_generic_iter_children__(
-        self, mapping: dict[Any, Any]
-    ) -> Iterable[tuple[Any, Any]]:
-        item_type = mapping.get(Item, Any)  # type: ignore[misc]
-        for elem in self:
-            yield elem, item_type
-
-    @override
-    def __runtime_generic_validate__(self, alias: GenericAlias) -> None:
-        _validate(self, alias)
+    _item_typevars_: tuple[Any, ...] = (Item,)  # type: ignore[misc]
 
     @override
     def __len__(self) -> Length:
@@ -95,12 +84,6 @@ class SizedSet(
         return self.__len__()
 
     # ── Changes ───────────────────────────────────────────────────────────────
-
-    @override
-    def _check_items(
-        self, items: Iterable[Any], item_types: tuple[Any, ...], start: int
-    ) -> None:
-        validate_members(items, item_types[0])
 
     def _become(self, result: set[Any]) -> None:
         """Change into ``result``, after checking it."""
@@ -189,6 +172,7 @@ class SizedSet(
 
 
 class SizedFrozenSet(
+    _Members,
     RuntimeGeneric[Length, Item],
     frozenset[Item],
     options=SizedFrozenSetOptions(),
@@ -200,18 +184,7 @@ class SizedFrozenSet(
     """
 
     _runtime_view_of_: type | None = frozenset
-
-    @override
-    def __runtime_generic_iter_children__(
-        self, mapping: dict[Any, Any]
-    ) -> Iterable[tuple[Any, Any]]:
-        item_type = mapping.get(Item, Any)  # type: ignore[misc]
-        for elem in self:
-            yield elem, item_type
-
-    @override
-    def __runtime_generic_validate__(self, alias: GenericAlias) -> None:
-        _validate(self, alias)
+    _item_typevars_: tuple[Any, ...] = (Item,)  # type: ignore[misc]
 
     @override
     def __len__(self) -> Length:

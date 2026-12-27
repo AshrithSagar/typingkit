@@ -8,7 +8,6 @@ A deque subclass with runtime element-type and length enforcement.
 from collections import deque
 from collections.abc import Iterable
 from dataclasses import dataclass
-from types import GenericAlias
 from typing import Any, Self, SupportsIndex, cast, override
 
 from typing_extensions import TypeVar
@@ -17,10 +16,8 @@ from typingkit.core._container import Binding, MutableContainer, MutableSizedOpt
 from typingkit.core._validators import (
     ItemError,
     LengthError,
-    validate_items,
-    validate_length,
 )
-from typingkit.core.generics import RuntimeGeneric, get_runtime_args
+from typingkit.core.generics import RuntimeGeneric
 
 __all__ = [
     "SizedDeque",
@@ -58,24 +55,7 @@ class SizedDeque(
     """
 
     _runtime_view_of_: type | None = deque
-
-    @override
-    def __runtime_generic_iter_children__(
-        self, mapping: dict[Any, Any]
-    ) -> Iterable[tuple[Any, Any]]:
-        item_type = mapping.get(Item, Any)  # type: ignore[misc]
-        for elem in self:
-            yield elem, item_type
-
-    @override
-    def __runtime_generic_validate__(self, alias: GenericAlias) -> None:
-        length, item_type = get_runtime_args(alias)
-
-        opts = self.__runtime_generic_options__()
-        if getattr(opts, "validate_length", True):
-            validate_length(self, length)
-        if getattr(opts, "validate_item_type", True):
-            validate_items(self, item_type)
+    _item_typevars_: tuple[Any, ...] = (Item,)  # type: ignore[misc]
 
     @override
     def _bind(self, binding: Binding) -> None:

@@ -9,10 +9,10 @@ their type after they are created.
 # pyright: reportPrivateUsage = false
 
 import copy
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Sized
 from dataclasses import dataclass
 from types import GenericAlias
-from typing import Any, NamedTuple, Self, cast
+from typing import Any, NamedTuple, Self, cast, override
 
 from typingkit.core._options import RuntimeOptions
 from typingkit.core._validators import (
@@ -20,6 +20,8 @@ from typingkit.core._validators import (
     check_length,
     length_constraint,
     validate_items,
+    validate_length,
+    validate_mapping,
 )
 from typingkit.core.generics import (
     RuntimeGeneric,
@@ -30,6 +32,8 @@ from typingkit.core.generics import (
 __all__ = [
     "SizedOptions",
     "MutableSizedOptions",
+    "SizedContainer",
+    "PairsContainer",
     "MutableContainer",
 ]
 
@@ -61,9 +65,67 @@ class Binding(NamedTuple):
     item_types: tuple[Any, ...]
 
 
-class MutableContainer:
+class SizedContainer:
     """
-    Mixin for a ``RuntimeGeneric`` that remembers what a container was specialised with, so that changes can be
+    Mixin for a ``RuntimeGeneric`` with a length and items, given in that order by its
+    type arguments. Checks both, by its ``SizedOptions``.
+    """
+
+    # The TypeVars of the items: one, or those of the keys and the values
+    _item_typevars_: tuple[Any, ...]
+
+    def _options(self) -> RuntimeOptions:
+        return cast("RuntimeGeneric[Any]", self).__runtime_generic_options__()
+
+    def _contents(self) -> Collection[Any]:
+        """The items, or the pairs of keys and values."""
+        return cast(Collection[Any], self)
+
+    def __runtime_generic_iter_children__(
+        self, mapping: dict[Any, Any]
+    ) -> Iterable[tuple[Any, Any]]:
+        item_type = mapping.get(self._item_typevars_[0], Any)
+        for item in self._contents():
+            yield item, item_type
+
+    def __runtime_generic_validate__(self, alias: GenericAlias) -> None:
+        length, *item_types = get_runtime_args(alias)
+
+        opts = self._options()
+        # A subclass may use a plain RuntimeOptions, without the specific flags
+        if getattr(opts, "validate_length", True):
+            validate_length(cast(Sized, self), length)
+        if getattr(opts, "validate_item_type", True):
+            self._check_items(self._contents(), tuple(item_types))
+
+    def _check_items(
+        self, items: Iterable[Any], item_types: tuple[Any, ...], start: int = 0
+    ) -> None:
+        validate_items(items, item_types[0], start)
+
+
+class PairsContainer(SizedContainer):
+    """A ``SizedContainer`` of keys and values."""
+
+    @override
+    def __runtime_generic_iter_children__(
+        self, mapping: dict[Any, Any]
+    ) -> Iterable[tuple[Any, Any]]:
+        key_type, value_type = (mapping.get(t, Any) for t in self._item_typevars_)
+        for key, value in self._contents():
+            yield key, key_type
+            yield value, value_type
+
+    @override
+    def _check_items(
+        self, items: Iterable[Any], item_types: tuple[Any, ...], start: int = 0
+    ) -> None:
+        validate_mapping(items, *item_types)
+
+
+class MutableContainer(SizedContainer):
+    """
+    A ``SizedContainer`` that remembers what a container was specialised with, so that changes can be
     checked. Each change is checked before it is made, so a rejected one has no effect.
 
     A container that wasn't specialised, such as ``SizedList([1, 2])``, isn't bound, and
@@ -78,9 +140,6 @@ class MutableContainer:
         if not validated and self._options().validate:
             length, *item_types = get_runtime_args(alias)
             self._bind(Binding(length_constraint(length), tuple(item_types)))
-
-    def _options(self) -> RuntimeOptions:
-        return cast("RuntimeGeneric[Any]", self).__runtime_generic_options__()
 
     def _bind(self, binding: Binding) -> None:
         self._binding = binding
@@ -107,11 +166,6 @@ class MutableContainer:
                 self._check_items(items, binding.item_types, start)
             if opts.propagate:
                 self._propagate_items(items, binding.item_types)
-
-    def _check_items(
-        self, items: Iterable[Any], item_types: tuple[Any, ...], start: int
-    ) -> None:
-        validate_items(items, item_types[0], start)
 
     def _propagate_items(
         self, items: Iterable[Any], item_types: tuple[Any, ...]

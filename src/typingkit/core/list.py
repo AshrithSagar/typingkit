@@ -8,7 +8,6 @@ A list subclass with runtime element-type and length enforcement.
 import copy
 from collections.abc import Iterable
 from dataclasses import dataclass
-from types import GenericAlias
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -27,10 +26,8 @@ from typingkit.core._container import MutableContainer, MutableSizedOptions
 from typingkit.core._validators import (
     ItemError,
     LengthError,
-    validate_items,
-    validate_length,
 )
-from typingkit.core.generics import RuntimeGeneric, get_runtime_args
+from typingkit.core.generics import RuntimeGeneric
 from typingkit.core.sizes import AtLeast, AtMost, Between
 
 __all__ = [
@@ -85,27 +82,7 @@ class SizedList(
     """
 
     _runtime_view_of_: type | None = list
-
-    @override
-    def __runtime_generic_iter_children__(
-        self, mapping: dict[Any, Any]
-    ) -> Iterable[tuple[Any, Any]]:
-        item_type = mapping.get(Item, Any)  # type: ignore[misc]
-        for elem in self:
-            yield elem, item_type
-
-    @override
-    def __runtime_generic_validate__(self, alias: GenericAlias) -> None:
-        # get_runtime_args always returns a full-length tuple (defaults filled).
-        # Safe to unpack directly against the class's parameter list.
-        length, item_type = get_runtime_args(alias)
-
-        opts = self.__runtime_generic_options__()
-        # A subclass may use a plain RuntimeOptions, without the specific flags
-        if getattr(opts, "validate_length", True):
-            validate_length(self, length)
-        if getattr(opts, "validate_item_type", True):
-            validate_items(self, item_type)
+    _item_typevars_: tuple[Any, ...] = (Item,)  # type: ignore[misc]
 
     @override
     def __len__(self) -> Length:
