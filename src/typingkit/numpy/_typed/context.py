@@ -9,7 +9,6 @@ Manages TypeVar binding contexts for shape validation.
 
 import inspect
 import weakref
-from collections.abc import Iterable
 from functools import wraps
 from typing import (
     Any,
@@ -36,6 +35,7 @@ from typingkit.core.dataclass import SizedDataclass
 from typingkit.core.generics import (
     RuntimeGeneric,
     describes,
+    is_specialised,
     is_unpacked,
     union_members,
     unwrap_annotation,
@@ -49,8 +49,8 @@ from typingkit.numpy._typed.dimexpr import (
 )
 from typingkit.numpy._typed.ndarray import (
     DimensionError,
-    _validate_dtype,
-    _validate_shape,
+    DTypeSpec,
+    ShapeSpec,
 )
 
 # Class-level bindings by ``id`` of the instance, since instances may be unhashable
@@ -61,21 +61,6 @@ R = TypeVar("R")  # TypeVar for return type
 
 
 _BASE_OPTIONS = RuntimeOptions()
-
-
-def _enabled_checks(annotation: Any) -> tuple[bool, bool]:
-    """
-    Whether to check the shape, and the dtype, by the options in effect for the
-    annotated class.
-    """
-    origin = get_origin(annotation)
-    if not (isinstance(origin, type) and issubclass(origin, RuntimeGeneric)):
-        return True, True  # Such as np.ndarray, which has no options
-    options = origin.__runtime_generic_options__()
-    return (
-        options.validate and getattr(options, "validate_shape", True),
-        options.validate and getattr(options, "validate_dtype", True),
-    )
 
 
 def _is_container(annotation: Any) -> bool:
@@ -106,13 +91,6 @@ def _extract_shape_dims(annotation: Any) -> tuple[Any, ...] | None:
     return tuple(_evaluate_dimexpr(dim) for dim in get_args(shape_spec))
 
 
-def _check_array_dtype(annotation: Any, value: Any) -> None:
-    """Check the dtype of an array against its annotation, if that has one."""
-    args = get_args(annotation)
-    if len(args) > 1 and isinstance(value, np.ndarray):
-        _validate_dtype(args[1], cast(np.ndarray, value).dtype)
-
-
 def _evaluate_dimexpr(dim: Any) -> Any:
     """Evaluate ``dim`` if it is a ``DimExpr``; other dimensions are left as they are."""
     dim = unwrap_annotation(dim)
@@ -128,8 +106,11 @@ class _Checked:
     __slots__: tuple[str, ...] = (
         "annotation",
         "union",
+        "origin",
+        "has_options",
         "is_container",
-        "shape_dims",
+        "shape",
+        "dtype",
         "items",
         "is_homogeneous",
     )
@@ -142,15 +123,24 @@ class _Checked:
             if len(members) == 1:  # X | None is like X, as None is never checked
                 annotation = members[0]
         self.annotation: Any = annotation
+        self.origin: Any = get_origin(annotation)
+        # Not for np.ndarray
+        self.has_options: bool = is_specialised(annotation, RuntimeGeneric)
         self.is_container: bool = _is_container(annotation)
-        self.shape_dims: tuple[Any, ...] | None = None
+        # Of an array
+        self.shape: ShapeSpec | None = None
+        self.dtype: DTypeSpec | None = None
         # Those of a tuple, if any can be checked. One for all of them if homogeneous
         self.items: tuple[_Checked, ...] = ()
         self.is_homogeneous: bool = False
-        if get_origin(annotation) is tuple and not is_unpacked(annotation):
+        if self.origin is tuple and not is_unpacked(annotation):
             self._set_items(get_args(annotation))
         elif not (self.is_container or is_unpacked(annotation)):
-            self.shape_dims = _extract_shape_dims(annotation)
+            dims = _extract_shape_dims(annotation)
+            if dims is not None:
+                self.shape = ShapeSpec(dims)
+                args = get_args(annotation)
+                self.dtype = DTypeSpec(args[1]) if len(args) > 1 else None
         # The types in a union that can be checked
         self.union: tuple[_Checked, ...] | None = None
         if len(members) > 1:
@@ -170,7 +160,7 @@ class _Checked:
     @property
     def is_checkable(self) -> bool:
         return (
-            self.shape_dims is not None
+            self.shape is not None
             or self.is_container
             or bool(self.items)
             or bool(self.union)
@@ -180,7 +170,7 @@ class _Checked:
         """What to check ``value`` against: the one type in a union that it is of."""
         if self.union is None:
             return self
-        fitting = [m for m in self.union if describes(get_origin(m.annotation), value)]
+        fitting = [m for m in self.union if describes(m.origin, value)]
         return fitting[0] if len(fitting) == 1 else None
 
 
@@ -217,9 +207,9 @@ class _Function:
             for p in parameters
             if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)
         )
-        # By name, with the default. That of a required one is None: the call itself
+        # By name, with the default, and what to call it in errors. The default of a required one is None: the call itself
         # raises the usual error if it is missing.
-        self.parameters: dict[str, tuple[_Checked, Any]] = {}
+        self.parameters: dict[str, tuple[_Checked, Any, str]] = {}
         # Those of *args and **kwargs describe each of them
         self.extra_args: tuple[str, _Checked] | None = None
         self.extra_kwargs: _Checked | None = None
@@ -235,7 +225,7 @@ class _Function:
                 self.extra_kwargs = checked
             else:
                 default = None if p.default is p.empty else p.default
-                self.parameters[p.name] = checked, default
+                self.parameters[p.name] = checked, default, f"parameter `{p.name}`"
         self.result: _Checked | None = (
             _Checked(hints["return"]) if "return" in hints else None
         )
@@ -248,8 +238,8 @@ class _Function:
         for name, value in kwargs.items():
             if name not in extra_kwargs:
                 arguments[name] = value
-        for name, (checked, default) in self.parameters.items():
-            call.check(arguments.get(name, default), checked, f"parameter `{name}`")
+        for name, (checked, default, where) in self.parameters.items():
+            call.check(arguments.get(name, default), checked, where)
         if self.extra_args is not None:
             name, checked = self.extra_args
             for index, value in enumerate(args[len(self.positional) :]):
@@ -265,7 +255,7 @@ class _Call:
 
     __slots__: tuple[str, ...] = (
         "func_name",
-        "owner_cls",
+        "class_typevars",
         "class_context",
         "method_context",
         "computed",
@@ -273,7 +263,9 @@ class _Call:
 
     def __init__(self, func_name: str, owner: Any) -> None:
         self.func_name: str = func_name
-        self.owner_cls: type = type(owner)
+        self.class_typevars: tuple[Any, ...] = getattr(
+            type(owner), "__parameters__", ()
+        )
         self.class_context: dict[TypeVar, int] = _get_instance_class_context(owner)
         self.method_context: dict[TypeVar, int] = {}
         # Sizes to check when every TypeVar is bound: what they are of, the annotated
@@ -301,8 +293,8 @@ class _Call:
             return
         if member.is_container:
             self._check_container(value, member, where)
-        elif member.shape_dims is not None and hasattr(value, "shape"):
-            self._check_array(value, member, member.shape_dims, where)
+        elif member.shape is not None and hasattr(value, "shape"):
+            self._check_array(value, member, member.shape, where)
         elif member.items and isinstance(value, tuple):
             self._check_tuple(cast(tuple[Any, ...], value), member, where)
 
@@ -323,25 +315,31 @@ class _Call:
                 self.check(item, checked_item, f"{where} item {index}")
 
     def _check_array(
-        self,
-        value: Any,
-        checked: _Checked,
-        shape_dims: tuple[Any, ...],
-        where: str,
+        self, value: Any, checked: _Checked, spec: ShapeSpec, where: str
     ) -> None:
-        check_shape, check_dtype = _enabled_checks(checked.annotation)
+        check_shape = check_dtype = True
+        if checked.has_options:
+            options = checked.origin.__runtime_generic_options__()
+            check_shape = options.validate and getattr(options, "validate_shape", True)
+            check_dtype = options.validate and getattr(options, "validate_dtype", True)
         shape = value.shape
         try:
-            if check_dtype:
-                _check_array_dtype(checked.annotation, value)
+            if check_dtype and checked.dtype and isinstance(value, np.ndarray):
+                checked.dtype.validate(cast(np.ndarray, value).dtype)
             if check_shape:
-                # Literal, int, rank, repeated TypeVar
-                _validate_shape(shape_dims, shape)
+                spec.validate(shape)
         except Exception as error:
             self._add_note(error, where)
             raise
-        if check_shape:
-            self._bind(zip(shape_dims, shape), where, DimensionError)
+        if not check_shape:
+            return
+        for index, typevar in spec.typevars:
+            if index < len(shape):  # Not for a 0D array as tuple[N, ...]
+                self._bind(typevar, shape[index], where, index)
+        for index, dim in spec.computed:
+            if index < len(shape):
+                what = f"{where} dimension {index}"
+                self.computed.append((what, dim, shape[index], DimensionError))
 
     def _check_container(self, value: Any, checked: _Checked, where: str) -> None:
         annotation = checked.annotation
@@ -358,36 +356,33 @@ class _Call:
             self._add_note(error, where)
             raise
         if getattr(options, "validate_length", True):
-            sizes = view.__runtime_generic_sizes__(annotation)
-            self._bind(sizes, where, SizeError)
+            for dim, size in view.__runtime_generic_sizes__(annotation):
+                if isinstance(dim, TypeVar):
+                    self._bind(dim, size, where)
+                elif is_computed(dim):
+                    self.computed.append((where, dim, size, SizeError))
 
     def _add_note(self, error: Exception, where: str) -> None:
         error.add_note(f"In {self.func_name}(...), {where}")
 
     def _bind(
-        self,
-        sizes: Iterable[tuple[Any, int]],
-        where: str,
-        error: type[DimensionError | SizeError],
+        self, typevar: TypeVar, actual: int, where: str, index: int | None = None
     ) -> None:
-        """Bind each TypeVar to its size, or compare it to the size it has already."""
-        for index, (dim, actual) in enumerate(sizes):
-            if not isinstance(dim, TypeVar):
-                if is_computed(dim):
-                    what = _describe(where, index, error)
-                    self.computed.append((what, dim, actual, error))
-                continue
-            is_class_level = _is_class_level_typevar(dim, self.owner_cls)
-            context = self.class_context if is_class_level else self.method_context
-            expected = context.setdefault(dim, actual)
-            if actual != expected:
-                level = "class" if is_class_level else "method"
-                raise error(
-                    f"In {self.func_name}(...), "
-                    + f"{_describe(where, index, error)} [{dim}] "
-                    + f"expected {expected} ({level}-level binding), "
-                    + f"got {actual}"
-                )
+        """
+        Bind ``typevar`` to a size, or compare that to the size it has already. The
+        ``index`` is that of the dimension, for an array.
+        """
+        is_class_level = typevar in self.class_typevars
+        context = self.class_context if is_class_level else self.method_context
+        expected = context.setdefault(typevar, actual)
+        if actual != expected:
+            level = "class" if is_class_level else "method"
+            error = SizeError if index is None else DimensionError
+            dimension = "" if index is None else f" dimension {index}"
+            raise error(
+                f"In {self.func_name}(...), {where}{dimension} [{typevar}] "
+                + f"expected {expected} ({level}-level binding), got {actual}"
+            )
 
     def _check_computed(self) -> None:
         for what, dim, actual, error in self.computed:
@@ -399,16 +394,6 @@ class _Call:
                     + f"expected {describe_lengths(constraint)}, got {actual}"
                 )
         self.computed.clear()
-
-
-def _describe(where: str, index: int, error: type[Exception]) -> str:
-    return f"{where} dimension {index}" if error is DimensionError else where
-
-
-def _is_class_level_typevar(typevar: TypeVar, owner_cls: type) -> bool:
-    """Check if a TypeVar is bound at class level vs method level."""
-    cls_params = getattr(owner_cls, "__parameters__", ())
-    return typevar in cls_params
 
 
 def _get_instance_class_context(instance: Any) -> dict[TypeVar, int]:

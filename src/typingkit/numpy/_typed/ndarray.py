@@ -325,8 +325,8 @@ class ShapeSpec:
         "fixed",
         "repeated",
         "is_simple",
-        "has_typevars",
-        "has_computed",
+        "typevars",
+        "computed",
     )
 
     def __init__(self, dims: _AnyShape) -> None:
@@ -335,7 +335,7 @@ class ShapeSpec:
         self.fixed: list[tuple[int, frozenset[Any]]] = []
         self.repeated: list[tuple[int, int]] = []
         self.is_simple: bool = Ellipsis not in dims
-        first = dict[TypeVar, int]()
+        first = dict[Any, int]()
         for index, dim in enumerate(dims):
             origin = get_origin(dim)
             if isinstance(dim, TypeVar):
@@ -349,8 +349,13 @@ class ShapeSpec:
                 self.fixed.append((index, frozenset((dim,))))
             elif is_size_range(dim) or is_union_origin(origin):
                 self.is_simple = False
-        self.has_typevars: bool = bool(first)
-        self.has_computed: bool = any(map(is_computed, dims))
+        # With their indices, for a TypeVar only the first one
+        self.typevars: list[tuple[int, TypeVar]] = [
+            (i, dim) for dim, i in first.items()
+        ]
+        self.computed: list[tuple[int, Any]] = [
+            (index, dim) for index, dim in enumerate(dims) if is_computed(dim)
+        ]
 
     def _accepts(self, shape: _Shape) -> bool:
         if not self.is_simple or len(shape) != len(self.dims):
@@ -370,8 +375,8 @@ class ShapeSpec:
 
     def validate_in_context(self, shape: _Shape) -> None:
         """Compare the sizes of TypeVars to those in effect, and check computed ones."""
-        if self.has_computed or (
-            self.has_typevars and (method_sizes.get() or class_sizes.get())
+        if self.computed or (
+            self.typevars and (method_sizes.get() or class_sizes.get())
         ):
             _validate_shape_against_contexts(self.dims, shape)
 
