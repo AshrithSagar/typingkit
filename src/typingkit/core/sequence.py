@@ -1,24 +1,26 @@
 """
-TypedSequence
+SizedSequence
 =======
 A Protocol for length-tracked sequences.
 """
 # src/typingkit/core/sequence.py
 
 from collections.abc import Iterator
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from typing_extensions import TypeVar
 
+from typingkit._deprecated import deprecated_names
+
 __all__ = [
-    "TypedSequence",
+    "SizedSequence",
 ]
 
 Length = TypeVar("Length", bound=int, covariant=True, default=int)
 Item = TypeVar("Item", covariant=True, default=Any)
 
 
-class TypedSequence(Protocol[Length, Item]):
+class SizedSequence(Protocol[Length, Item]):
     """
     `Sequence` protocol with a tracked `Length` type parameter.
     """
@@ -33,3 +35,14 @@ class TypedSequence(Protocol[Length, Item]):
 
     @property
     def length(self) -> Length: ...
+
+
+# Old names, to be removed in 0.3.0
+if TYPE_CHECKING:
+    TypedSequence = SizedSequence
+else:
+    __getattr__ = deprecated_names(
+        __name__,
+        globals(),
+        {"TypedSequence": "SizedSequence"},
+    )

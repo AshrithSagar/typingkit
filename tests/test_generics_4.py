@@ -8,8 +8,8 @@ Covers:
 - Hook inversion: __runtime_generic_validate__ not __runtime_generic_post_init__
 - Fast path: validate=False skips post_init entirely
 - get_runtime_args: default filling, safe unpacking
-- TypedDict: validate_length flag via TypedDictOptions
-- End-to-end: scoped override affecting TypedDict
+- SizedDict: validate_length flag via SizedDictOptions
+- End-to-end: scoped override affecting SizedDict
 """
 # tests/test_generics_4.py
 
@@ -35,7 +35,7 @@ from typingkit.core._options import (
     set_global_default_runtime_options,
 )
 from typingkit.core._validators import LengthError
-from typingkit.core.dict import TypedDict, TypedDictOptions
+from typingkit.core.dict import SizedDict, SizedDictOptions
 from typingkit.core.generics import (
     RuntimeGeneric,
     clear_runtime_caches,
@@ -424,7 +424,7 @@ class TestGetRuntimeArgsDefaults:
     def test_full_args_unpack(self):
         """All args present — plain unpack."""
 
-        alias = TypedDict[Literal[2], str, int]
+        alias = SizedDict[Literal[2], str, int]
         length, key, value = get_runtime_args(alias)
         assert length == Literal[2]
         assert key is str
@@ -433,7 +433,7 @@ class TestGetRuntimeArgsDefaults:
     def test_partial_args_fills_defaults(self):
         """Only Length provided — Key and Value filled from TypeVar defaults."""
 
-        alias = TypedDict[Literal[2]]
+        alias = SizedDict[Literal[2]]
         length, key, value = get_runtime_args(alias)
         assert length == Literal[2]
         assert key is Any
@@ -441,7 +441,7 @@ class TestGetRuntimeArgsDefaults:
 
     def test_no_args_all_defaults(self):
         """No args — all defaults, including inherited Ts from RuntimeGeneric base."""
-        mapping = get_runtime_mapping(TypedDict)
+        mapping = get_runtime_mapping(SizedDict)
         # Length, Key, Value + inherited Ts from RuntimeGeneric[*Ts]
         assert len(mapping) == 4
 
@@ -463,28 +463,28 @@ class TestGetRuntimeArgsDefaults:
 
     def test_is_runtime_specialised_with_defaults(self):
 
-        assert is_runtime_specialised(TypedDict[Literal[2], str, int]) is True
+        assert is_runtime_specialised(SizedDict[Literal[2], str, int]) is True
         # TypeVars with concrete defaults are considered specialised —
         # is_runtime_specialised checks for unbound TypeVars, not unset ones.
-        assert is_runtime_specialised(TypedDict) is True
+        assert is_runtime_specialised(SizedDict) is True
 
 
-# ── TypedDict with new options ────────────────────────────────────────────────
+# ── SizedDict with new options ────────────────────────────────────────────────
 
 
 class TestTypedDictOptions:
     def test_length_validation_passes(self):
-        d = TypedDict[Literal[2], str, int]({"a": 1, "b": 2})
+        d = SizedDict[Literal[2], str, int]({"a": 1, "b": 2})
         assert len(d) == 2
 
     def test_length_validation_fails(self):
         with pytest.raises(LengthError):
-            TypedDict[Literal[2], str, int]({"a": 1})
+            SizedDict[Literal[2], str, int]({"a": 1})
 
     def test_disable_length_via_subclass_options(self):
         class LooseDict(
-            TypedDict[Literal[2], str, int],
-            options=TypedDictOptions(validate_length=False),
+            SizedDict[Literal[2], str, int],
+            options=SizedDictOptions(validate_length=False),
         ): ...
 
         # Should not raise even though length is wrong
@@ -493,7 +493,7 @@ class TestTypedDictOptions:
 
     def test_disable_all_via_scoped(self):
         with RuntimeOptions.scoped(validate=False):
-            d = TypedDict[Literal[3], str, int]({"a": 1})
+            d = SizedDict[Literal[3], str, int]({"a": 1})
         assert len(d) == 1  # no LengthError
 
     def test_options_not_global(self):
@@ -502,18 +502,18 @@ class TestTypedDictOptions:
         Length = TypeVar("Length", bound=int)
 
         class DictA(
-            TypedDict[Length, str, int],
-            options=TypedDictOptions(validate_length=False),
+            SizedDict[Length, str, int],
+            options=SizedDictOptions(validate_length=False),
         ): ...
 
-        class DictB(TypedDict[Length, str, int]): ...
+        class DictB(SizedDict[Length, str, int]): ...
 
         DictA[Literal[2]]({"x": 1})  # fine — validation disabled
         with pytest.raises(LengthError):
             DictB[Literal[2]]({"x": 1})  # still validates
 
     def test_typed_dict_options_inherits_validate(self):
-        opts = TypedDictOptions(validate=False)
+        opts = SizedDictOptions(validate=False)
         assert opts.validate is False
         assert opts.validate_length is True  # domain default preserved
 

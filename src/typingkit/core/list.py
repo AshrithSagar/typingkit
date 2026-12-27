@@ -1,5 +1,5 @@
 """
-TypedList
+SizedList
 =======
 A list subclass with runtime element-type and length enforcement.
 """
@@ -10,18 +10,29 @@ import numbers
 from collections.abc import Iterable
 from dataclasses import dataclass
 from types import GenericAlias
-from typing import Any, Callable, Literal, Self, cast, get_args, get_origin, override
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Callable,
+    Literal,
+    Self,
+    cast,
+    get_args,
+    get_origin,
+    override,
+)
 
 from typing_extensions import NoDefault, TypeVar
 
 from typingkit._compat import is_union_origin
+from typingkit._deprecated import deprecated_names
 from typingkit.core._options import RuntimeOptions
 from typingkit.core._validators import LengthError, validate_length
 from typingkit.core.generics import RuntimeGeneric, get_runtime_args, mapping_from_alias
 
 __all__ = [
-    "TypedList",
-    "TypedListOptions",
+    "SizedList",
+    "SizedListOptions",
     "ItemError",
     "LengthError",
 ]
@@ -31,12 +42,12 @@ Item = TypeVar("Item", default=Any)
 
 
 @dataclass(frozen=True)
-class TypedListOptions(RuntimeOptions):
+class SizedListOptions(RuntimeOptions):
     validate_length: bool = True
     validate_item_type: bool = True
 
 
-_DEFAULT_LIST_OPTIONS = TypedListOptions()
+_DEFAULT_LIST_OPTIONS = SizedListOptions()
 
 
 class ItemError(Exception):
@@ -86,7 +97,7 @@ def _validate_items(items: Iterable[Any], item_type: Any) -> None:
             )
 
 
-class TypedList(
+class SizedList(
     RuntimeGeneric[Length, Item],
     list[Item],
     options=_DEFAULT_LIST_OPTIONS,
@@ -96,8 +107,8 @@ class TypedList(
 
     Usage::
 
-        TypedList[Literal[3], int]([1, 2, 3])   # length + element type checked
-        TypedList[int]([1, 2, 3])               # element type only
+        SizedList[Literal[3], int]([1, 2, 3])   # length + element type checked
+        SizedList[int]([1, 2, 3])               # element type only
     """
 
     @override
@@ -115,11 +126,11 @@ class TypedList(
         length, item_type = get_runtime_args(alias)
 
         opts = self.__class__._runtime_options_
-        # Narrow to TypedListOptions for the domain-specific flag.
+        # Narrow to SizedListOptions for the domain-specific flag.
         # Falls back gracefully if a subclass switched to a plain RuntimeOptions.
-        if isinstance(opts, TypedListOptions) and opts.validate_length:
+        if isinstance(opts, SizedListOptions) and opts.validate_length:
             validate_length(self, length)
-        if isinstance(opts, TypedListOptions) and opts.validate_item_type:
+        if isinstance(opts, SizedListOptions) and opts.validate_item_type:
             _validate_items(self, item_type)
 
         # Propagate resolved types into child RuntimeGeneric instances.
@@ -144,7 +155,7 @@ class TypedList(
     @classmethod
     def full(cls, length: Length, fill_value: Item | Callable[[int], Item]) -> Self:
         """
-        Create a TypedList of ``length`` elements filled by value or factory.
+        Create a SizedList of ``length`` elements filled by value or factory.
 
         Args:
             length: number of items
@@ -158,3 +169,15 @@ class TypedList(
             data = [cast(Item, copy.deepcopy(fill_value)) for _ in range(length)]
 
         return cls(data)
+
+
+# Old names, to be removed in 0.3.0
+if TYPE_CHECKING:
+    TypedList = SizedList
+    TypedListOptions = SizedListOptions
+else:
+    __getattr__ = deprecated_names(
+        __name__,
+        globals(),
+        {"TypedList": "SizedList", "TypedListOptions": "SizedListOptions"},
+    )

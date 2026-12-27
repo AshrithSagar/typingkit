@@ -660,7 +660,7 @@ def get_runtime_args(
     - Bindings set in parent classes are visible.
     - Always returns a full-length tuple, filling PEP 696 TypeVar defaults::
 
-        length, key, value = get_runtime_args(TypedDict[Literal[2]])
+        length, key, value = get_runtime_args(SizedDict[Literal[2]])
         # -> (Literal[2], Any, Any)
 
     - TypeVarTuple expands inline::

@@ -22,7 +22,7 @@ from typingkit.core.generics import (
     get_runtime_args,
     resolve_runtime_annotation,
 )
-from typingkit.core.list import TypedList
+from typingkit.core.list import SizedList
 from typingkit.numpy._typed.ndarray import DTypeError, TypedNDArray
 
 T = TypeVar("T")
@@ -88,7 +88,7 @@ class TestTypeVarDefaults:
     def test_partially_bound_container(self) -> None:
         N = TypeVar("N", bound=int, default=int)
         Item = TypeVar("Item", default=Any)
-        alias: Any = TypedList
+        alias: Any = SizedList
         assert list(alias[N, Item][int]([1, 2])) == [1, 2]
 
 

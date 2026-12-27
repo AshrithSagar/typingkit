@@ -1,5 +1,5 @@
 """
-TypedDict
+SizedDict
 =======
 A dict subclass with runtime length enforcement.
 """
@@ -9,17 +9,18 @@ import copy
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from types import GenericAlias
-from typing import Any, Self, cast, overload, override
+from typing import TYPE_CHECKING, Any, Self, cast, overload, override
 
 from typing_extensions import TypeVar
 
+from typingkit._deprecated import deprecated_names
 from typingkit.core._options import RuntimeOptions
 from typingkit.core._validators import LengthError, validate_length
 from typingkit.core.generics import RuntimeGeneric, get_runtime_args, mapping_from_alias
 
 __all__ = [
-    "TypedDict",
-    "TypedDictOptions",
+    "SizedDict",
+    "SizedDictOptions",
     "LengthError",
 ]
 
@@ -31,14 +32,14 @@ IMMUTABLES = (int, float, str, bool, tuple, frozenset, bytes, type(None))
 
 
 @dataclass(frozen=True)
-class TypedDictOptions(RuntimeOptions):
+class SizedDictOptions(RuntimeOptions):
     validate_length: bool = True
 
 
-_DEFAULT_DICT_OPTIONS = TypedDictOptions()
+_DEFAULT_DICT_OPTIONS = SizedDictOptions()
 
 
-class TypedDict(
+class SizedDict(
     RuntimeGeneric[Length, Key, Value],
     dict[Key, Value],
     options=_DEFAULT_DICT_OPTIONS,
@@ -48,8 +49,8 @@ class TypedDict(
 
     Usage::
 
-        TypedDict[Literal[2], str, int]({"a": 1, "b": 2})  # length checked
-        TypedDict[int, str, int]({"a": 1})                 # unconstrained length
+        SizedDict[Literal[2], str, int]({"a": 1, "b": 2})  # length checked
+        SizedDict[int, str, int]({"a": 1})                 # unconstrained length
     """
 
     @override
@@ -59,9 +60,9 @@ class TypedDict(
         length, _key, _value = get_runtime_args(alias)
 
         opts = self.__class__._runtime_options_
-        # Narrow to TypedDictOptions for the domain-specific flag.
+        # Narrow to SizedDictOptions for the domain-specific flag.
         # Falls back gracefully if a subclass switched to a plain RuntimeOptions.
-        if isinstance(opts, TypedDictOptions) and opts.validate_length:
+        if isinstance(opts, SizedDictOptions) and opts.validate_length:
             validate_length(self, length)
 
         # Propagate resolved types into child RuntimeGeneric instances.
@@ -116,7 +117,7 @@ class TypedDict(
         length: Length | None = None,
     ) -> Self:
         """
-        Create a TypedDict of ``length`` items.
+        Create a SizedDict of ``length`` items.
 
         Args:
             keys: iterable of keys OR key factory (index -> key)
@@ -153,3 +154,15 @@ class TypedDict(
                 data = {key: cast(Value, copy.deepcopy(fill_value)) for key in key_list}
 
         return cls(data)
+
+
+# Old names, to be removed in 0.3.0
+if TYPE_CHECKING:
+    TypedDict = SizedDict
+    TypedDictOptions = SizedDictOptions
+else:
+    __getattr__ = deprecated_names(
+        __name__,
+        globals(),
+        {"TypedDict": "SizedDict", "TypedDictOptions": "SizedDictOptions"},
+    )
