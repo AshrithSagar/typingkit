@@ -16,7 +16,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = ["rich>=15.0.0"]
-lint = ["ruff>=0.17.8"]
+lint = ["ruff>=0.17.8", "rumdl>=0.4.4"]
 test = ["pytest>=9.2.0", "pytest-memray>=1.11.0"]
 typecheck = [
     "basedpyright>=1.40.3",
@@ -40,6 +40,18 @@ plugins = ["typingkit.mypy_plugin"]
 
 [tool.pytest.ini_options]
 norecursedirs = ["tests/mypy_plugin"]
+
+[tool.rumdl.MD013] # Line length
+line-length = 0
+reflow = true
+reflow-mode = "sentence-per-line"
+
+[tool.rumdl.MD033] # Inline HTML
+allowed-elements = ["details", "summary"]
+
+[tool.rumdl.MD060] # Table format
+enabled = true
+style = "aligned"
 
 [tool.uv]
 default-groups = "all"
