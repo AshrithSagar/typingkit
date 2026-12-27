@@ -101,16 +101,16 @@ class _RuntimeValidatedDescriptor:
     """
 
     __slots__: tuple[str, ...] = ()
-    _KEY: str = "__runtime_validated__"
+    KEY: str = "__runtime_validated__"
 
     def __get__(self, obj: Any, objtype: type | None = None) -> bool:
         if obj is None:
             return self  # type: ignore[return-value]  # pyright: ignore[reportReturnType]
-        val = obj.__dict__.get(self._KEY, _NOT_SET)
+        val = obj.__dict__.get(self.KEY, _NOT_SET)
         return val is not _NOT_SET and bool(val)
 
     def __set__(self, obj: Any, value: bool) -> None:
-        obj.__dict__[self._KEY] = value
+        obj.__dict__[self.KEY] = value
 
 
 # ── Mapping construction ──────────────────────────────────────────────────────
@@ -522,7 +522,8 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
         """
         if self._runtime_validated:
             return
-        self._runtime_validated = True
+        flags = vars(self)  # Frozen dataclasses don't allow setting attributes
+        flags[_RuntimeValidatedDescriptor.KEY] = True
 
         try:
             opts = self.__runtime_generic_options__()
@@ -537,7 +538,8 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
                     mapping_from_alias(alias, type(self))
                 )
         except BaseException:
-            self._runtime_validated = False  # So that it is checked again next time
+            # So that it is checked again next time
+            flags[_RuntimeValidatedDescriptor.KEY] = False
             raise
 
     def __runtime_generic_propagate_children__(self, mapping: dict[Any, Any]) -> None:

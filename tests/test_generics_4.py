@@ -664,3 +664,13 @@ class TestFailedChecks:
             items[Literal[2], int]([1])
         with pytest.raises(ItemError):
             items[Literal[1], int](["a"])
+
+    def test_frozen_dataclass(self):
+        @dataclass(frozen=True)
+        class Frozen(RuntimeGeneric[N]):
+            items: SizedList[N, int]
+
+        frozen: Any = Frozen
+        assert frozen[Literal[1]](SizedList([1])).items == [1]
+        with pytest.raises(LengthError):
+            frozen[Literal[2]](SizedList([1]))
