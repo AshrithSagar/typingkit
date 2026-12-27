@@ -14,7 +14,7 @@ from here.
 """
 # src/typingkit/torch.py
 
-from typing import TYPE_CHECKING, Any, Generic, Self
+from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 import torch  # type: ignore[import-not-found, unused-ignore]  # pyright: ignore[reportMissingImports]
@@ -47,8 +47,9 @@ __all__ = [
 
 
 if TYPE_CHECKING:
+    from typingkit.numpy._typed._static_torch import StaticTensor  # pyright: ignore[reportMissingModuleSource]
 
-    class TypedTensor(torch.Tensor, Generic[_ShapeT_co, _DTypeT_co]):  # type: ignore[misc, unused-ignore]  # pyright: ignore[reportUntypedBaseClass]
+    class TypedTensor(StaticTensor[_ShapeT_co, _DTypeT_co]):
         """A ``torch.Tensor`` with a shape and dtype."""
 
         def __new__(cls, tensor: torch.Tensor, /) -> Self: ...

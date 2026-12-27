@@ -5,6 +5,7 @@ Changes that may break code are marked with **Breaking**.
 
 ## 0.2.24
 
+- Type checkers follow the shapes of a `TypedTensor` through [operations of PyTorch](docs/pytorch-and-jax.md#type-checkers).
 - Type checkers follow shapes through `@` with 3 dimensions, which are stacks of matrices.
 
 ## 0.2.23

@@ -62,6 +62,7 @@ Use `np.dtype[np.floating]` or `np.dtype[np.integer]` to accept any float or int
 
 For PyTorch and JAX, use `TypedTensor` from `typingkit.torch` and `TypedArray` from `typingkit.jax` in the same way.
 They check a tensor and return that same object.
+Type checkers follow shapes through operations on them, as they do for `TypedNDArray`.
 Dtypes are NumPy's: `np.dtype[np.float32]` for `torch.float32`.
 
 ## Containers

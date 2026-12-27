@@ -55,6 +55,32 @@ Linear()(torch.ones(3), torch.ones(2, 3))  # Passes
 Linear()(torch.ones(4), torch.ones(2, 3))  # Raises: DimensionError
 ```
 
+## Type checkers
+
+Mypy and Pyright follow the shapes of a `TypedTensor` through operations on it:
+
+```python
+from typing import reveal_type
+
+a = TypedTensor[tuple[Literal[2], Literal[3]], np.dtype[np.float32]](torch.ones(2, 3))
+
+reveal_type(a * 2 + a)  # TypedTensor[tuple[Literal[2], Literal[3]], dtype[float32]]
+reveal_type(a @ a.T)  # TypedTensor[tuple[Literal[2], Literal[2]], dtype[float32]]
+reveal_type(a.mean(dim=0))  # TypedTensor[tuple[Literal[3]], dtype[float32]]
+reveal_type(a.unsqueeze(0).softmax(dim=-1))  # TypedTensor[tuple[Literal[1], Literal[2], Literal[3]], ...]
+```
+
+They report products of sizes that can't match, such as `a @ a`.
+The [table for NumPy](../USAGE.md#shapes-in-type-checkers) applies here too, with these differences:
+
+- Reductions without a `dim` give a tensor with the shape `()`.
+- `max`, `min` and `median` with a `dim` give both `values` and `indices` a shape.
+- The shape also stays known through `clone`, `detach`, `to`, `float`, `exp`, `relu`, `softmax` and others like them.
+- `reshape` and `view` only tell the number of dimensions.
+
+Anything else gives a plain `torch.Tensor`: functions such as `torch.cat`, indexing, modules, or an operation with a plain tensor.
+Wrap the result in the type you expect, which also checks it.
+
 ## Dtypes
 
 PyTorch has no types for its dtypes, so use those of NumPy: `np.dtype[np.float32]` stands for `torch.float32`.
@@ -91,5 +117,5 @@ Under `jax.vmap`, it sees the shape of one example.
 
 - `torch.compile` runs the check, but outside of the compiled code, so `fullgraph=True` raises an error.
   Check the tensors around the compiled function instead, as in `enforce_shapes(torch.compile(f, fullgraph=True))`.
-- Type checkers know the shape of what `Points(x)` returns, but not of the results of operations on it.
+- For JAX, type checkers know the shape of what `TypedArray[...](x)` returns, but not of the results of operations on it.
   Wrap those again.

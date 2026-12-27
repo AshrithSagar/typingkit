@@ -83,11 +83,17 @@ jobs:
         with:
           python-version: "3.13"
 
-      - run: uv sync --locked --no-default-groups --group dev --group test
+      - run: uv sync --locked
 
       # Not in the lock file, as few need them. This PyTorch has no GPU libraries.
       - run: |
           uv pip install torch --index-url https://download.pytorch.org/whl/cpu
           uv pip install jax
 
-      - run: uv run --no-sync pytest tests/test_torch_1.py tests/test_jax_1.py tests/test_docs.py
+      - run: uv run --no-sync pytest tests/test_torch_1.py tests/test_jax_1.py tests/test_docs.py tests/other_libraries
+
+      - name: Types
+        if: ${{ !cancelled() }}
+        run: |
+          uv run --no-sync mypy src tests/other_libraries
+          uv run --no-sync pyright src tests/other_libraries
