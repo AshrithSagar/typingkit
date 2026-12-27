@@ -60,6 +60,10 @@ matvec(a, TypedNDArray(np.ones(4)))  # Raises: DimensionError
 `@enforce_shapes` also checks dtypes, `Sized` containers, dataclasses, tuples of these, and `X | None`, in parameters and return values.
 Use `np.dtype[np.floating]` or `np.dtype[np.integer]` to accept any float or integer.
 
+For PyTorch and JAX, use `TypedTensor` from `typingkit.torch` and `TypedArray` from `typingkit.jax` in the same way.
+They check a tensor and return that same object.
+Dtypes are NumPy's: `np.dtype[np.float32]` for `torch.float32`.
+
 ## Containers
 
 ```python

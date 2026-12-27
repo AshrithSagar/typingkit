@@ -426,6 +426,7 @@ class AliasInfo:
         "prepared",
         "checks_bare_calls",
         "is_within_bounds",
+        "call",
     )
 
     def __init__(
@@ -435,6 +436,8 @@ class AliasInfo:
         self.args: tuple[Any, ...] = args
         self.mapping: dict[Any, Any] = mapping
         self.prepared: dict[str, Any] = {}
+        # What calling the alias does instead of making an object, if anything
+        self.call: Any = getattr(origin, "__runtime_generic_call__", None)
         self.is_within_bounds: bool = False  # Until that is checked
         self.checks_bare_calls: bool = "_runtime_checked_bare_" in vars(origin)
 
@@ -533,7 +536,9 @@ def is_specialised(annotation: Any, base: type | tuple[type, ...]) -> bool:
 
 def describes(cls: type, value: Any) -> bool:
     """Whether ``value`` is a ``cls``, or the builtin or plain array that it extends."""
-    return isinstance(value, cls) or issubclass(cls, type(value))
+    if isinstance(value, cls) or issubclass(cls, type(value)):
+        return True
+    return issubclass(cls, RuntimeGeneric) and cls.__runtime_generic_stands_for__(value)
 
 
 # ── Bounds ────────────────────────────────────────────────────────────────────
@@ -591,7 +596,10 @@ def typevar_bound(typevar: Any) -> Any:
     return Any if typevar.__bound__ is None else typevar.__bound__
 
 
-def _check_bounds(info: AliasInfo) -> None:
+def check_bounds(info: AliasInfo) -> None:
+    """Raise ``TypeError`` for a type argument that its TypeVar doesn't allow."""
+    if info.is_within_bounds:
+        return
     for typevar, arg in info.mapping.items():
         if not isinstance(typevar, TypeVar):
             continue
@@ -726,7 +734,7 @@ def _wrap_constructor(cls: Any) -> None:
             return
         info = alias_info(alias)
         if not info.is_within_bounds:
-            _check_bounds(info)
+            check_bounds(info)
         typevars = _runtime_typevar_ctx.set(info.mapping)
         try:
             init(self, args, kwargs)
@@ -863,6 +871,14 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
             return cast(Any, cls)(value)
         raise TypeError(f"expected {cls.__name__!r}, got {type(value).__name__!r}")
 
+    # Called with the alias and the arguments, instead of making an object
+    __runtime_generic_call__: Any = None
+
+    @classmethod
+    def __runtime_generic_stands_for__(cls, value: Any) -> bool:
+        """Whether annotations with this class are for ``value``, of another class."""
+        return False
+
     def __runtime_generic_sizes__(
         self, alias: GenericAlias
     ) -> Iterable[tuple[Any, int]]:
@@ -987,12 +1003,15 @@ class _RuntimeGenericAlias(GenericAlias):
         info = alias_info(self)
         origin = info.origin
 
+        if info.call is not None:
+            return info.call(self, *args, **kwargs)
+
         opts = RuntimeOptions.resolve(_get_class_options(origin))
         if not opts.validate:
             return super().__call__(*args, **kwargs)  # type: ignore[misc]  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType, reportAttributeAccessIssue]
 
         if not info.is_within_bounds:
-            _check_bounds(info)
+            check_bounds(info)
         # So that the constructor leaves the checks to this, see ``_check_bare_calls``
         constructing_token = (
             _constructing_ctx.set(origin) if info.checks_bare_calls else None

@@ -32,18 +32,25 @@ uv run python tests/mypy_plugin/test_mypy_plugin_logic.py
 uv run mypy tests/mypy_plugin/test_mypy_plugin_expected.py
 ```
 
+The tests of `typingkit.torch` and `typingkit.jax` are skipped unless those are installed:
+
+```shell
+uv run --with torch --with jax pytest tests/test_torch_1.py tests/test_jax_1.py
+```
+
 ## Where things are
 
-| Path                                     | Contents                                                            |
-| ---------------------------------------- | ------------------------------------------------------------------- |
-| `src/typingkit/core/generics.py`         | `RuntimeGeneric`, which everything else builds on                   |
-| `src/typingkit/core/_options.py`         | `RuntimeOptions` and `scoped()`                                     |
-| `src/typingkit/core/`                    | The `Sized` containers, one file each, and their shared `_` modules |
-| `src/typingkit/numpy/_typed/`            | `TypedNDArray`, `enforce_shapes` and dimension operators            |
-| `src/typingkit/numpy/_typed/_static.pyi` | What type checkers see for operations on arrays                     |
-| `src/typingkit/numpy/dims.py`            | The public dimension operators                                      |
-| `src/typingkit/_compat.py`               | Differences between Python versions                                 |
-| `src/typingkit/mypy_plugin.py`           | Experimental. Don't extend it, or make features depend on it        |
+| Path                                     | Contents                                                                    |
+| ---------------------------------------- | --------------------------------------------------------------------------- |
+| `src/typingkit/core/generics.py`         | `RuntimeGeneric`, which everything else builds on                           |
+| `src/typingkit/core/_options.py`         | `RuntimeOptions` and `scoped()`                                             |
+| `src/typingkit/core/`                    | The `Sized` containers, one file each, and their shared `_` modules         |
+| `src/typingkit/numpy/_typed/`            | `TypedNDArray`, `enforce_shapes` and dimension operators                    |
+| `src/typingkit/numpy/_typed/_static.pyi` | What type checkers see for operations on arrays                             |
+| `src/typingkit/torch.py`, `jax.py`       | Checks for tensors of other libraries. They share `numpy/_typed/_arrays.py` |
+| `src/typingkit/numpy/dims.py`            | The public dimension operators                                              |
+| `src/typingkit/_compat.py`               | Differences between Python versions                                         |
+| `src/typingkit/mypy_plugin.py`           | Experimental. Don't extend it, or make features depend on it                |
 
 `X[int](...)` works through `RuntimeGeneric.__class_getitem__`, which returns an alias.
 Calling the alias creates the object, then calls its `__runtime_generic_validate__`.

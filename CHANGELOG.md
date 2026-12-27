@@ -3,6 +3,10 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
+## 0.2.22
+
+- Add `typingkit.torch` and `typingkit.jax`, which check [PyTorch tensors and JAX arrays](docs/pytorch-and-jax.md).
+
 ## 0.2.21
 
 - **Breaking:** a class that gives type arguments to the one it extends is checked against them when called without any.

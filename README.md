@@ -91,6 +91,7 @@ Operations on it give the same results, and it works in other libraries that tak
 See [USAGE.md](USAGE.md) for more details, and these guides:
 
 - [Runtime generics](docs/runtime-generics.md): make your own classes check their type arguments
+- [PyTorch and JAX](docs/pytorch-and-jax.md): the same checks for their tensors and arrays
 - [Limitations](docs/limitations.md): what isn't checked, and what to do about it
 - [Changelog](CHANGELOG.md)
 

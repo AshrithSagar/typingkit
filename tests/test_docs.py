@@ -42,6 +42,15 @@ SKILL = "src/typingkit/.agents/skills/typingkit/SKILL.md"
 GUIDES = ["docs/runtime-generics.md", "docs/limitations.md"]
 
 
+OTHER_LIBRARIES = "docs/pytorch-and-jax.md"
+
+
+def test_examples_with_other_libraries() -> None:
+    pytest.importorskip("torch")
+    pytest.importorskip("jax")
+    test_examples(OTHER_LIBRARIES)
+
+
 @pytest.mark.parametrize("name", ["README.md", "USAGE.md", *GUIDES, SKILL])
 def test_examples(name: str) -> None:
     examples = list(_examples((ROOT / name).read_text(encoding="utf-8")))

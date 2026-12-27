@@ -41,6 +41,7 @@ from typingkit.core.generics import (
     union_members,
     unwrap_annotation,
 )
+from typingkit.numpy._typed._arrays import ArrayCheck
 from typingkit.numpy._typed._sizes import class_sizes, method_sizes
 from typingkit.numpy._typed.dimexpr import (
     DimExpr,
@@ -87,7 +88,7 @@ def _extract_shape_dims(annotation: Any) -> tuple[Any, ...] | None:
         return None
 
     # Other generic classes may have a shape too, but only if it is written as one
-    is_array = isinstance(origin, type) and issubclass(origin, np.ndarray)
+    is_array = isinstance(origin, type) and issubclass(origin, (np.ndarray, ArrayCheck))
     if not is_array and get_origin(unwrap_annotation(args[0])) is not tuple:
         return None
 
@@ -112,6 +113,7 @@ class _Checked:
         "origin",
         "has_options",
         "is_container",
+        "is_array_check",
         "shape",
         "dtype",
         "items",
@@ -130,6 +132,7 @@ class _Checked:
         # Not for np.ndarray
         self.has_options: bool = is_specialised(annotation, RuntimeGeneric)
         self.is_container: bool = _is_container(annotation)
+        self.is_array_check: bool = is_specialised(annotation, ArrayCheck)
         # Of an array
         self.shape: ShapeSpec | None = None
         self.dtype: DTypeSpec | None = None
@@ -346,6 +349,8 @@ class _Call:
             if check_dtype and checked.dtype:
                 if isinstance(value, (np.ndarray, np.generic)):
                     checked.dtype.validate(cast(np.ndarray, value).dtype)
+                elif checked.is_array_check and describes(checked.origin, value):
+                    checked.dtype.validate(checked.origin._numpy_dtype(value))
             if check_shape:
                 spec.validate(shape)
         except Exception as error:

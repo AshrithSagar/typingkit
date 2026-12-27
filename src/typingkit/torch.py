@@ -1,0 +1,91 @@
+"""
+Typed PyTorch
+=======
+Checks the shapes and dtypes of PyTorch tensors::
+
+    Points = TypedTensor[tuple[N, Literal[2]], np.dtype[np.float32]]
+
+    points = Points(torch.zeros(5, 2))  # Passes, and is the same torch.Tensor
+    Points(torch.zeros(5, 3))  # ShapeError
+
+PyTorch has no types for its dtypes, so these are NumPy's: ``np.dtype[np.float32]`` stands
+for ``torch.float32``. For ``torch.bfloat16``, which NumPy doesn't have, use ``bfloat16``
+from here.
+"""
+# src/typingkit/torch.py
+
+from typing import TYPE_CHECKING, Any, Generic, Self
+
+import numpy as np
+import torch  # type: ignore[import-not-found, unused-ignore]  # pyright: ignore[reportMissingImports]
+
+from typingkit.numpy import (
+    DimensionError,
+    DTypeError,
+    NDArrayOptions,
+    RankError,
+    ShapeError,
+    enforce_shapes,
+)
+from typingkit.numpy._typed._arrays import (
+    ArrayCheck,
+    OtherDType,
+    _DTypeT_co,
+    _ShapeT_co,
+)  # pyright: ignore[reportPrivateUsage]
+
+__all__ = [
+    "TypedTensor",
+    "bfloat16",
+    "enforce_shapes",
+    "NDArrayOptions",
+    "ShapeError",
+    "RankError",
+    "DimensionError",
+    "DTypeError",
+]
+
+
+if TYPE_CHECKING:
+
+    class TypedTensor(torch.Tensor, Generic[_ShapeT_co, _DTypeT_co]):  # type: ignore[misc, unused-ignore]  # pyright: ignore[reportUntypedBaseClass]
+        """A ``torch.Tensor`` with a shape and dtype."""
+
+        def __new__(cls, tensor: torch.Tensor, /) -> Self: ...
+
+    class bfloat16(np.floating[Any]):
+        """Stands for ``torch.bfloat16``, as in ``np.dtype[bfloat16]``."""
+
+else:
+
+    class bfloat16(np.floating):
+        """Stands for ``torch.bfloat16``, as in ``np.dtype[bfloat16]``."""
+
+    _NAMES = (
+        "bool uint8 uint16 uint32 uint64 int8 int16 int32 int64"
+        " float16 float32 float64 complex64 complex128"
+    ).split()
+    _DTYPES = {
+        getattr(torch, name): OtherDType(
+            f"torch.{name}", getattr(np, name), np.dtype(name)
+        )
+        for name in _NAMES
+        if hasattr(torch, name)
+    }
+    _DTYPES[torch.bfloat16] = OtherDType("torch.bfloat16", bfloat16)
+
+    class TypedTensor(ArrayCheck[_ShapeT_co, _DTypeT_co]):
+        """
+        Checks a ``torch.Tensor``, and returns it::
+
+            TypedTensor[tuple[Literal[3]], np.dtype[np.float32]](torch.zeros(3))
+        """
+
+        _array_type_: Any = torch.Tensor
+
+        @classmethod
+        def _numpy_dtype(cls, array: Any) -> Any:
+            dtype = _DTYPES.get(array.dtype)
+            if dtype is None:  # Such as the quantized ones
+                dtype = _DTYPES[array.dtype] = OtherDType(str(array.dtype), np.generic)
+            return dtype
