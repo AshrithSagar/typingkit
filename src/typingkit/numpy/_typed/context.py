@@ -133,21 +133,19 @@ class _Checked:
     """A parameter or return value to check, with what its annotation says."""
 
     __slots__: tuple[str, ...] = (
-        "where",
         "annotation",
         "union",
         "is_container",
         "shape_dims",
     )
 
-    def __init__(self, annotation: Any, where: str) -> None:
+    def __init__(self, annotation: Any) -> None:
         annotation = unwrap_annotation(annotation)
         members: list[Any] = []
         if is_union_origin(get_origin(annotation)):
             members = union_members(annotation)
             if len(members) == 1:  # X | None is like X, as None is never checked
                 annotation = members[0]
-        self.where: str = where
         self.annotation: Any = annotation
         self.is_container: bool = _is_container(annotation)
         self.shape_dims: tuple[Any, ...] | None = (
@@ -156,7 +154,7 @@ class _Checked:
         # The types in a union that can be checked
         self.union: tuple[_Checked, ...] | None = None
         if len(members) > 1:
-            checked = [_Checked(member, where) for member in members]
+            checked = [_Checked(member) for member in members]
             self.union = tuple(member for member in checked if member.is_checkable)
 
     @property
@@ -201,12 +199,12 @@ class _Function:
         self.parameters: dict[str, tuple[_Checked, Any]] = {}
         for p in parameters:
             if p.name in hints and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
-                checked = _Checked(hints[p.name], f"parameter `{p.name}`")
+                checked = _Checked(hints[p.name])
                 if checked.is_checkable:
                     default = None if p.default is p.empty else p.default
                     self.parameters[p.name] = checked, default
         self.result: _Checked | None = (
-            _Checked(hints["return"], "return value") if "return" in hints else None
+            _Checked(hints["return"]) if "return" in hints else None
         )
 
     def check_arguments(
@@ -214,7 +212,7 @@ class _Function:
     ) -> None:
         arguments = dict(zip(self.positional, args)) | kwargs
         for name, (checked, default) in self.parameters.items():
-            call.check(arguments.get(name, default), checked)
+            call.check(arguments.get(name, default), checked, f"parameter `{name}`")
 
 
 class _Call:
@@ -251,18 +249,22 @@ class _Call:
             self.class_context.update(before)
             raise
 
-    def check(self, value: Any, checked: _Checked) -> None:
+    def check(self, value: Any, checked: _Checked, where: str) -> None:
         """Check ``value`` against its annotation, and bind the TypeVars in that."""
         member = checked.member_for(value)
         if member is None:
             return
         if member.is_container:
-            self._check_container(value, member)
+            self._check_container(value, member, where)
         elif member.shape_dims is not None and hasattr(value, "shape"):
-            self._check_array(value, member, member.shape_dims)
+            self._check_array(value, member, member.shape_dims, where)
 
     def _check_array(
-        self, value: Any, checked: _Checked, shape_dims: tuple[Any, ...]
+        self,
+        value: Any,
+        checked: _Checked,
+        shape_dims: tuple[Any, ...],
+        where: str,
     ) -> None:
         check_shape, check_dtype = _enabled_checks(checked.annotation)
         shape = value.shape
@@ -273,12 +275,12 @@ class _Call:
                 # Literal, int, rank, repeated TypeVar
                 _validate_shape(shape_dims, shape)
         except Exception as error:
-            self._add_note(error, checked)
+            self._add_note(error, where)
             raise
         if check_shape:
-            self._bind(zip(shape_dims, shape), checked.where, DimensionError)
+            self._bind(zip(shape_dims, shape), where, DimensionError)
 
-    def _check_container(self, value: Any, checked: _Checked) -> None:
+    def _check_container(self, value: Any, checked: _Checked, where: str) -> None:
         annotation = checked.annotation
         try:
             view = get_origin(annotation).__runtime_generic_view__(value)
@@ -290,14 +292,14 @@ class _Call:
         try:
             view.__runtime_generic_validate__(annotation)
         except Exception as error:
-            self._add_note(error, checked)
+            self._add_note(error, where)
             raise
         if getattr(options, "validate_length", True):
             sizes = view.__runtime_generic_sizes__(annotation)
-            self._bind(sizes, checked.where, SizeError)
+            self._bind(sizes, where, SizeError)
 
-    def _add_note(self, error: Exception, checked: _Checked) -> None:
-        error.add_note(f"In {self.func_name}(...), {checked.where}")
+    def _add_note(self, error: Exception, where: str) -> None:
+        error.add_note(f"In {self.func_name}(...), {where}")
 
     def _bind(
         self,
@@ -409,7 +411,7 @@ def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
             _active_class_context.reset(class_token)
 
         if checks.result is not None:
-            call.run(call.check, result, checks.result)
+            call.run(call.check, result, checks.result, "return value")
 
         return result
 
