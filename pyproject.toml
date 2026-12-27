@@ -41,6 +41,10 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = ["numpy>=2.2", "rich>=15.0.0"]
+docs = [
+    "mkdocstrings-python>=2",
+    "zensical>=0.1.8",
+]
 lint = ["ruff>=0.17.8", "rumdl>=0.4.4"]
 test = [
     "hypothesis>=6.179.0",

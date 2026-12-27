@@ -6,7 +6,7 @@ Python strong typing suite, along with Typed NumPy: Static shape typing and runt
 
 > [!WARNING]
 > Experimental & WIP.
-> See [USAGE.md](USAGE.md) for more details.
+> See the [documentation](https://ashrithsagar.github.io/typingkit/) for more details.
 
 ## Installation
 
@@ -92,16 +92,11 @@ v6 = Vector[Literal[3, 4]]([4, 5, 6, 7])  # Passes
 Apart from the checks, a `TypedNDArray` is a drop-in replacement for a NumPy array.
 Operations on it give the same results, and it works in other libraries that take arrays.
 
-See [USAGE.md](USAGE.md) for more details, and these guides:
-
-- [Runtime generics](docs/runtime-generics.md): make your own classes check their type arguments
-- [PyTorch and JAX](docs/pytorch-and-jax.md): the same checks for their tensors and arrays
-- [Limitations](docs/limitations.md): what isn't checked, and what to do about it
-- [Changelog](CHANGELOG.md)
+See the [documentation](https://ashrithsagar.github.io/typingkit/) for more, such as [containers](https://ashrithsagar.github.io/typingkit/containers/), [PyTorch and JAX](https://ashrithsagar.github.io/typingkit/pytorch-and-jax/), and [what isn't checked](https://ashrithsagar.github.io/typingkit/limitations/).
 
 ### With coding agents
 
-The package includes a [skill](src/typingkit/.agents/skills/typingkit/SKILL.md) that teaches coding agents to use it.
+The package includes a [skill](https://github.com/AshrithSagar/typingkit/blob/main/src/typingkit/.agents/skills/typingkit/SKILL.md) that teaches coding agents to use it.
 To add it to your project, run this where typingkit is installed:
 
 ```shell
@@ -112,4 +107,4 @@ For Claude Code, add `--claude`.
 
 ## License
 
-This project falls under the [MIT License](LICENSE).
+This project falls under the [MIT License](https://github.com/AshrithSagar/typingkit/blob/main/LICENSE).

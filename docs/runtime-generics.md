@@ -146,4 +146,4 @@ From strongest to weakest, options come from:
 ## See also
 
 - [Limitations](limitations.md) lists what isn't checked.
-- [USAGE.md](../USAGE.md) covers the arrays and containers.
+- [Arrays](arrays.md) and [Containers](containers.md) cover what is built on this.

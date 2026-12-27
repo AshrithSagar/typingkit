@@ -468,6 +468,7 @@ def _get_instance_class_context(
 def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
     """
     Decorator to automatically validate TypeVar shape bindings.
+
     - Works on methods and on plain functions
     - Checks arrays, ``Sized`` containers and dataclasses, which may share sizes
     - Class-level TypeVars (from Generic[T]) are bound per-instance, persist across calls

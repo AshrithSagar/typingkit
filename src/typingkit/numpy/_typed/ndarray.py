@@ -14,7 +14,7 @@ rather than a normal ``__new__`` / ``__init__`` chain, the standard
 
 Instead the bridge is ``__array_finalize__``, which numpy guarantees to call
 after 'every' ``.view()`` — including the one triggered during a specialised
-``TypedNDArray[...]()`` call::
+``TypedNDArray[...]()`` call:
 
     _RuntimeGenericAlias.__call__
         resolves effective RuntimeOptions
@@ -151,27 +151,12 @@ class NDArrayOptions(RuntimeOptions):
     """
     Per-class options for ``TypedNDArray``.
 
-    Inherits ``validate`` (master switch) and ``propagate`` from
-    ``RuntimeOptions``, and adds::
-
-        validate_shape : bool
-            Check ``self.shape`` against the ``_ShapeT_co`` type argument.
-            Default: ``True``.
-
-        validate_dtype : bool
-            Check ``self.dtype`` against the ``_DTypeT_co`` type argument.
-            Default: ``True``.
-
-    Examples::
-
-        # Disable shape checking for a subclass
-        class LooseArray(TypedNDArray[tuple[Any], np.dtype[np.float64]],
-                         options=NDArrayOptions(validate_shape=False)):
-            ...
-
-        # Disable all validation for a hot-path scope
-        with RuntimeOptions.scoped(validate=False):
-            arr = TypedNDArray[tuple[Literal[3]]]([1, 2, 3])
+    Attributes
+    ----------
+    validate_shape : bool
+        Whether to check the shape.
+    validate_dtype : bool
+        Whether to check the dtype.
     """
 
     validate_shape: bool = True
@@ -488,24 +473,24 @@ class TypedNDArray(  # type: ignore[type-var]
     Generic ``numpy.ndarray`` subclass with static shape typing and runtime
     shape/dtype validation.
 
-    Specialise with a shape tuple and an optional dtype::
+    Specialise with a shape tuple and an optional dtype:
 
         Array3x4   = TypedNDArray[tuple[Literal[3], Literal[4]]]
         IntArray3  = TypedNDArray[tuple[Literal[3]], np.dtype[np.int32]]
 
-    Calling the specialised alias constructs and validates the array::
+    Calling the specialised alias constructs and validates the array:
 
         arr = Array3x4([[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]])
         # ShapeError raised if shape doesn't match
 
-    Disabling validation for a subclass::
+    Disabling validation for a subclass:
 
         class UncheckedArray(TypedNDArray[tuple[Any], np.dtype[np.float64]],
                              options=NDArrayOptions(validate_shape=False,
                                                     validate_dtype=False)):
             ...
 
-    Temporarily disabling validation::
+    Temporarily disabling validation:
 
         with RuntimeOptions.scoped(validate=False):
             arr = IntArray3([1, 2, 3])

@@ -115,4 +115,4 @@ Batch(TypedNDArray(np.zeros((4, 2))), TypedNDArray(np.zeros(5)))  # Raises: Size
 
 Errors come from `typingkit.core` (`LengthError`, `ItemError`, `SizeError`) and `typingkit.numpy` (`ShapeError`, `RankError`, `DimensionError`, `DTypeError`).
 
-See the [full guide](https://github.com/AshrithSagar/typingkit/blob/main/USAGE.md) for more.
+See the [full guide](https://ashrithsagar.github.io/typingkit/) for more.

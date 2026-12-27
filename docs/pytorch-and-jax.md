@@ -57,7 +57,7 @@ Linear()(torch.ones(4), torch.ones(2, 3))  # Raises: DimensionError
 
 ## Type checkers
 
-Mypy and Pyright follow the shapes of a `TypedTensor` or `TypedArray` through operations on it:
+Type checkers follow the shapes of a `TypedTensor` or `TypedArray` through operations on it:
 
 ```python
 from typing import reveal_type
@@ -71,7 +71,7 @@ reveal_type(a.unsqueeze(0).softmax(dim=-1))  # TypedTensor[tuple[Literal[1], Lit
 ```
 
 They report products of sizes that can't match, such as `a @ a`.
-The [table for NumPy](../USAGE.md#shapes-in-type-checkers) applies here too, with these differences:
+The [table for NumPy](type-checkers.md#shapes-in-type-checkers) applies here too, with these differences:
 
 - Reductions without a `dim` or `axis` give a tensor with the shape `()`.
 - In PyTorch, `max`, `min` and `median` with a `dim` give both `values` and `indices` a shape.

@@ -1,0 +1,173 @@
+# Containers
+
+`typingkit.core` has containers that check their length and item types.
+Each one is a subclass of its builtin, except `SizedFrozenDict`.
+
+| Type                                  | Builtin                                                        |
+| ------------------------------------- | -------------------------------------------------------------- |
+| `SizedList[Length, Item]`             | `list`                                                         |
+| `SizedTuple[Length, Item]`            | `tuple`                                                        |
+| `SizedDict[Length, Key, Value]`       | `dict`                                                         |
+| `SizedDeque[Length, Item]`            | `collections.deque`                                            |
+| `SizedSet[Length, Item]`              | `set`                                                          |
+| `SizedFrozenSet[Length, Item]`        | `frozenset`                                                    |
+| `SizedFrozenDict[Length, Key, Value]` | A read-only `Mapping`, as `frozendict` is only in Python 3.15+ |
+
+```python
+from typing import Literal
+
+from typingkit.core import SizedDict, SizedList, SizedTuple
+
+SizedList[Literal[3], int]([1, 2, 3])  # Passes
+SizedList[Literal[3], int]([1, 2])  # Raises: LengthError
+SizedList[Literal[2], int]([1, "a"])  # Raises: ItemError
+
+SizedTuple[Literal[2], int | str]([1, "a"])  # Passes
+SizedDict[Literal[1], str, int]({"a": 1})  # Passes
+SizedDict[Literal[1], str, int]({1: "a"})  # Raises: ItemError
+```
+
+Items that are builtin containers are checked inside too:
+
+```python
+SizedList[int, list[int]]([[1, 2], [3]])  # Passes
+SizedList[int, list[int]]([[1, "a"]])  # Raises: ItemError
+SizedDict[int, str, tuple[int, ...]]({"a": (1, 2)})  # Passes
+```
+
+Every item is looked at, so this takes longer for large nested data.
+Iterators, and containers other than the builtin ones, aren't looked into.
+
+## Type aliases
+
+Sizes, items, shapes and dtypes can use `type` statements, `Annotated` and `NewType`.
+
+```python
+from typing import Annotated
+
+import numpy as np
+
+from typingkit.numpy import TypedNDArray
+
+type Triple = Literal[3]
+type Name = Annotated[str, "Shown to users"]
+
+SizedList[Triple, Name](["a", "b", "c"])  # Passes
+SizedList[Triple, Name](["a"])  # Raises: LengthError
+TypedNDArray[tuple[Triple]](np.zeros(4))  # Raises: DimensionError
+```
+
+A `type` alias of a whole class works as an annotation, such as in `enforce_shapes`, but can't be called.
+To call it, make it with a plain assignment, as in `Vector = TypedNDArray[tuple[N]]`.
+
+## Changing a container
+
+The type decides which changes are allowed.
+A change that doesn't fit raises an error, and leaves the container as it was.
+
+```python
+# Any length: grows like a list, but only with the right items
+numbers = SizedList[int, int]([1, 2])
+numbers.append(3)  # Passes
+numbers.append("a")  # Raises: ItemError
+
+# Fixed length: items can be replaced, but not added or removed
+point = SizedList[Literal[2], int]([1, 2])
+point[0] = 5  # Passes
+point.append(3)  # Raises: LengthError
+
+# Without type arguments, it behaves like a list
+anything = SizedList([1, 2])
+anything.append("a")  # Passes
+```
+
+Type checkers also report `append` and the other resizing methods on a list with a fixed length.
+
+## Limits on the length
+
+```python
+from typingkit.core import AtLeast, AtMost, Between
+
+NonEmpty = SizedList[AtLeast[Literal[1]], int]
+NonEmpty([1, 2])  # Passes
+NonEmpty([])  # Raises: LengthError
+
+top3 = SizedList[AtMost[Literal[3]], int]([1, 2])
+top3.append(3)  # Passes
+top3.append(4)  # Raises: LengthError
+
+SizedTuple[Between[Literal[2], Literal[4]], int]([1, 2, 3])  # Passes
+SizedTuple[Literal[2, 4], int]([1, 2, 3])  # Raises: LengthError
+```
+
+They work as array dimensions too, as in `TypedNDArray[tuple[AtLeast[Literal[1]], Literal[2]]]`.
+Type checkers treat them as `Any`, so only the runtime checks them.
+
+A `SizedDeque` with a highest length drops old items when it is full, like `deque(maxlen=...)`:
+
+```python
+from typingkit.core import SizedDeque
+
+recent = SizedDeque[AtMost[Literal[2]], int]([1, 2])
+recent.append(3)  # Passes, and drops the 1
+assert list(recent) == [2, 3]
+```
+
+## Fields that share a size
+
+Sizes that use the same TypeVar have to be equal in a dataclass that extends `SizedDataclass`.
+This needs no type arguments.
+
+```python
+from dataclasses import dataclass
+
+from typing_extensions import TypeVar
+
+from typingkit.core import SizedDataclass
+
+N = TypeVar("N", bound=int, default=int)
+
+@dataclass(frozen=True)
+class Batch(SizedDataclass[N]):
+    obs: TypedNDArray[tuple[N, Literal[2]]]
+    act: TypedNDArray[tuple[N]]
+
+obs = TypedNDArray(np.zeros((4, 2)))
+
+Batch(obs, TypedNDArray(np.zeros(4)))  # Passes, N is 4
+Batch(obs, TypedNDArray(np.zeros(5)))  # Raises: SizeError
+Batch[Literal[3]](obs, TypedNDArray(np.zeros(4)))  # Fails: N is 4, not 3
+```
+
+Fields are checked when an instance is created, not when they are set later.
+So prefer `frozen=True`, and `dataclasses.replace` to make a changed copy.
+A `__post_init__` of your own has to call `super().__post_init__()`.
+
+## Turning checks off
+
+```python
+from typingkit.core import RuntimeOptions, SizedListOptions
+
+with SizedListOptions.scoped(validate_length=False):  # For lists only
+    SizedList[Literal[3], int]([1, 2])
+
+with SizedListOptions.scoped(validate_mutation=False):  # Only check new lists
+    SizedList[Literal[2], int]([1, 2]).append(3)
+
+with RuntimeOptions.scoped(validate=False):  # For everything
+    SizedList[Literal[3], int](["a"])
+```
+
+## What checks cost
+
+A check adds a few microseconds to creating an array or a small container, or to calling a function under `enforce_shapes`.
+For arrays it doesn't depend on their size.
+Containers take longer with more items, mostly for nested ones such as `list[int]`.
+
+Two things help in a hot loop:
+
+- Make an alias once, outside of the loop, as in `Vector3 = TypedNDArray[tuple[Literal[3]]]`.
+  Subscripting the type each time makes it about 1.5 times slower.
+- Enter `scoped(validate=False)` once, around the loop.
+
+`benchmarks/run.py` in the repository times all of these.

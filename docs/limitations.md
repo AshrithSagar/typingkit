@@ -78,7 +78,7 @@ For the same reason, they can't follow shapes through `reshape` or concatenation
 
 ### NumPy functions lose the shape
 
-Operators and methods of a `TypedNDArray` have types of their own, as listed in [USAGE.md](../USAGE.md#shapes-in-type-checkers).
+Operators and methods of a `TypedNDArray` have types of their own, as listed in [Type checkers](type-checkers.md#shapes-in-type-checkers).
 Functions such as `np.exp` have those of NumPy, which don't keep the shape.
 
 ### Type checkers differ

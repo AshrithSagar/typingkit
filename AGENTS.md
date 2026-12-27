@@ -1,7 +1,7 @@
 # Working on typingkit
 
 Instructions for coding agents that change this repository.
-To write code that uses typingkit, read the [skill](src/typingkit/.agents/skills/typingkit/SKILL.md) or [USAGE.md](USAGE.md) instead.
+To write code that uses typingkit, read the [skill](src/typingkit/.agents/skills/typingkit/SKILL.md) or the [docs](docs/index.md) instead.
 
 typingkit checks generic types at runtime: array shapes and dtypes, and the length and items of containers.
 The same annotations also work in static type checkers.
@@ -15,6 +15,7 @@ uv run ruff check --select I --fix src tests benchmarks        # Sort imports
 uv run ruff format src tests benchmarks                        # Format
 uv run rumdl fmt .                                             # Format Markdown
 uv run python benchmarks/run.py                                # Time the checks
+uv run zensical serve                                          # Preview the docs site
 ```
 
 Every type checker must have no errors, and basedpyright no warnings:
@@ -73,6 +74,7 @@ uv run --with torch --with jax basedpyright src tests/other_libraries/*_static.p
 | `src/typingkit/torch.py`, `jax.py`         | Checks for tensors of other libraries. They share `numpy/_typed/_arrays.py` |
 | `src/typingkit/numpy/dims.py`              | The public dimension operators                                              |
 | `src/typingkit/_compat.py`                 | Differences between Python versions                                         |
+| `docs/`, `zensical.toml`                   | The docs site. `docs/reference/` lists each public name                     |
 | `src/typingkit/mypy_plugin.py`             | Experimental. Don't extend it, or make features depend on it                |
 
 The tests have a folder for each part, and a file for each topic:
@@ -104,6 +106,7 @@ To add a check, override that method, not `__runtime_generic_post_init__`.
   Everything else has to give the same result as without typingkit, which `tests/arrays/test_numpy_compat.py` checks for arrays.
 - Export public names in `__all__` of `typingkit.core` or `typingkit.numpy`.
   Everything else is private.
+  Add them to `docs/reference/` too, which shows their docstrings as Markdown.
 - Checks must respect `RuntimeOptions`, including `scoped()`.
 - Constructors are a hot path.
   Run the benchmarks before and after changing `generics.py`, or what it calls.
@@ -111,9 +114,9 @@ To add a check, override that method, not `__runtime_generic_post_init__`.
 ## Tests and docs
 
 - Add a test that fails without your change.
-- Python examples in `README.md`, `USAGE.md`, `docs/` and the skill run as tests, in order, in one namespace per file.
+- Python examples in `README.md`, `docs/` and the skill run as tests, in order, in one namespace per file.
   An example must raise if a comment on it says `Fails` or names an error, such as `ShapeError`.
-- When you change behaviour that users see, update `USAGE.md`, and the skill if it covers it.
+- When you change behaviour that users see, update `docs/`, and the skill if it covers it.
   Add a line to `CHANGELOG.md`, with **Breaking** if code that worked may fail.
 
 ### Static types

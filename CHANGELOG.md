@@ -7,6 +7,7 @@ Changes that may break code are marked with **Breaking**.
 
 - **Breaking:** NumPy is no longer installed by default, as `typingkit.core` works without it.
   Install `typingkit[numpy]` for `typingkit.numpy`, and `typingkit[torch]` or `typingkit[jax]` for those.
+- Add a [documentation site](https://ashrithsagar.github.io/typingkit/), with the guides and a reference.
 - Fix type checkers other than Mypy and Pyright, which reported products with a size of `int`, such as `vector @ sizes`.
   Mypy, Pyright, basedpyright, ty, Pyrefly and zuban now agree on every rule for operations.
 - Fix the static types of `TypedTensor` methods in ty and Pyrefly, where its methods `int` and `bool` hid the types of the same name.
@@ -27,7 +28,7 @@ Changes that may break code are marked with **Breaking**.
 
 ## 0.2.24
 
-- Type checkers follow the shapes of a `TypedTensor` or `TypedArray` through [operations of PyTorch and JAX](docs/pytorch-and-jax.md#type-checkers).
+- Type checkers follow the shapes of a `TypedTensor` or `TypedArray` through [operations of PyTorch and JAX](https://ashrithsagar.github.io/typingkit/pytorch-and-jax/#type-checkers).
 - Type checkers follow shapes through `@` with 3 dimensions, which are stacks of matrices.
 - Fix the static type of `x[0]`, `x.T` and others for a `TypedArray`, which had the shape of the whole array.
 
@@ -41,7 +42,7 @@ Changes that may break code are marked with **Breaking**.
 
 ## 0.2.22
 
-- Add `typingkit.torch` and `typingkit.jax`, which check [PyTorch tensors and JAX arrays](docs/pytorch-and-jax.md).
+- Add `typingkit.torch` and `typingkit.jax`, which check [PyTorch tensors and JAX arrays](https://ashrithsagar.github.io/typingkit/pytorch-and-jax/).
 
 ## 0.2.21
 
@@ -60,7 +61,7 @@ Changes that may break code are marked with **Breaking**.
 
 ## 0.2.19
 
-- Add guides to [runtime generics](docs/runtime-generics.md) and [limitations](docs/limitations.md), and this changelog.
+- Add guides to [runtime generics](https://ashrithsagar.github.io/typingkit/runtime-generics/) and [limitations](https://ashrithsagar.github.io/typingkit/limitations/), and this changelog.
 - Export `get_runtime_args`, `get_runtime_mapping`, `is_runtime_specialised` and `resolve_runtime_annotation` from `typingkit.core`.
 
 ## 0.2.18

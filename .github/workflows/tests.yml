@@ -72,6 +72,10 @@ jobs:
           uv run --no-sync pyrefly check
           uv run --no-sync zuban check src tests/arrays/test_static.py
 
+      - name: Docs
+        if: ${{ !cancelled() }}
+        run: uv run --no-sync zensical build --clean --strict
+
       - name: Mypy plugin
         if: ${{ !cancelled() }}
         run: |
