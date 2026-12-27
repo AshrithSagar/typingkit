@@ -299,6 +299,8 @@ def unwrap_annotation(tp: Any) -> Any:
 def _resolve_runtime_ctx(tp: Any) -> Any:
     """Resolve ``tp`` against the active construction-time ContextVar mapping."""
     ctx = _get_typevar_ctx(_EMPTY_CTX)
+    if not ctx:
+        return tp
 
     if isinstance(tp, TypeVar):
         return ctx.get(tp, tp)
@@ -397,20 +399,49 @@ def _walk_to_generic_anchor(
 # ── Alias-keyed caches ────────────────────────────────────────────────────────
 
 
+class AliasInfo:
+    """What an alias resolves to. Shared, so not to be changed."""
+
+    __slots__: tuple[str, ...] = ("origin", "args", "mapping")
+
+    def __init__(
+        self, origin: Any, args: tuple[Any, ...], mapping: dict[Any, Any]
+    ) -> None:
+        self.origin: Any = origin
+        self.args: tuple[Any, ...] = args
+        self.mapping: dict[Any, Any] = mapping
+
+
 @lru_cache(maxsize=1024)
-def _cached_alias_info(
-    tp: Any,
-) -> tuple[tuple[Any, ...], tuple[tuple[Any, Any], ...]]:
-    """
-    Cached MRO walk returning ``(runtime_args, mapping_items)`` for ``tp``.
-    Shared by ``get_runtime_args`` and ``get_runtime_mapping`` to pay one walk.
-    """
+def _cached_alias_info(tp: Any) -> AliasInfo:
+    """Walk the MRO to resolve ``tp``."""
     origin = get_origin(tp) or tp
     parameters: tuple[Any, ...] = getattr(origin, "__parameters__", ())
     mapping, has_tvt_value = _build_mapping(parameters, get_args(tp))
     _augment_with_inherited(origin, mapping)
     args = _walk_to_generic_anchor(origin, mapping, has_tvt_value)
-    return args, tuple(mapping.items())
+    return AliasInfo(origin, args, mapping)
+
+
+def alias_info(tp: Any) -> AliasInfo:
+    """
+    Resolve ``tp``, once per alias. Aliases of a ``RuntimeGeneric`` keep the result, as
+    looking it up means to hash them, which is slow with a ``Literal`` inside.
+    """
+    if type(tp) is not _RuntimeGenericAlias:
+        return _find_alias_info(tp)
+    info = _get_info(tp)
+    if info is None:
+        info = _find_alias_info(tp)
+        _set_info(tp, info)
+    return info
+
+
+def _find_alias_info(tp: Any) -> AliasInfo:
+    try:
+        return _cached_alias_info(tp)
+    except TypeError:  # Not hashable, or it has the wrong arguments and raises again
+        return _cached_alias_info.__wrapped__(tp)
 
 
 def mapping_from_alias(alias: Any, cls: Any) -> dict[Any, Any]:
@@ -418,12 +449,10 @@ def mapping_from_alias(alias: Any, cls: Any) -> dict[Any, Any]:
     Build a TypeVar -> type mapping from ``alias``, augmented with inherited
     bindings for ``cls``. Always returns a fresh dict (safe to mutate).
     """
-    origin = get_origin(alias) or alias
+    info = alias_info(alias)
+    origin = info.origin
     if origin is cls:
-        try:
-            return dict(_cached_alias_info(alias)[1])
-        except TypeError:
-            pass  # unhashable alias — fall through
+        return info.mapping.copy()
 
     parameters: tuple[Any, ...] = getattr(origin, "__parameters__", ())
     mapping, _ = _build_mapping(parameters, get_args(alias))
@@ -556,7 +585,7 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
         alias = _runtime_alias_ctx.get()
         if alias is None:
             return None
-        origin = get_origin(alias)
+        origin = alias_info(alias).origin
         if not (origin is cls or issubclass(origin, cls)):
             return None
         _set_alias_ctx(None)
@@ -627,9 +656,9 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
         Only override this for exotic construction paths; normal subclasses
         should override ``__runtime_generic_validate__`` instead.
         """
-        if self._runtime_validated:
-            return
         flags = vars(self)  # Frozen dataclasses don't allow setting attributes
+        if flags.get(_RuntimeValidatedDescriptor.KEY):
+            return
         flags[_RuntimeValidatedDescriptor.KEY] = True
 
         try:
@@ -674,8 +703,11 @@ class _RuntimeGenericAlias(GenericAlias):
     ``post_init``, then resets. Skips all machinery when ``opts.validate`` is False.
     """
 
+    __slots__: tuple[str, ...] = ("_info",)
+
     def __new__(cls, origin: type, args: Any, /) -> Self:
         inst = super().__new__(cls, origin, args)
+        _set_info(inst, None)
 
         # [TODO]: Validate TypeVars specialisation, against bounds/constraints too [?]
         params = getattr(origin, "__parameters__", ())
@@ -727,14 +759,14 @@ class _RuntimeGenericAlias(GenericAlias):
         return classmethod_through_alias
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
-        origin = get_origin(self)
+        info = alias_info(self)
+        origin = info.origin
 
         opts = RuntimeOptions.resolve(_get_class_options(origin))
         if not opts.validate:
             return super().__call__(*args, **kwargs)  # type: ignore[misc]  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType, reportAttributeAccessIssue]
 
-        mapping = mapping_from_alias(self, origin)
-        typevar_token = _runtime_typevar_ctx.set(mapping)
+        typevar_token = _runtime_typevar_ctx.set(info.mapping)
         alias_token = _runtime_alias_ctx.set(self)  # type: ignore[arg-type]
         try:
             obj: RuntimeGeneric[Unpack[Ts]] = super().__call__(*args, **kwargs)  # type: ignore[misc, valid-type]  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType, reportAttributeAccessIssue, reportGeneralTypeIssues]
@@ -744,6 +776,12 @@ class _RuntimeGenericAlias(GenericAlias):
             _runtime_alias_ctx.reset(alias_token)
 
         return obj  # pyright: ignore[reportUnknownVariableType]
+
+
+# ``GenericAlias`` looks up other attributes on the class it is of, so go around that
+_info_slot: Any = _RuntimeGenericAlias.__dict__["_info"]
+_get_info = _info_slot.__get__
+_set_info = _info_slot.__set__
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
@@ -794,26 +832,18 @@ def get_runtime_args(
     Pass ``upto`` to stop the walk at a specific ancestor.
     The common case (``upto=None``, specialised alias) is LRU-cached.
     """
+    if type(tp) is _RuntimeGenericAlias and upto is None:
+        return alias_info(tp).args
+
     origin = get_runtime_origin(tp)
 
     if not hasattr(origin, "__orig_bases__"):
         return get_args(tp)
 
-    if upto is None:
-        try:
-            args, _ = _cached_alias_info(tp)  # type: ignore[arg-type]
-            return args
-        except TypeError:
-            pass  # unhashable tp — fall through
-
-    parameters: tuple[Any, ...] = getattr(origin, "__parameters__", ())
-    mapping, has_tvt_value = _build_mapping(parameters, get_args(tp))
-    _augment_with_inherited(origin, mapping)
-
+    info = alias_info(tp)
     if upto is not None:
-        return _bfs_upto(origin, mapping, upto) or get_args(tp)
-
-    return _walk_to_generic_anchor(origin, mapping, has_tvt_value)
+        return _bfs_upto(origin, info.mapping, upto) or get_args(tp)
+    return info.args
 
 
 def get_runtime_mapping(
@@ -830,16 +860,7 @@ def get_runtime_mapping(
     if not hasattr(origin, "__orig_bases__"):
         return {}
 
-    try:
-        _, items = _cached_alias_info(tp)  # type: ignore[arg-type]
-        return dict(items)
-    except TypeError:
-        pass
-
-    parameters: tuple[Any, ...] = getattr(origin, "__parameters__", ())
-    mapping, _ = _build_mapping(parameters, get_args(tp))
-    _augment_with_inherited(origin, mapping)
-    return mapping
+    return alias_info(tp).mapping.copy()
 
 
 def is_runtime_specialised(
@@ -854,12 +875,7 @@ def is_runtime_specialised(
     if not hasattr(origin, "__orig_bases__"):
         return True
 
-    try:
-        _, items = _cached_alias_info(tp)  # type: ignore[arg-type]
-    except TypeError:
-        items = tuple(get_runtime_mapping(tp).items())
-
-    return not any(type(v) in _TV_TYPES for _, v in items)
+    return not any(type(v) in _TV_TYPES for v in alias_info(tp).mapping.values())
 
 
 def resolve_runtime_annotation(

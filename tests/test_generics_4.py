@@ -22,9 +22,10 @@ Covers:
 # pyright: reportUnannotatedClassAttribute = false
 
 import asyncio
+import copy
 from dataclasses import dataclass
 from types import GenericAlias
-from typing import Any, Literal, TypeVarTuple, Unpack
+from typing import Annotated, Any, Literal, TypeVarTuple, Unpack
 
 import pytest
 from typing_extensions import TypeVar
@@ -674,3 +675,23 @@ class TestFailedChecks:
         assert frozen[Literal[1]](SizedList([1])).items == [1]
         with pytest.raises(LengthError):
             frozen[Literal[2]](SizedList([1]))
+
+
+# ── What an alias resolves to is kept on it ───────────────────────────────────
+
+
+def test_alias_can_be_reused_and_copied() -> None:
+    alias: Any = SizedList[Literal[2], int]
+    get_runtime_mapping(alias).clear()  # A copy, so the alias isn't affected
+    for each in (alias, copy.copy(alias), copy.deepcopy(alias)):
+        assert get_runtime_args(each) == (Literal[2], int)
+        assert each == alias and hash(each) == hash(alias)
+    alias([1, 2])
+    with pytest.raises(LengthError):
+        alias([1])
+
+
+def test_alias_with_arguments_that_are_not_hashable() -> None:
+    alias: Any = SizedList[Annotated[int, []], Annotated[int, []]]
+    assert alias([1]) == [1]
+    assert get_runtime_args(alias) == get_runtime_args(alias)
