@@ -476,7 +476,7 @@ class TestSignatures:
         with pytest.raises(DimensionError):
             f(zeros(4))
 
-    def test_variadic_parameters_are_not_containers(self) -> None:
+    def test_variadic_parameters_are_not_one_container(self) -> None:
         @enforce_shapes
         def f(
             *args: SizedTuple[Literal[1], str], **kwargs: SizedTuple[Literal[1], str]
@@ -577,3 +577,51 @@ class TestTuples:
         ) -> None: ...
 
         f((zeros(2), 1, 2))
+
+
+class TestVariadicParameters:
+    def test_args(self) -> None:
+        @enforce_shapes
+        def f(first: TypedNDArray[tuple[N]], *rest: TypedNDArray[tuple[N]]) -> None: ...
+
+        f(zeros(2))
+        f(zeros(2), zeros(2), zeros(2))
+        with pytest.raises(DimensionError, match=r"parameter `\*rest` item 1"):
+            f(zeros(2), zeros(2), zeros(3))
+
+    def test_kwargs(self) -> None:
+        @enforce_shapes
+        def f(
+            first: TypedNDArray[tuple[N]],
+            *,
+            other: int = 0,
+            **named: TypedNDArray[tuple[N]],
+        ) -> None: ...
+
+        f(first=zeros(2), other=1, a=zeros(2))
+        with pytest.raises(DimensionError, match="parameter `b`"):
+            f(zeros(2), a=zeros(2), b=zeros(3))
+
+    def test_kwargs_named_like_a_positional_parameter(self) -> None:
+        @enforce_shapes
+        def f(a: str, /, **named: TypedNDArray[tuple[Literal[2]]]) -> None: ...
+
+        f("a", a=zeros(2))
+        with pytest.raises(DimensionError):
+            f("a", a=zeros(3))
+
+    def test_containers(self) -> None:
+        @enforce_shapes
+        def f(*args: SizedTuple[Literal[1], str]) -> None: ...
+
+        good: Any = SizedTuple(("a",))
+        bad: Any = SizedTuple(("a", "b"))
+        f(good, good)
+        with pytest.raises(LengthError):
+            f(good, bad)
+
+    def test_unpacked_annotation(self) -> None:
+        @enforce_shapes
+        def f(*args: *tuple[TypedNDArray[tuple[N]], int]) -> None: ...
+
+        f(zeros(2), 1)

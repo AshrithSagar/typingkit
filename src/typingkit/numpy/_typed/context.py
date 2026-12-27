@@ -156,9 +156,9 @@ class _Checked:
         # Those of a tuple, if any can be checked. One for all of them if homogeneous
         self.items: tuple[_Checked, ...] = ()
         self.is_homogeneous: bool = False
-        if get_origin(annotation) is tuple:
+        if get_origin(annotation) is tuple and not is_unpacked(annotation):
             self._set_items(get_args(annotation))
-        elif not self.is_container:
+        elif not (self.is_container or is_unpacked(annotation)):
             self.shape_dims = _extract_shape_dims(annotation)
         # The types in a union that can be checked
         self.union: tuple[_Checked, ...] | None = None
@@ -200,7 +200,10 @@ class _Function:
         "name",
         "is_method",
         "positional",
+        "keywords",
         "parameters",
+        "extra_args",
+        "extra_kwargs",
         "result",
     )
 
@@ -218,15 +221,30 @@ class _Function:
         self.is_method: bool = first == "self" or (
             first is not None and first not in hints
         )
+        self.keywords: frozenset[str] = frozenset(
+            p.name
+            for p in parameters
+            if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)
+        )
         # By name, with the default. That of a required one is None: the call itself
         # raises the usual error if it is missing.
         self.parameters: dict[str, tuple[_Checked, Any]] = {}
+        # Those of *args and **kwargs describe each of them
+        self.extra_args: tuple[str, _Checked] | None = None
+        self.extra_kwargs: _Checked | None = None
         for p in parameters:
-            if p.name in hints and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
-                checked = _Checked(hints[p.name])
-                if checked.is_checkable:
-                    default = None if p.default is p.empty else p.default
-                    self.parameters[p.name] = checked, default
+            if p.name not in hints:
+                continue
+            checked = _Checked(hints[p.name])
+            if not checked.is_checkable:
+                continue
+            if p.kind is p.VAR_POSITIONAL:
+                self.extra_args = p.name, checked
+            elif p.kind is p.VAR_KEYWORD:
+                self.extra_kwargs = checked
+            else:
+                default = None if p.default is p.empty else p.default
+                self.parameters[p.name] = checked, default
         self.result: _Checked | None = (
             _Checked(hints["return"]) if "return" in hints else None
         )
@@ -234,9 +252,21 @@ class _Function:
     def check_arguments(
         self, call: "_Call", args: tuple[Any, ...], kwargs: dict[str, Any]
     ) -> None:
-        arguments = dict(zip(self.positional, args)) | kwargs
+        arguments = dict(zip(self.positional, args))
+        extra_kwargs = kwargs.keys() - self.keywords if kwargs else ()
+        for name, value in kwargs.items():
+            if name not in extra_kwargs:
+                arguments[name] = value
         for name, (checked, default) in self.parameters.items():
             call.check(arguments.get(name, default), checked, f"parameter `{name}`")
+        if self.extra_args is not None:
+            name, checked = self.extra_args
+            for index, value in enumerate(args[len(self.positional) :]):
+                call.check(value, checked, f"parameter `*{name}` item {index}")
+        if self.extra_kwargs is not None:
+            for name, value in kwargs.items():
+                if name in extra_kwargs:
+                    call.check(value, self.extra_kwargs, f"parameter `{name}`")
 
 
 class _Call:
