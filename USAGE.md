@@ -139,8 +139,6 @@ def dot_product(a: Vector[N], b: Vector[N]) -> float:
     return float(np.dot(a, b))
 ```
 
-The first argument must be passed by position.
-
 ### Matrix-vector multiplication with shape constraints
 
 ```python

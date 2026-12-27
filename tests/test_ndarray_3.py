@@ -6,14 +6,18 @@ Extended Tests for TypedNDArray - 3
 # pyright: reportArgumentType = false
 # pyright: reportGeneralTypeIssues = false
 # pyright: reportInvalidTypeArguments = false
+# pyright: reportPrivateUsage = false
 
-from typing import Any, Literal
+import gc
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, Generic, Literal
 
 import numpy as np
 import pytest
 from typing_extensions import TypeVar
 
 from typingkit.core import RuntimeGeneric
+from typingkit.numpy._typed import context
 from typingkit.numpy._typed.context import enforce_shapes
 from typingkit.numpy._typed.dimexpr import Add, Mul, Sub
 from typingkit.numpy._typed.helpers import FIVE, ONE, THREE, TWO
@@ -352,3 +356,83 @@ class TestBindingInClasses:
             curve[int](np.zeros((5, 3)))
         with pytest.raises(DimensionError):
             curve[THREE](np.zeros((5, 2)))
+
+
+class TestPlainFunctions:
+    """``enforce_shapes`` works on functions that aren't methods."""
+
+    @staticmethod
+    @enforce_shapes
+    def dot(a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]]) -> float:
+        return float(np.dot(a, b))
+
+    def test_positional_and_keyword_arguments(self) -> None:
+        dot: Any = self.dot
+        assert dot(np.ones(3), np.ones(3)) == 3
+        assert dot(np.ones(3), b=np.ones(3)) == 3
+        assert dot(b=np.ones(3), a=np.ones(3)) == 3
+
+    def test_mismatch_through_keywords(self) -> None:
+        dot: Any = self.dot
+        with pytest.raises(DimensionError):
+            dot(a=np.ones(3), b=np.ones(4))
+
+    def test_no_arguments(self) -> None:
+        @enforce_shapes
+        def make() -> TypedNDArray[tuple[Literal[3]]]:
+            return np.ones(4)  # type: ignore[return-value]  # pyright: ignore[reportReturnType]
+
+        with pytest.raises(DimensionError):
+            make()
+
+    def test_calls_are_independent(self) -> None:
+        dot: Any = self.dot
+        a = TypedNDArray(np.ones(3))
+        dot(a, np.ones(3))
+        assert dot(np.ones(4), np.ones(4)) == 4
+
+
+class TestInstanceBindings:
+    """Class-level bindings live exactly as long as their instance."""
+
+    class Space(Generic[N]):
+        @enforce_shapes
+        def add(self, a: TypedNDArray[tuple[N]]) -> None: ...
+
+    def test_bindings_persist_and_are_per_instance(self) -> None:
+        first: Any = self.Space()
+        second: Any = self.Space()
+        first.add(np.ones(3))
+        second.add(np.ones(4))
+        with pytest.raises(DimensionError):
+            first.add(np.ones(4))
+
+    def test_bindings_are_released_with_the_instance(self) -> None:
+        before = len(context._instance_bindings)
+        for size in range(50):
+            space: Any = self.Space()
+            space.add(np.ones(size + 1))
+        del space
+        gc.collect()
+        assert len(context._instance_bindings) == before
+
+    def test_bindings_are_shared_between_threads(self) -> None:
+        space: Any = self.Space()
+        space.add(np.ones(3))
+        with ThreadPoolExecutor(1) as pool:
+            with pytest.raises(DimensionError):
+                pool.submit(space.add, np.ones(4)).result()
+
+    def test_instances_without_weakref_support(self) -> None:
+        class Slotted(Generic[N]):
+            __slots__ = ()
+
+            @enforce_shapes
+            def add(
+                self, a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]]
+            ) -> None: ...
+
+        slotted: Any = Slotted()
+        slotted.add(np.ones(3), np.ones(3))
+        with pytest.raises(DimensionError):
+            slotted.add(np.ones(3), np.ones(4))

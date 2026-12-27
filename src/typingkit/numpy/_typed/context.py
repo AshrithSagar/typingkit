@@ -8,12 +8,12 @@ Manages TypeVar binding contexts for shape validation.
 # pyright: reportPrivateUsage = false
 
 import inspect
+import weakref
 from contextvars import ContextVar
 from functools import wraps
 from typing import (
     Any,
     Callable,
-    Concatenate,
     ParamSpec,
     get_args,
     get_origin,
@@ -29,11 +29,11 @@ from typingkit.numpy._typed.ndarray import (
     _validate_shape_against_contexts,
 )
 
+# Class-level bindings by ``id`` of the instance, since instances may be unhashable
+_instance_bindings: dict[int, tuple[weakref.ref[Any], dict[TypeVar, int]]] = {}
+
 # Context variables
 
-_class_typevar_context = ContextVar[dict[int, dict[TypeVar, int]]](
-    "_class_typevar_context", default=dict[int, dict[TypeVar, int]]()
-)
 _method_typevar_context = ContextVar[dict[TypeVar, int]](
     "_method_typevar_context", default=dict[TypeVar, int]()
 )
@@ -41,7 +41,6 @@ _active_class_context = ContextVar[dict[TypeVar, int]](
     "_active_class_context", default=dict[TypeVar, int]()
 )
 
-T = TypeVar("T")
 P = ParamSpec("P")  # ParamSpec for function parameters
 R = TypeVar("R")  # TypeVar for return type
 
@@ -127,35 +126,53 @@ def _is_class_level_typevar(typevar: TypeVar, owner_cls: type) -> bool:
 
 
 def _get_instance_class_context(instance: Any) -> dict[TypeVar, int]:
-    """Get or create the class-level TypeVar binding context for an instance."""
-    ctx = _class_typevar_context.get()
-    instance_id = id(instance)
-    if instance_id not in ctx:
-        ctx = ctx.copy()
-        ctx[instance_id] = {}
-        _class_typevar_context.set(ctx)
-    return ctx[instance_id]
+    """
+    Get or create the class-level TypeVar bindings of an instance.
+
+    They are dropped when the instance is, so a new object that reuses its ``id``
+    starts afresh. Without weak reference support (``__slots__`` classes that don't
+    list ``__weakref__``), bindings can't be tracked and last for one call only.
+    """
+    if not getattr(type(instance), "__parameters__", ()):
+        return {}  # Not generic, so nothing binds at class level
+
+    key = id(instance)
+    if (entry := _instance_bindings.get(key)) is not None:
+        return entry[1]
+
+    def release(ref: weakref.ref[Any]) -> None:
+        if (entry := _instance_bindings.get(key)) is not None and entry[0] is ref:
+            _instance_bindings.pop(key)
+
+    bindings = dict[TypeVar, int]()
+    try:
+        ref = weakref.ref(instance, release)
+    except TypeError:
+        return bindings
+    return _instance_bindings.setdefault(key, (ref, bindings))[1]
 
 
-def enforce_shapes(
-    func: Callable[Concatenate[T, P], R],
-) -> Callable[Concatenate[T, P], R]:
+def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
     """
     Decorator to automatically validate TypeVar shape bindings.
+    - Works on methods and on plain functions
     - Class-level TypeVars (from Generic[T]) are bound per-instance, persist across calls
     - Method-level TypeVars are validated per-call only, local to single invocation
     - Validates both parameter and return types
     """
 
     @wraps(func)
-    def wrapper(self: T, *args: P.args, **kwargs: P.kwargs) -> R:
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
         hints = get_type_hints(func, include_extras=True)
         sig = inspect.signature(func)
-        bound_args = sig.bind(self, *args, **kwargs)
+        bound_args = sig.bind(*args, **kwargs)
         bound_args.apply_defaults()
 
-        owner_cls = self.__class__
-        class_context = _get_instance_class_context(self)
+        # The instance for a method. For a plain function it is just an argument,
+        # whose class rarely declares the function's TypeVars, so none bind to it.
+        owner: Any = next(iter(bound_args.arguments.values()), None)
+        owner_cls: type[Any] = type(owner)
+        class_context = _get_instance_class_context(owner)
         method_context = dict[TypeVar, int]()
 
         # Validate arguments
@@ -185,7 +202,7 @@ def enforce_shapes(
         method_token = _method_typevar_context.set(method_context)
         class_token = _active_class_context.set(class_context)
         try:
-            result = func(self, *args, **kwargs)
+            result = func(*args, **kwargs)
         finally:
             _method_typevar_context.reset(method_token)
             _active_class_context.reset(class_token)
