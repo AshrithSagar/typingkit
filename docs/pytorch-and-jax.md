@@ -1,7 +1,7 @@
 # PyTorch and JAX
 
 `typingkit.torch` and `typingkit.jax` check the shapes and dtypes of tensors and arrays, with the same types as for NumPy.
-They need `torch` or `jax` to be installed, which typingkit doesn't do for you.
+Install them with `pip install "typingkit[torch]"` or `"typingkit[jax]"`.
 
 ```python
 from typing import Literal

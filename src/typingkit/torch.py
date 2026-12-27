@@ -1,6 +1,8 @@
 """
 Typed PyTorch
 =======
+Needs the ``torch`` extra: ``pip install "typingkit[torch]"``.
+
 Checks the shapes and dtypes of PyTorch tensors::
 
     Points = TypedTensor[tuple[N, Literal[2]], np.dtype[np.float32]]
@@ -21,8 +23,12 @@ from here.
 
 from typing import TYPE_CHECKING, Any, Self
 
-import numpy as np
-import torch  # type: ignore[import-not-found, unused-ignore]
+try:
+    import numpy as np
+    import torch  # type: ignore[import-not-found, unused-ignore]
+except ModuleNotFoundError as error:
+    error.add_note('Install it with: pip install "typingkit[torch]"')
+    raise
 
 from typingkit.core.generics import _RuntimeGenericAlias
 from typingkit.numpy import (

@@ -5,6 +5,8 @@ Changes that may break code are marked with **Breaking**.
 
 ## 0.4.0
 
+- **Breaking:** NumPy is no longer installed by default, as `typingkit.core` works without it.
+  Install `typingkit[numpy]` for `typingkit.numpy`, and `typingkit[torch]` or `typingkit[jax]` for those.
 - Fix type checkers other than Mypy and Pyright, which reported products with a size of `int`, such as `vector @ sizes`.
   Mypy, Pyright, basedpyright, ty, Pyrefly and zuban now agree on every rule for operations.
 - Fix the static types of `TypedTensor` methods in ty and Pyrefly, where its methods `int` and `bool` hid the types of the same name.

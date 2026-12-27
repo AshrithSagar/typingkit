@@ -4,18 +4,43 @@ version = "0.3.0"
 description = "Python strong typing suite, along with Typed NumPy: Static shape typing and runtime shape validation."
 readme = "README.md"
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Ashrith Sagar", email = "ashrith9sagar@gmail.com" }]
-dependencies = ["numpy>=2.2", "typing-extensions>=4.13"]
+keywords = ["arrays", "jax", "numpy", "pytorch", "shapes", "typing", "validation"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Typing :: Typed",
+]
+dependencies = ["typing-extensions>=4.13"]
 
+# Each part of typingkit that needs another library has an extra of the same name
 [project.optional-dependencies]
+numpy = ["numpy>=2.2"]
+torch = ["numpy>=2.2", "torch>=2.7"]
+jax = ["numpy>=2.2", "jax>=0.5"]
 debug = ["rich>=15.0.0"]
+
+[project.urls]
+Documentation = "https://ashrithsagar.github.io/typingkit/"
+Source = "https://github.com/AshrithSagar/typingkit"
+Issues = "https://github.com/AshrithSagar/typingkit/issues"
+Changelog = "https://github.com/AshrithSagar/typingkit/blob/main/CHANGELOG.md"
 
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
-dev = ["rich>=15.0.0"]
+dev = ["numpy>=2.2", "rich>=15.0.0"]
 lint = ["ruff>=0.17.8", "rumdl>=0.4.4"]
 test = [
     "hypothesis>=6.179.0",

@@ -1,6 +1,8 @@
 """
 Typed JAX
 =======
+Needs the ``jax`` extra: ``pip install "typingkit[jax]"``.
+
 Checks the shapes and dtypes of JAX arrays::
 
     Points = TypedArray[tuple[N, Literal[2]], np.dtype[np.float32]]
@@ -21,8 +23,12 @@ are known then, so they are checked all the same.
 
 from typing import TYPE_CHECKING, Any, Self
 
-import jax.numpy  # type: ignore[import-not-found, unused-ignore]  # pyright: ignore[reportUnusedImport]
-import numpy as np
+try:
+    import jax.numpy  # type: ignore[import-not-found, unused-ignore]  # pyright: ignore[reportUnusedImport]
+    import numpy as np
+except ModuleNotFoundError as error:
+    error.add_note('Install it with: pip install "typingkit[jax]"')
+    raise
 
 from typingkit.numpy import (
     DimensionError,

@@ -6,6 +6,8 @@ Everything a user needs is importable from a public path.
 # tests/test_public_api.py
 
 import importlib
+import subprocess
+import sys
 from typing import Any, Literal
 
 import numpy as np
@@ -56,3 +58,25 @@ def test_introspection_is_public() -> None:
     assert core.is_runtime_specialised(alias)
     assert str in core.get_runtime_mapping(alias).values()
     assert core.resolve_runtime_annotation(list[int], alias) == list[int]
+
+
+def import_without(libraries: str, module: str) -> str:
+    """The error of a new Python that has none of ``libraries``, or nothing."""
+    code = f"import sys; sys.modules.update(dict.fromkeys({libraries.split()!r}))"
+    result = subprocess.run(
+        [sys.executable, "-c", f"{code}; import typingkit.{module}"],
+        capture_output=True,
+        text=True,
+    )
+    return result.stderr
+
+
+def test_core_needs_no_other_library() -> None:
+    assert import_without("numpy torch jax rich", "core") == ""
+
+
+@pytest.mark.parametrize("name", ["numpy", "torch", "jax"])
+def test_missing_library_names_the_extra(name: str) -> None:
+    error = import_without(name, name)
+    assert "ModuleNotFoundError" in error
+    assert f'pip install "typingkit[{name}]"' in error
