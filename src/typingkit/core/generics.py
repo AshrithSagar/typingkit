@@ -305,6 +305,24 @@ def unwrap_annotation(tp: Any) -> Any:
             return tp
 
 
+def read_annotations(
+    obj: Any, *, resolve: bool = True, include_extras: bool = False
+) -> dict[str, Any]:
+    """
+    The annotations of a class or function. With ``resolve``, as ``get_type_hints`` does.
+
+    Python may only evaluate them here, and keeps the result. So this must not happen while
+    an object is made, as ``X[T]`` would then have the type argument of that one for ``T``.
+    """
+    token = _runtime_typevar_ctx.set({})
+    try:
+        if resolve:
+            return get_type_hints(obj, include_extras=include_extras)
+        return getattr(obj, "__annotations__", {})
+    finally:
+        _runtime_typevar_ctx.reset(token)
+
+
 def _resolve_runtime_ctx(tp: Any) -> Any:
     """Resolve ``tp`` against the active construction-time ContextVar mapping."""
     ctx = _get_typevar_ctx(_EMPTY_CTX)
@@ -845,13 +863,13 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
         containers storing children outside ``__dict__`` (e.g. a C buffer).
         """
         if is_dataclass(self):
-            hints = get_type_hints(type(self))
+            hints = read_annotations(type(self))
             for f in fields(self):
                 ann = hints.get(f.name)
                 if ann:
                     yield getattr(self, f.name), _substitute(ann, mapping)
         else:
-            anns = getattr(type(self), "__annotations__", {})
+            anns = read_annotations(type(self), resolve=False)
             for name, val in vars(self).items():
                 if name in anns:
                     yield val, _substitute(anns[name], mapping)

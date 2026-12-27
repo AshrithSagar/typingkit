@@ -451,7 +451,7 @@ class TestSignatures:
             raise AssertionError("read again")
 
         monkeypatch.setattr(typing, "get_type_hints", fail)
-        monkeypatch.setattr(context, "get_type_hints", fail)
+        monkeypatch.setattr(context, "read_annotations", fail)
         monkeypatch.setattr(inspect, "signature", fail)
         f(zeros(4), zeros(4))
         with pytest.raises(DimensionError):
@@ -492,6 +492,22 @@ class TestSignatures:
             add(zeros(3))  # type: ignore[call-arg]
         with pytest.raises(TypeError, match="takes 2 positional arguments"):
             add(zeros(3), zeros(3), zeros(3))  # type: ignore[call-arg]
+
+
+def test_annotations_first_read_inside_a_constructor() -> None:
+    """The sizes of the object must not end up in them."""
+
+    class Curve(RuntimeGeneric[N]):
+        def __init__(self, a: Any) -> None:
+            self.fit(a)
+
+        @enforce_shapes
+        def fit(self, a: "TypedNDArray[tuple[N]]") -> None: ...
+
+    curve: Any = Curve
+    curve[Literal[3]](np.ones(3))
+    curve[Literal[4]](np.ones(4))
+    curve(np.ones(5))
 
 
 class TestTuples:

@@ -21,6 +21,9 @@ from dataclasses import dataclass
 from types import GenericAlias
 from typing import Any, Generic, TypeVar, TypeVarTuple, get_args
 
+import pytest
+
+from typingkit.core import ItemError, SizedList
 from typingkit.core.generics import (
     RuntimeGeneric,
     _build_mapping,
@@ -499,6 +502,32 @@ class TestDataclassComplexFields:
         )
         Outer[int](mid=mid)
         assert any(a == (int,) for a in leaf_log)
+
+
+class LazyInner(RuntimeGeneric[A]):
+    items: SizedList[int, A]
+
+    def __init__(self, items: Any) -> None:
+        self.items = items
+
+
+@dataclass
+class LazyFields(RuntimeGeneric[A]):
+    items: "SizedList[int, A]"  # As a string, so that no Python version reads it early
+
+
+@pytest.mark.parametrize("cls", [LazyInner, LazyFields])
+def test_annotations_first_read_inside_another_object(cls: Any) -> None:
+    """The type arguments of the outer one must not end up in them."""
+
+    @dataclass
+    class Outer(RuntimeGeneric[A, B]):
+        inner: cls[B]
+
+    outer: Any = Outer
+    outer[int, str](cls(SizedList(["a"])))
+    with pytest.raises(ItemError):
+        outer[int, str](cls(SizedList([1])))
 
 
 class TestRespecialisationStability:

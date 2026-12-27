@@ -3,6 +3,11 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
+## 0.3.0
+
+- Fix annotations that Python first reads while an object with type arguments is made, which then kept those arguments.
+  A constructor of `Curve[Literal[3]]` that calls a method with `enforce_shapes` made that one refuse the arrays of a `Curve[Literal[4]]`.
+
 ## 0.2.25
 
 - Fix `TypedTensor` in functions under `torch.compile`, which raised an error with recent versions of PyTorch.

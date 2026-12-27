@@ -17,7 +17,6 @@ from typing import (
     TypeVarTuple,
     Unpack,
     get_origin,
-    get_type_hints,
     override,
 )
 
@@ -32,6 +31,7 @@ from typingkit.core.generics import (
     describes_generic,
     generic_member,
     mapping_from_alias,
+    read_annotations,
 )
 
 __all__ = [
@@ -159,7 +159,7 @@ def _checked_fields(cls: type, alias: Any = _OWN) -> _Fields:
         bindings = dict(_collect_inherited_bindings(cls, ()))
     else:
         bindings = {} if alias is None else mapping_from_alias(alias, cls)
-    hints = get_type_hints(cls)
+    hints = read_annotations(cls)
     return tuple(
         (field.name, _substitute(hints[field.name], bindings))
         for field in fields(cls)

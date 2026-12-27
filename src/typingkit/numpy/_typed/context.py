@@ -19,7 +19,6 @@ from typing import (
     cast,
     get_args,
     get_origin,
-    get_type_hints,
 )
 
 import numpy as np
@@ -39,6 +38,7 @@ from typingkit.core.generics import (
     describes,
     is_specialised,
     is_unpacked,
+    read_annotations,
     union_members,
     unwrap_annotation,
 )
@@ -197,7 +197,7 @@ class _Function:
 
     def __init__(self, func: Callable[..., Any]) -> None:
         self.name: str = func.__name__
-        hints = get_type_hints(func, include_extras=True)
+        hints = read_annotations(func, include_extras=True)
         parameters = inspect.signature(func).parameters.values()
         self.positional: tuple[str, ...] = tuple(
             p.name

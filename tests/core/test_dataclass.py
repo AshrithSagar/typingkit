@@ -229,7 +229,7 @@ def test_annotations_are_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
     def fail(*args: Any, **kwargs: Any) -> Any:
         raise AssertionError("read again")
 
-    monkeypatch.setattr(dataclass_module, "get_type_hints", fail)
+    monkeypatch.setattr(dataclass_module, "read_annotations", fail)
     monkeypatch.setattr(dataclass_module, "fields", fail)
     B(z((5, 2)), z(5))
     with pytest.raises(SizeError):
