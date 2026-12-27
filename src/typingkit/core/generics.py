@@ -400,9 +400,12 @@ def _walk_to_generic_anchor(
 
 
 class AliasInfo:
-    """What an alias resolves to. Shared, so not to be changed."""
+    """
+    What an alias resolves to. Shared between equal aliases, so not to be changed, except
+    that the class may keep what it needs for its checks in ``prepared``.
+    """
 
-    __slots__: tuple[str, ...] = ("origin", "args", "mapping")
+    __slots__: tuple[str, ...] = ("origin", "args", "mapping", "prepared")
 
     def __init__(
         self, origin: Any, args: tuple[Any, ...], mapping: dict[Any, Any]
@@ -410,6 +413,7 @@ class AliasInfo:
         self.origin: Any = origin
         self.args: tuple[Any, ...] = args
         self.mapping: dict[Any, Any] = mapping
+        self.prepared: dict[str, Any] = {}
 
 
 @lru_cache(maxsize=1024)

@@ -127,6 +127,12 @@ class RuntimeOptions:
         Scoped options (from ``RuntimeOptions.scoped(...)``) always win over
         class-level options, but only for the options that were passed to it.
         """
+        if (
+            global_default_runtime_options is _INITIAL_GLOBAL_DEFAULT
+            and not _scoped_overrides.get()
+        ):
+            return class_options  # Nothing overrides them
+
         # Global default acts as a master override — if it disables validation,
         # nothing can re-enable it except explicitly passing scoped().
         effective = class_options
@@ -186,7 +192,8 @@ class _RuntimeOptionsScopedCtx:
 
 # ── Global default ────────────────────────────────────────────────────────────
 
-global_default_runtime_options: RuntimeOptions = RuntimeOptions()
+_INITIAL_GLOBAL_DEFAULT = RuntimeOptions()
+global_default_runtime_options: RuntimeOptions = _INITIAL_GLOBAL_DEFAULT
 
 
 def set_global_default_runtime_options(options: RuntimeOptions) -> None:
@@ -196,4 +203,4 @@ def set_global_default_runtime_options(options: RuntimeOptions) -> None:
 
 def reset_global_default_runtime_options() -> None:
     global global_default_runtime_options
-    global_default_runtime_options = RuntimeOptions()
+    global_default_runtime_options = _INITIAL_GLOBAL_DEFAULT

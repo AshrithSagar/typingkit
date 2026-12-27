@@ -76,7 +76,9 @@ from typingkit.core._validators import (
     length_constraint,
 )
 from typingkit.core.generics import (
+    AliasInfo,
     RuntimeGeneric,
+    alias_info,
     get_runtime_args,
     unwrap_annotation,
 )
@@ -312,6 +314,99 @@ def _validate_shape(expected: _AnyShape, actual: _Shape) -> None:
             continue
 
 
+class ShapeSpec:
+    """
+    The dimensions an array has to have, prepared to accept a shape quickly. What isn't
+    accepted that way goes through ``_validate_shape``, which has the final say.
+    """
+
+    __slots__: tuple[str, ...] = (
+        "dims",
+        "fixed",
+        "repeated",
+        "is_simple",
+        "has_typevars",
+        "has_computed",
+    )
+
+    def __init__(self, dims: _AnyShape) -> None:
+        self.dims: _AnyShape = dims
+        # Indices with the sizes they allow, and pairs of indices with equal sizes
+        self.fixed: list[tuple[int, frozenset[Any]]] = []
+        self.repeated: list[tuple[int, int]] = []
+        self.is_simple: bool = Ellipsis not in dims
+        first = dict[TypeVar, int]()
+        for index, dim in enumerate(dims):
+            origin = get_origin(dim)
+            if isinstance(dim, TypeVar):
+                if dim in first:
+                    self.repeated.append((first[dim], index))
+                else:
+                    first[dim] = index
+            elif origin is Literal:
+                self.fixed.append((index, frozenset(get_args(dim))))
+            elif isinstance(dim, int):
+                self.fixed.append((index, frozenset((dim,))))
+            elif is_size_range(dim) or is_union_origin(origin):
+                self.is_simple = False
+        self.has_typevars: bool = bool(first)
+        self.has_computed: bool = any(map(is_computed, dims))
+
+    def _accepts(self, shape: _Shape) -> bool:
+        if not self.is_simple or len(shape) != len(self.dims):
+            return False
+        for index, sizes in self.fixed:
+            if shape[index] not in sizes:
+                return False
+        for index, other in self.repeated:
+            if shape[index] != shape[other]:
+                return False
+        return True
+
+    def validate(self, shape: _Shape) -> None:
+        """Raise a ``ShapeError`` unless ``shape`` fits."""
+        if not self._accepts(shape):
+            _validate_shape(self.dims, shape)
+
+    def validate_in_context(self, shape: _Shape) -> None:
+        """Compare the sizes of TypeVars to those in effect, and check computed ones."""
+        if self.has_computed or (
+            self.has_typevars and (method_sizes.get() or class_sizes.get())
+        ):
+            _validate_shape_against_contexts(self.dims, shape)
+
+
+class DTypeSpec:
+    """The dtype an array has to have. Remembers the last one that was accepted."""
+
+    __slots__: tuple[str, ...] = ("expected", "accepted")
+
+    def __init__(self, expected: Any) -> None:
+        self.expected: Any = expected
+        self.accepted: np.dtype | None = None
+
+    def validate(self, dtype: np.dtype) -> None:
+        """Raise a ``DTypeError`` unless ``dtype`` fits."""
+        if dtype is not self.accepted:
+            _validate_dtype(self.expected, dtype)
+            self.accepted = dtype
+
+
+def _shape_spec(info: AliasInfo) -> ShapeSpec:
+    spec = info.prepared.get("shape")
+    if spec is None:
+        dims = get_args(unwrap_annotation(info.args[0]))
+        spec = info.prepared["shape"] = ShapeSpec(_resolve_shape(dims))
+    return spec
+
+
+def _dtype_spec(info: AliasInfo) -> DTypeSpec:
+    spec = info.prepared.get("dtype")
+    if spec is None:
+        spec = info.prepared["dtype"] = DTypeSpec(info.args[1])
+    return spec
+
+
 def _validate_shape_against_contexts(shape_spec: _AnyShape, actual: _Shape) -> None:
     """Validate shape against active TypeVar contexts (class-level and method-level)."""
     method_context = method_sizes.get()
@@ -399,7 +494,6 @@ class TypedNDArray(
         # For object dtype, elements may be arbitrary Python objects including
         # RuntimeGeneric instances, so we do propagate.
         if self.dtype != object:
-            yield ((), ())
             return
 
         # 0-d object arrays hold a single Python object, not iterable via __iter__.
@@ -422,8 +516,7 @@ class TypedNDArray(
         per-class ``NDArrayOptions.validate_shape`` and
         ``NDArrayOptions.validate_dtype`` flags independently.
         """
-        # get_runtime_args fills defaults — safe to unpack directly.
-        shape_spec, dtype_spec = get_runtime_args(alias)
+        info = alias_info(alias)
 
         opts = self.__runtime_generic_options__()
         # Narrow to NDArrayOptions for domain-specific flags.
@@ -434,12 +527,12 @@ class TypedNDArray(
             check_shape = check_dtype = True
 
         if check_shape:
-            shape_args = _resolve_shape(get_args(unwrap_annotation(shape_spec)))
-            _validate_shape(shape_args, self.shape)
-            _validate_shape_against_contexts(shape_args, self.shape)
+            spec, shape = _shape_spec(info), self.shape
+            spec.validate(shape)
+            spec.validate_in_context(shape)
 
         if check_dtype:
-            _validate_dtype(dtype_spec, self.dtype)
+            _dtype_spec(info).validate(self.dtype)
 
     @override
     @classmethod
