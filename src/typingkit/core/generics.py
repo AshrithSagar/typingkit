@@ -611,7 +611,7 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
         ``alias``, with the actual one. Used by ``SizedDataclass``.
         """
         if self._runtime_view_of_:
-            yield get_runtime_args(alias)[0], len(cast(Any, self))
+            yield unwrap_annotation(get_runtime_args(alias)[0]), len(cast(Any, self))
 
     def __runtime_generic_post_init__(self, alias: GenericAlias) -> None:
         """

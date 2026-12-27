@@ -22,9 +22,11 @@ from typingkit.core import (
     SizedDataclass,
     SizedDict,
     SizedList,
+    SizeError,
 )
 from typingkit.core.generics import unwrap_annotation
-from typingkit.numpy import DimensionError, TypedNDArray
+from typingkit.numpy import DimensionError, DTypeError, TypedNDArray, enforce_shapes
+from typingkit.numpy.dims import Add
 
 # Type checkers don't follow what is only decided at runtime
 S: Any = SizedList
@@ -145,3 +147,96 @@ def test_unwrap_annotation() -> None:
     assert unwrap_annotation(Annotated[Whole, 1]) is int
     assert unwrap_annotation(UserId) is int
     assert unwrap_annotation(list[Whole]) == list[Whole]  # Only the outermost
+
+
+N = TypeVar("N", bound=int, default=int)
+M = TypeVar("M", bound=int, default=int)
+
+type Shape = tuple[Literal[3]]
+type Swapped[P: int, Q: int] = tuple[Q, P]
+type Next[P: int] = Add[P, Literal[1]]
+type Float64 = np.dtype[np.float64]
+type Scalar = np.floating
+type Vector[P: int] = TypedNDArray[tuple[P]]
+type MaybeVector[P: int] = Vector[P] | None
+
+
+class TestArrays:
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            Shape,
+            tuple[Three],
+            tuple[Annotated[Literal[3], "points"]],
+            Annotated[tuple[Literal[3]], []],
+            tuple[Next[Literal[2]]],
+            tuple[Three, ...],
+        ],
+        ids=str,
+    )
+    def test_shape(self, shape: Any) -> None:
+        A[shape](z(3))
+        with pytest.raises(DimensionError):
+            A[shape](z(4))
+
+    def test_alias_with_parameters(self) -> None:
+        A[Swapped[Literal[2], Literal[3]]](z((3, 2)))
+        with pytest.raises(DimensionError):
+            A[Swapped[Literal[2], Literal[3]]](z((2, 3)))
+        A[tuple[N, Next[N]]](z((3, 4)))  # type: ignore[valid-type]
+        with pytest.raises(DimensionError):
+            A[tuple[N, Next[N]]](z((3, 3)))  # type: ignore[valid-type]
+
+    @pytest.mark.parametrize(
+        "dtype",
+        [
+            Float64,
+            np.dtype[Scalar],
+            np.dtype[Annotated[np.float64, "metres"]],
+            Annotated[np.dtype[np.float64], "metres"],
+            np.dtype[Scalar | np.bool],
+        ],
+        ids=str,
+    )
+    def test_dtype(self, dtype: Any) -> None:
+        A[tuple[int], dtype](z(3))
+        with pytest.raises(DTypeError):
+            A[tuple[int], dtype](z(3, int))
+
+    def test_enforce_shapes(self) -> None:
+        @enforce_shapes
+        def f(
+            a: Vector[N],
+            b: Annotated[TypedNDArray[tuple[Annotated[N, "same"]]], "note"],
+            c: MaybeVector[N] = None,
+            d: TypedNDArray[tuple[Next[N]], Float64] | None = None,
+        ) -> Vector[N]:
+            return a
+
+        call: Any = f
+        call(A(z(3)), A(z(3)))
+        call(A(z(3)), A(z(3)), A(z(3)), A(z(4)))
+        for wrong in [(z(4),), (z(3), z(4)), (z(3), None, z(3))]:
+            with pytest.raises(DimensionError):
+                call(A(z(3)), *wrong)
+        with pytest.raises(DTypeError):
+            call(A(z(3)), A(z(3)), None, z(4, int))
+
+    def test_enforce_shapes_on_containers(self) -> None:
+        @enforce_shapes
+        def f(a: Vector[N], names: Annotated[SizedList[N, str], "note"]) -> None: ...
+
+        f(A(z(1)), SizedList(["a"]))
+        with pytest.raises(SizeError):
+            f(A(z(2)), SizedList(["a"]))
+
+    def test_dataclass(self) -> None:
+        @dataclass
+        class Batch(SizedDataclass[N]):
+            a: Vector[N]
+            b: TypedNDArray[tuple[Annotated[N, "same"]]]
+
+        B: Any = Batch
+        B(z(3), z(3))
+        with pytest.raises(SizeError):
+            B(z(3), z(4))

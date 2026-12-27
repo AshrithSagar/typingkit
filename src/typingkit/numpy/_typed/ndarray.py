@@ -75,7 +75,11 @@ from typingkit.core._validators import (
     is_length_allowed,
     length_constraint,
 )
-from typingkit.core.generics import RuntimeGeneric, get_runtime_args
+from typingkit.core.generics import (
+    RuntimeGeneric,
+    get_runtime_args,
+    unwrap_annotation,
+)
 from typingkit.core.sizes import is_size_range
 
 ## ── Typings ──────────────────────────────────────────────────────────────────
@@ -179,6 +183,7 @@ _ABSTRACT_SCALARS: frozenset[Any] = frozenset(
 
 def _is_dtype_allowed(actual: np.dtype, expected: Any) -> bool:
     """Whether ``np.dtype[expected]`` describes ``actual``."""
+    expected = unwrap_annotation(expected)
     if expected is Any or isinstance(expected, TypeVar):
         return True
     if is_union_origin(get_origin(expected)):
@@ -201,6 +206,8 @@ def _validate_dtype(
     - https://numpy.org/doc/stable/reference/arrays.dtypes.html#checking-the-data-type
     """
 
+    expected = unwrap_annotation(expected)
+
     # ~TypeVar
     if isinstance(expected, TypeVar):
         # [TODO] Verify bounds, contraints, default
@@ -219,7 +226,6 @@ def _validate_dtype(
                 name = exp.__name__ if isinstance(exp, type) else exp
                 raise DTypeError(f"expected {name}, got {actual}")
         else:
-            # [TODO]: Handle typing.Annotated
             raise TypeError(f"Invalid dtype specification. {expected} is not a dtype")
 
     # <class np.dtype>
@@ -232,7 +238,6 @@ def _validate_dtype(
 def _resolve_shape(args: _AnyShape) -> _AnyShape:
     from typingkit.numpy._typed.dimexpr import _resolve_dim
 
-    # [TODO]: Handle TypeAliasType
     return tuple(_resolve_dim(arg) for arg in args)
 
 
@@ -431,7 +436,7 @@ class TypedNDArray(
             check_shape = check_dtype = True
 
         if check_shape:
-            shape_args = _resolve_shape(get_args(shape_spec))
+            shape_args = _resolve_shape(get_args(unwrap_annotation(shape_spec)))
             _validate_shape(shape_args, self.shape)
             _validate_shape_against_contexts(shape_args, self.shape)
 
@@ -451,7 +456,8 @@ class TypedNDArray(
     def __runtime_generic_sizes__(
         self, alias: GenericAlias
     ) -> Iterable[tuple[Any, int]]:
-        dims = get_args(get_runtime_args(alias)[0])
+        shape_spec = unwrap_annotation(get_runtime_args(alias)[0])
+        dims = tuple(unwrap_annotation(dim) for dim in get_args(shape_spec))
         if len(dims) == 2 and dims[1] is Ellipsis:  # tuple[N, ...]
             dims = dims[:1] * self.ndim
         if len(dims) == self.ndim:  # Otherwise validation raises RankError

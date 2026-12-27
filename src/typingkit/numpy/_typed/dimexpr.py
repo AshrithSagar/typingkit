@@ -14,7 +14,6 @@ from typing import (
     Generic,
     Literal,
     NoReturn,
-    TypeAliasType,
     TypeVar,
     get_args,
     get_origin,
@@ -23,7 +22,7 @@ from typing import (
 
 from typingkit._compat import is_union_origin, subscript_origin
 from typingkit.core._validators import LengthConstraint, length_constraint
-from typingkit.core.generics import _substitute
+from typingkit.core.generics import _substitute, unwrap_annotation
 from typingkit.core.sizes import is_size_range
 
 Arg1 = TypeVar("Arg1", bound=int)
@@ -138,6 +137,8 @@ class Log10(Log[Arg1, Literal[10]]): ...
 
 
 def _resolve_dim(tp: Any) -> Any:
+    tp = unwrap_annotation(tp)
+
     # type[Any] / type[int] / EllipsisType / TypeVar
     if tp is Any or tp is int or tp is Ellipsis or isinstance(tp, TypeVar):
         return tp
@@ -162,10 +163,6 @@ def _resolve_dim(tp: Any) -> Any:
         dims = [_resolve_dim(arg) for arg in get_args(tp)]
         members = tuple(_LITERAL[d] if isinstance(d, int) else d for d in dims)
         return subscript_origin(origin, members)
-
-    # TypeAliasType
-    if isinstance(origin, TypeAliasType):
-        return _resolve_dim(origin.__value__[get_args(tp)])
 
     # DimExpr
     if origin and issubclass(origin, DimExpr):

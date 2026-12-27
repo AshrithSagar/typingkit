@@ -33,7 +33,7 @@ from typingkit.core._validators import (
     is_length_allowed,
 )
 from typingkit.core.dataclass import SizedDataclass
-from typingkit.core.generics import RuntimeGeneric, generic_member
+from typingkit.core.generics import RuntimeGeneric, generic_member, unwrap_annotation
 from typingkit.numpy._typed.dimexpr import (
     DimExpr,
     _resolve_dim,
@@ -109,7 +109,7 @@ def _extract_shape_dims(annotation: Any) -> tuple[Any, ...] | None:
     if not args:
         return None
 
-    shape_spec = args[0]
+    shape_spec = unwrap_annotation(args[0])
     if get_origin(shape_spec) is not tuple:
         return None
 
@@ -125,6 +125,7 @@ def _check_array_dtype(annotation: Any, value: Any) -> None:
 
 def _evaluate_dimexpr(dim: Any) -> Any:
     """Evaluate ``dim`` if it is a ``DimExpr``; other dimensions are left as they are."""
+    dim = unwrap_annotation(dim)
     origin = get_origin(dim)
     if isinstance(origin, type) and issubclass(origin, DimExpr):
         return _resolve_dim(dim)
@@ -143,12 +144,17 @@ class _Checked:
     )
 
     def __init__(self, annotation: Any, where: str) -> None:
+        annotation = unwrap_annotation(annotation)
         self.where: str = where
         # The union that ``annotation`` is from, if any
         self.union: Any = None
         if is_union_origin(get_origin(annotation)):
             self.union = annotation
-            members = [arg for arg in get_args(annotation) if _is_checkable(arg)]
+            members = [
+                member
+                for arg in get_args(annotation)
+                if _is_checkable(member := unwrap_annotation(arg))
+            ]
             annotation = members[0] if len(members) == 1 else None
         self.annotation: Any = annotation
         self.is_container: bool = _is_container(annotation)
