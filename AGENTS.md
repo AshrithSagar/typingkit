@@ -16,6 +16,7 @@ uv run ruff format src tests         # Format
 uv run mypy src tests/test_*.py      # Must have no errors
 uv run pyright src                   # Must have no errors
 uv run rumdl fmt .                   # Format Markdown
+uv run python benchmarks/run.py      # Time the checks
 ```
 
 Run the tests on the oldest Python too, as typing internals differ between versions:
@@ -60,7 +61,7 @@ To add a check, override that method, not `__runtime_generic_post_init__`.
   Everything else is private.
 - Checks must respect `RuntimeOptions`, including `scoped()`.
 - Constructors are a hot path.
-  Measure before and after changing `generics.py`.
+  Run the benchmarks before and after changing `generics.py`, or what it calls.
 
 ## Tests and docs
 
