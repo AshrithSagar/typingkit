@@ -9,18 +9,26 @@ import inspect
 import os
 import sys
 import tomllib
+import warnings
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import fields
 from functools import cache, partial
 from pathlib import Path
 from typing import Any, NamedTuple, cast, override
 
-from typingkit.checkers._backends import Backend, make_backend, takes_rules, unknown
+from typingkit.checkers._backends import (
+    Backend,
+    check_checker,
+    make_backend,
+    takes_rules,
+    unknown,
+)
 from typingkit.checkers._rules import Checker, ConfigError, Rules
 
 __all__ = [
     "UNSET",
     "configure",
+    "check_arguments",
     "backend_for",
 ]
 
@@ -46,6 +54,15 @@ class _Settings(NamedTuple):
 
 
 _configured: dict[str, _Settings] = {}  # By the name of the package
+_used = set[str]()  # The names of the modules with functions that have their settings
+
+
+def check_arguments(checker: Any, rules: Any) -> None:
+    """Refuse what can't be a checker or rules. Imports nothing to find out."""
+    if checker is not UNSET:
+        check_checker(checker)
+    if rules is not None and not isinstance(rules, Rules):
+        raise ConfigError(f"rules has to be a Rules, got {rules!r}")
 
 
 def configure(
@@ -57,7 +74,8 @@ def configure(
     """
     Choose the checker and the rules for all functions of a package.
 
-    - Call it when the package is imported, before its functions are first called
+    - Call it when the package is imported, before its functions are first called, as
+      they keep the settings of that call. It warns if that has happened
     - A published library needs it, as its ``pyproject.toml`` isn't installed
     - Covers subpackages too, whose own ``configure`` wins, setting by setting
     - Wins over ``pyproject.toml``, but not over the arguments of a decorator
@@ -67,7 +85,19 @@ def configure(
     a value and a type, its name as ``"package.module:function"``, or None to check
     only typingkit's own types.
     """
-    _configured[package] = _Settings(checker, rules or Rules())
+    check_arguments(checker, rules)
+    before = _configured.get(package, _Settings())
+    settings = _configured[package] = _Settings(checker, rules or Rules())
+    # Copied, as another thread may add to it
+    if settings != before and any(
+        name == package or name.startswith(f"{package}.") for name in _used.copy()
+    ):
+        warnings.warn(
+            f"Functions of {package!r} that were called before keep their settings."
+            + " Call configure before that, such as in the __init__.py of the package",
+            RuntimeWarning,
+            stacklevel=2,
+        )
 
 
 def _configured_for(module: str) -> Iterator[_Settings]:
@@ -207,8 +237,10 @@ def backend_for(
                     used.append(name)
                 break
     try:
-        return make_backend(checker, Rules(**merged))
+        backend = make_backend(checker, Rules(**merged))
     except Exception as error:
         if used:
             error.add_note(f"Also used from {file.path}: {', '.join(used)}")
         raise
+    _used.update(_names_of(defined))
+    return backend

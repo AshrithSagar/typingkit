@@ -22,6 +22,7 @@ import pytest
 from typingkit.checkers import ConfigError, Rules, _settings, configure
 from typingkit.checkers._backends import Backend, make_backend
 from typingkit.checkers._settings import UNSET, backend_for
+from typingkit.core import enforce_types
 
 type Function = Callable[..., Any]
 type Load = Callable[..., Function]
@@ -35,6 +36,7 @@ def backend(name: str) -> Backend | None:
 @pytest.fixture(autouse=True)
 def nothing_configured(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_settings, "_configured", {})
+    monkeypatch.setattr(_settings, "_used", set())
 
 
 @pytest.fixture
@@ -73,6 +75,9 @@ def made_with_exec(module: str | None = None) -> Function:
 def settings_of(func: Function) -> Backend | None:
     return backend_for(func, UNSET, None)
 
+
+# For tests that change the settings of a module again and again
+CONFIGURES_LATE = pytest.mark.filterwarnings("ignore:Functions of")
 
 CHECKER = '[tool.typingkit]\nchecker = "{}"\n'
 RULES = "[tool.typingkit.rules]\n"
@@ -117,6 +122,7 @@ def test_no_file_uses_working_directory(
     assert settings_of(notebook) == backend("typeguard")
 
 
+@CONFIGURES_LATE
 def test_partial_uses_the_file_of_its_function(
     tmp_path: Path, load: Load, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -283,6 +289,7 @@ def test_zip_gets_no_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     assert settings_of(module.func) == backend("builtin")
 
 
+@CONFIGURES_LATE
 def test_order(tmp_path: Path, load: Load) -> None:
     func = load(tmp_path / "b.py")
     assert settings_of(func) == backend("builtin")
@@ -293,6 +300,7 @@ def test_order(tmp_path: Path, load: Load) -> None:
     assert backend_for(func, "builtin", None) == backend("builtin")
 
 
+@CONFIGURES_LATE
 def test_none_is_no_checker(tmp_path: Path, load: Load) -> None:
     func = load(tmp_path / "b.py")
     write(tmp_path, CHECKER.format("beartype"))
@@ -308,6 +316,7 @@ def test_none_in_file(tmp_path: Path, load: Load) -> None:
     assert settings_of(load(tmp_path / "b.py")) is None
 
 
+@CONFIGURES_LATE
 def test_each_rule_by_itself(tmp_path: Path, load: Load) -> None:
     write(tmp_path, RULES + 'bool-as-int = false\nint-as-float = true\nitems = "some"')
     func = load(tmp_path / "b.py")
@@ -320,6 +329,7 @@ def test_each_rule_by_itself(tmp_path: Path, load: Load) -> None:
     )
 
 
+@CONFIGURES_LATE
 def test_configure_covers_subpackages(tmp_path: Path, load: Load) -> None:
     configure("a", checker="beartype", rules=Rules(bool_as_int=False))
     file = tmp_path / "b.py"
@@ -375,6 +385,7 @@ def test_configure_covers_the_main_module_of_a_worker(
     assert settings_of(func) is None
 
 
+@CONFIGURES_LATE
 @pytest.mark.parametrize("checker", [json.dumps, "json:dumps", None, "none"])
 def test_rules_with_own_function(checker: Any, tmp_path: Path, load: Load) -> None:
     write(tmp_path, RULES + "bool-as-int = false")
@@ -484,3 +495,77 @@ def test_file_is_read_once(tmp_path: Path, load: Load) -> None:
 
 def test_unset_is_readable() -> None:
     assert repr(UNSET) == "UNSET"
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ({"checker": "beartyp"}, "Did you mean 'beartype'"),
+        ({"checker": "missing:"}, "Expected 'package.module:function'"),
+        ({"checker": 3}, "isn't callable"),
+        ({"rules": {"bool_as_int": False}}, "has to be a Rules, got {'bool_as_int'"),
+        ({"rules": {}}, "has to be a Rules"),
+    ],
+)
+def test_wrong_settings_in_code(settings: Any, message: str) -> None:
+    with pytest.raises(ConfigError, match=message):
+        configure("a", **settings)
+    with pytest.raises(ConfigError, match=message):
+        enforce_types(**settings)(json.dumps)
+    assert not _settings._configured
+
+
+def test_configure_imports_no_checker() -> None:
+    code = """
+import sys
+from typingkit.checkers import configure
+for name in ("beartype", "typeguard", "missing:function"):
+    configure("a", checker=name)
+print({"beartype", "typeguard"} & sys.modules.keys())
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True
+    )
+    assert result.stdout == "set()\n", result.stderr
+
+
+class TestConfiguredLate:
+    """Functions keep the settings of their first call."""
+
+    @pytest.mark.parametrize("package", ["a", "a.b"])
+    def test_warns(self, package: str, tmp_path: Path, load: Load) -> None:
+        settings_of(load(tmp_path / "b.py"))
+        with pytest.warns(RuntimeWarning, match=f"Functions of '{package}'") as caught:
+            configure(package, checker=None)
+        assert [warning.filename for warning in caught] == [__file__]
+        # It still helps those that come later
+        assert settings_of(load(tmp_path / "b.py")) is None
+
+    def test_same_settings(
+        self, tmp_path: Path, load: Load, recwarn: pytest.WarningsRecorder
+    ) -> None:
+        configure("a", checker="beartype", rules=Rules(int_as_float=True))
+        settings_of(load(tmp_path / "b.py"))
+        configure("a", checker="beartype", rules=Rules(int_as_float=True))
+        configure("a.b")  # Says nothing
+        assert not recwarn.list
+
+    def test_other_modules(
+        self, tmp_path: Path, load: Load, recwarn: pytest.WarningsRecorder
+    ) -> None:
+        settings_of(load(tmp_path / "b.py"))
+        for package in ("a.b.c", "a.bc", "b"):
+            configure(package, checker=None)
+        assert not recwarn.list
+
+    def test_after_settings_that_failed(
+        self, tmp_path: Path, load: Load, recwarn: pytest.WarningsRecorder
+    ) -> None:
+        """They are read again on the next call, so nothing is kept."""
+        func = load(tmp_path / "b.py")
+        configure("a", checker="missing:function")
+        with pytest.raises(ConfigError):
+            settings_of(func)
+        configure("a", checker=None)
+        assert settings_of(func) is None
+        assert not recwarn.list

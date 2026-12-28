@@ -247,6 +247,8 @@ configure("my_library", checker="beartype", rules=Rules(int_as_float=True))
 ```
 
 This covers the subpackages too, and only affects functions of that package.
+It has to come before the functions are first called, as they keep the settings of that call.
+If it comes later, you get a `RuntimeWarning`, and only functions that weren't called yet follow it.
 
 ### Which settings win
 

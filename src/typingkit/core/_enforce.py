@@ -33,7 +33,12 @@ from typing_extensions import TypeVar
 
 from typingkit._compat import is_union_origin
 from typingkit.checkers._rules import Checker, Rules
-from typingkit.checkers._settings import UNSET, _defined, backend_for
+from typingkit.checkers._settings import (
+    UNSET,
+    _defined,
+    backend_for,
+    check_arguments,
+)
 from typingkit.core._binding import (
     Call,
     Checked,
@@ -826,6 +831,7 @@ def enforce_types(
                 f"enforce_types takes a function, got {target!r}."
                 + " Did you mean enforce_types(checker=...)?"
             )
+        check_arguments(checker, rules)
         return with_checks(func, lambda f: _Types(f, checker, rules), _TypesCall)
 
     return decorate if func is UNSET else decorate(func)

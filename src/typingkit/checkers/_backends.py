@@ -15,6 +15,7 @@ from typingkit.checkers._rules import Checker, ConfigError, Rules
 
 __all__ = [
     "Backend",
+    "check_checker",
     "make_backend",
     "takes_rules",
     "unknown",
@@ -118,12 +119,9 @@ def _named_backend(name: str, rules: Rules) -> Backend:
 def _import_function(path: str) -> Any:
     """The object that ``"package.module:function"`` names."""
     module, _, attributes = path.partition(":")
-    parts = (module.split("."), attributes.split("."))
-    if not all(part.isidentifier() for names in parts for part in names):
-        raise ConfigError(f"Expected 'package.module:function', got {path!r}")
     try:
         found: Any = import_module(module)
-        for attribute in parts[1]:
+        for attribute in attributes.split("."):
             found = getattr(found, attribute)
     except (ImportError, AttributeError) as error:
         raise ConfigError(f"Can't import the checker {path!r}: {error}") from error
@@ -141,6 +139,22 @@ def unknown(kind: str, name: str, names: Iterable[str], other: str = "") -> Conf
     return ConfigError(f"Unknown {kind} {name!r}. {hint}")
 
 
+def check_checker(checker: Any) -> None:
+    """Refuse what can't be a checker, as far as can be told without importing it."""
+    if isinstance(checker, str):
+        module, colon, attributes = checker.partition(":")
+        if colon:
+            names = (*module.split("."), *attributes.split("."))
+            if not all(name.isidentifier() for name in names):
+                raise ConfigError(
+                    f"Expected 'package.module:function', got {checker!r}"
+                )
+        elif checker not in _NAMES:
+            raise unknown("checker", checker, _NAMES, ", or 'package.module:function'")
+    elif checker is not None and not callable(checker):
+        raise ConfigError(f"The checker {checker!r} isn't callable")
+
+
 def takes_rules(checker: Checker | str | None) -> TypeGuard[str]:
     """Whether ``checker`` names one of typingkit's, rather than a function or none."""
     return isinstance(checker, str) and checker != "none" and ":" not in checker
@@ -150,9 +164,8 @@ def make_backend(checker: Checker | str | None, rules: Rules) -> Backend | None:
     """
     The checker that ``checker`` is or names, following ``rules``. None for no checker.
     """
+    check_checker(checker)
     if takes_rules(checker):
-        if checker not in _FACTORIES:
-            raise unknown("checker", checker, _NAMES, ", or 'package.module:function'")
         return _named_backend(checker, rules)
 
     # A function, or nothing: neither takes rules
