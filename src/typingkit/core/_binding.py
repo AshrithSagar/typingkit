@@ -10,7 +10,9 @@ a reader for their own types, such as ``typingkit.numpy`` for arrays.
 
 # pyright: reportPrivateUsage = false
 
+import importlib
 import inspect
+import sys
 import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable
@@ -105,10 +107,25 @@ def register_reader(reader: Reader) -> None:
 def _parse(annotation: Any) -> Parsed | None:
     if _is_container(annotation):
         return _Container(annotation)
-    for reader in _readers.values():
+    parsed = _ask_readers(annotation)
+    if parsed is None and _is_numpy_array(annotation):
+        # Nothing has imported this yet, which registers the reader for arrays
+        importlib.import_module("typingkit.numpy")
+        parsed = _ask_readers(annotation)
+    return parsed
+
+
+def _ask_readers(annotation: Any) -> Parsed | None:
+    for reader in tuple(_readers.values()):  # Another thread may register one meanwhile
         if (parsed := reader(annotation)) is not None:
             return parsed
     return None
+
+
+def _is_numpy_array(annotation: Any) -> bool:
+    """Whether ``annotation`` is ``np.ndarray[...]``, without importing NumPy."""
+    ndarray = getattr(sys.modules.get("numpy"), "ndarray", None)
+    return ndarray is not None and is_specialised(annotation, ndarray)
 
 
 def _is_container(annotation: Any) -> bool:
@@ -149,29 +166,49 @@ class _Container(Parsed):
         return ((dim, size, None) for dim, size in sizes)
 
 
-def _container_dims(annotation: Any, outer: tuple[Any, ...] = ()) -> tuple[Any, ...]:
-    """
-    The type arguments of a container or dataclass that are sizes. The ``outer`` classes
-    are those with a field of this type, as a dataclass may have fields of its own type.
-    """
-    origin: Any = get_origin(annotation)
+def _container_dims(annotation: Any) -> tuple[Any, ...]:
+    """The type arguments of a container or dataclass that are sizes."""
     if not is_specialised(annotation, SizedDataclass):
         return (unwrap_annotation(get_runtime_args(annotation)[0]),)
-    if origin in outer:
-        return ()
-    sizes = set[TypeVar]()  # Those of the class that are a size in one of its fields
-    for _, field in _checked_fields(origin, None):
+    origin: Any = get_origin(annotation)
+    return _arguments_for(annotation, _size_typevars(origin))
+
+
+def _arguments_for(annotation: Any, typevars: set[TypeVar]) -> tuple[Any, ...]:
+    """The type arguments that ``annotation`` has for those ``typevars`` of its class."""
+    arguments = mapping_from_alias(annotation, get_origin(annotation))
+    return tuple(unwrap_annotation(a) for t, a in arguments.items() if t in typevars)
+
+
+def _size_typevars(cls: Any) -> set[TypeVar]:
+    """The TypeVars of a dataclass that are a size in one of its fields."""
+    # Dataclasses may contain each other, or themselves with other type arguments. So
+    # go over all of them until nothing is added.
+    found: dict[Any, set[TypeVar]] = {cls: set()}
+    before, count = 0, 1
+    while count != before:
+        before = count
+        for owner, sizes in tuple(found.items()):
+            for member in _field_members(owner):
+                if is_specialised(member, SizedDataclass):
+                    inner = found.setdefault(get_origin(member), set())
+                    dims = _arguments_for(member, inner)
+                else:
+                    parsed = _parse(member)
+                    dims = parsed.dims if parsed is not None else ()
+                sizes.update(dim for dim in dims if isinstance(dim, TypeVar))
+        count = sum(1 + len(sizes) for sizes in found.values())
+    return found[cls]
+
+
+def _field_members(cls: Any) -> Iterable[Any]:
+    """The annotations of the fields that may have sizes, each type in a union apart."""
+    for _, field in _checked_fields(cls, None):
         field = unwrap_annotation(field)
-        is_union = is_union_origin(get_origin(field))
-        for member in union_members(field) if is_union else [field]:
-            if _is_container(member):
-                dims = _container_dims(member, (*outer, origin))
-            else:
-                parsed = _parse(member)
-                dims = parsed.dims if parsed is not None else ()
-            sizes.update(dim for dim in dims if isinstance(dim, TypeVar))
-    arguments = mapping_from_alias(annotation, origin)
-    return tuple(unwrap_annotation(a) for t, a in arguments.items() if t in sizes)
+        if is_union_origin(get_origin(field)):
+            yield from union_members(field)
+        else:
+            yield field
 
 
 ## ── Functions ────────────────────────────────────────────────────────────────
