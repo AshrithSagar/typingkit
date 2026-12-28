@@ -1064,6 +1064,28 @@ class TestReading:
             enforce_types(names["f"])([1])
         assert info.value.__notes__ == ["In the annotations of f(...)"]
 
+    @pytest.mark.parametrize("annotation", ["A", "A | None", "list[A]"])
+    @pytest.mark.parametrize("declared", ["A[X: 'Foo'] = X", "A[Y: 'Foo', X: 'Y'] = X"])
+    @pytest.mark.parametrize("other", ["class Foo: ...", ""], ids=["other", "none"])
+    def test_quoted_bound_in_an_alias_of_another_module(
+        self,
+        other: str,
+        declared: str,
+        annotation: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        module = ModuleType("quoted_alias")
+        monkeypatch.setitem(sys.modules, "quoted_alias", module)
+        exec(f"class Foo: ...\ntype {declared}", vars(module))
+        names: dict[str, Any] = {"__name__": __name__, "A": vars(module)["A"]}
+        exec(f"{other}\ndef f(a: {annotation}): ...", names)
+        f = enforce_types(names["f"])
+        good = vars(module)["Foo"]()
+        is_list = annotation == "list[A]"
+        f([good] if is_list else good)
+        with pytest.raises(AnnotationError):
+            f([1] if is_list else 1)
+
     def test_arrays_in_quoted_aliases(self) -> None:
         @enforce_types
         def f(a: Quoted, b: Vector[N]) -> None: ...

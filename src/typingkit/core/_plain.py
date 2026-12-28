@@ -10,14 +10,13 @@ What a checker gets for annotations with typingkit's own types, which it doesn't
 import sys
 from collections import deque
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
-from types import MappingProxyType, SimpleNamespace
+from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import (
     Annotated,
     Any,
     ForwardRef,
     Literal,
-    NamedTuple,
     NewType,
     ParamSpecArgs,
     ParamSpecKwargs,
@@ -74,11 +73,14 @@ _BOOLEANS: tuple[Any, ...] = (
 _MAX_DEPTH = 5
 
 
-class Scope(NamedTuple):
+@dataclass(frozen=True)
+class Scope:
     """Where types that are strings are looked up: the names around a function."""
 
-    module: Mapping[str, Any] = MappingProxyType({})
-    type_params: Mapping[str, Any] = MappingProxyType({})
+    module: Mapping[str, Any] = field(default_factory=dict[str, Any])
+    type_params: Mapping[str, Any] = field(default_factory=dict[str, Any])
+    # For the type parameters of the aliases that were met, which may be from elsewhere
+    of_typevars: "dict[Any, Scope]" = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -218,7 +220,7 @@ class PlainTypes:
             key = _key(tp)
             if key in self._aliases:
                 continue
-            value, is_quoted = _alias_value(tp)
+            value, is_quoted = _alias_value(tp, self.scope)
             met: list[Any] = []
             self._met = met
             is_replaced = self.replace(value) is not value or is_quoted
@@ -308,7 +310,7 @@ def _is_quoted(tp: Any) -> bool:
 def _evaluate(tp: Any, scope: Scope) -> Any:
     """``tp`` with the types in it that are strings, as if it were an annotation."""
     holder: Any = SimpleNamespace(__annotations__={"tp": tp})
-    module, type_params = map(dict, scope)
+    module, type_params = dict(scope.module), dict(scope.type_params)
     return get_type_hints(holder, module, type_params, include_extras=True)["tp"]
 
 
@@ -325,34 +327,36 @@ def resolved_bound(typevar: TypeVar, scope: Scope) -> Any:
     bound = typevar_bound(typevar)
     if not _is_quoted(bound):
         return bound
+    scope = scope.of_typevars.get(typevar, scope)
     # Those in def f[T: "..."] don't say what module they are from
     module = scope.module if typevar.__module__ == "typing" else _module_of(typevar)
     type_params = {**scope.type_params, typevar.__name__: typevar}
     return _evaluate(bound, Scope(module, type_params))
 
 
-def _alias_value(tp: Any) -> tuple[Any, bool]:
+def _alias_value(tp: Any, scope: Scope) -> tuple[Any, bool]:
     """
     What a type alias stands for, with its type arguments, and whether that was quoted.
     Unwraps only that one.
     """
     alias = get_origin(tp) or tp
+    own_scope = Scope(_module_of(alias), by_name(alias.__type_params__))
+    scope.of_typevars.update(dict.fromkeys(alias.__type_params__, own_scope))
     value = alias.__value__
     is_quoted = _is_quoted(value)
     if is_quoted:
-        type_params = by_name(alias.__type_params__)
-        value = _evaluate(value, Scope(_module_of(alias), type_params))
+        value = _evaluate(value, own_scope)
     if alias is not tp:
         mapping, _ = _build_mapping(alias.__type_params__, get_args(tp))
         value = _substitute(value, mapping)
     return value, is_quoted
 
 
-def unwrap_quoted(tp: Any) -> Any:
+def unwrap_quoted(tp: Any, scope: Scope) -> Any:
     """Like ``unwrap_annotation``, but evaluates types that are strings in aliases."""
     while True:
         if isinstance(tp, _ALIAS_TYPES) or isinstance(get_origin(tp), _ALIAS_TYPES):
-            tp, _ = _alias_value(tp)
+            tp, _ = _alias_value(tp, scope)
         elif get_origin(tp) is Annotated:
             tp = tp.__origin__
         elif isinstance(tp, NewType):

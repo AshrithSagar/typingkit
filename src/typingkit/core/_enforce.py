@@ -177,7 +177,7 @@ class _Checked(Checked):
             self.is_read = True
             return
         with _outside_constructors():
-            annotation = unwrap_quoted(self.annotation)
+            annotation = unwrap_quoted(self.annotation, self.scope)
             while True:
                 members: tuple[Any, ...] = ()
                 if isinstance(annotation, TypeVar) and annotation not in self.sizes:
@@ -190,7 +190,7 @@ class _Checked(Checked):
                     annotation = members[0]  # X | None is like X
                 else:
                     break
-                annotation = unwrap_quoted(annotation)
+                annotation = unwrap_quoted(annotation, self.scope)
             self.annotation = annotation
             self.origin: Any = get_origin(annotation)
             if members:
@@ -546,7 +546,7 @@ def _find_sizes(found: Iterable[_Checked], scope: Scope) -> _Sizes:
         typevar: typevar in in_signature
         for typevar in numbers
         if typevar in in_signature
-        or unwrap_quoted(resolved_bound(typevar, scope)) is int
+        or unwrap_quoted(resolved_bound(typevar, scope), scope) is int
     }
 
 
