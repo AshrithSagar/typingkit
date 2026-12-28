@@ -54,6 +54,16 @@ scheme = "slate"
 toggle.icon = "lucide/moon"
 toggle.name = "Switch to system preference"
 
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/AshrithSagar/typingkit"
+name = "GitHub"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/python"
+link = "https://pypi.org/project/typingkit/"
+name = "PyPI"
+
 [project.markdown_extensions]
 attr_list = {}
 toc.permalink = true

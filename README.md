@@ -1,12 +1,15 @@
 # typingkit
 
-[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+[![PyPI](https://img.shields.io/pypi/v/typingkit)](https://pypi.org/project/typingkit/) [![Python](https://img.shields.io/pypi/pyversions/typingkit)](https://pypi.org/project/typingkit/) [![Tests](https://github.com/AshrithSagar/typingkit/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/AshrithSagar/typingkit/actions/workflows/tests.yml) [![Docs](https://img.shields.io/badge/docs-website-blue)](https://ashrithsagar.github.io/typingkit/) [![License](https://img.shields.io/github/license/AshrithSagar/typingkit)](https://github.com/AshrithSagar/typingkit/blob/main/LICENSE)
+
+[![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv) [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff) [![basedpyright](https://img.shields.io/badge/basedpyright-checked-42b983)](https://docs.basedpyright.com) [![Mypy](https://img.shields.io/badge/mypy-strict-2a6db2)](https://mypy-lang.org)
 
 Python strong typing suite, along with Typed NumPy: Static shape typing and runtime shape validation.
 
+**[Documentation](https://ashrithsagar.github.io/typingkit/)** · [PyPI](https://pypi.org/project/typingkit/) · [Changelog](https://ashrithsagar.github.io/typingkit/changelog/)
+
 > [!WARNING]
 > Experimental & WIP.
-> See the [documentation](https://ashrithsagar.github.io/typingkit/) for more details.
 
 ## Installation
 
