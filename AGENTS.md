@@ -144,13 +144,16 @@ When a result can't be known, say `tuple[Any, ...]` rather than guess.
 
 ## Versions
 
-| Change                                           | Version, from 0.4.0 |
-| ------------------------------------------------ | ------------------- |
-| Fixes, docs, and additions that break nothing    | 0.4.1               |
-| Anything marked **Breaking**                     | 0.5.0               |
-| The API is stable, which the maintainer decides  | 1.0.0               |
+While everything is experimental, the size of a change decides, and not whether it breaks something:
 
+| Change                                                                       | Version, from 0.5.0 |
+| ---------------------------------------------------------------------------- | ------------------- |
+| Fixes, docs, additions, and small changes, also those marked **Breaking**    | 0.5.1               |
+| Large changes, such as a new part of the API, or removing a deprecated one   | 0.6.0               |
+| The API is stable, which the maintainer decides                              | 1.0.0               |
+
+- Mark each breaking change with **Breaking** in `CHANGELOG.md`, as the version doesn't show it.
 - Stricter checks are breaking, at runtime and in type checkers, even if the code they refuse was wrong.
 - Group changes, rather than release each one.
-- To release, rename `## Unreleased` in `CHANGELOG.md` to the version, and commit that with the bump as `chore: bump to v0.4.1`.
-  Then make an annotated tag, `git tag -a v0.4.1 -m v0.4.1`.
+- To release, rename `## Unreleased` in `CHANGELOG.md` to the version, and commit that with the bump as `chore: bump to v0.5.1`.
+  Then make an annotated tag, `git tag -a v0.5.1 -m v0.5.1`.
