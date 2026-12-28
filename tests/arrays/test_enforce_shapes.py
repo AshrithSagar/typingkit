@@ -29,6 +29,7 @@ from typingkit.core import (
     SizedListOptions,
     SizedTuple,
     SizeError,
+    _binding,
     reset_global_default_runtime_options,
     set_global_default_runtime_options,
 )
@@ -39,7 +40,6 @@ from typingkit.numpy import (
     TypedNDArray,
     enforce_shapes,
 )
-from typingkit.numpy._typed import context
 from typingkit.numpy.dims import Add, Mul
 
 M = TypeVar("M", bound=int, default=int)
@@ -543,7 +543,7 @@ class TestSignatures:
             raise AssertionError("read again")
 
         monkeypatch.setattr(typing, "get_type_hints", fail)
-        monkeypatch.setattr(context, "read_annotations", fail)
+        monkeypatch.setattr(_binding, "read_annotations", fail)
         monkeypatch.setattr(inspect, "signature", fail)
         f(zeros(4), zeros(4))
         with pytest.raises(DimensionError):
