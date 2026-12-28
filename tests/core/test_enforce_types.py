@@ -6,8 +6,11 @@ What ``enforce_types`` checks, and what it gives to the checker.
 # tests/core/test_enforce_types.py
 
 import asyncio
+import contextlib
+import gc
 import inspect
 import sys
+import weakref
 from collections import deque
 from collections.abc import (
     Callable,
@@ -280,6 +283,24 @@ class TestTypes:
 
         with pytest.raises(TypeError, match="takes 2 positional arguments"):
             add(zeros_of(1), zeros_of(2), zeros_of(3))  # type: ignore[call-arg]
+
+    @pytest.mark.parametrize("extra", [(), (1,)], ids=["refused", "wrong call"])
+    def test_errors_do_not_keep_the_arguments(self, extra: tuple[Any, ...]) -> None:
+        @enforce_types
+        def f(a: Defined, b: int) -> None: ...
+
+        call: Any = f
+        value = Defined()
+        alive = weakref.ref(value)
+        call(value, 1)  # Reads the annotations
+        gc.disable()
+        try:
+            with contextlib.suppress(TypeError):
+                call(value, "a", *extra)
+            del value
+            assert alive() is None
+        finally:
+            gc.enable()
 
     def test_result(self) -> None:
         @enforce_types

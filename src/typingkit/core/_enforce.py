@@ -765,12 +765,16 @@ class _Types(Function):
             return
         except Exception as error:
             refusal = error
-        if self.own_signature is not None:
-            try:
-                self.own_signature.bind(*args, **kwargs)
-            except TypeError:
-                self.func(*args, **kwargs)  # Raises Python's own error
-        raise refusal
+        try:
+            if self.own_signature is not None:
+                try:
+                    self.own_signature.bind(*args, **kwargs)
+                except TypeError:
+                    self.func(*args, **kwargs)  # Raises Python's own error
+            raise refusal
+        finally:
+            # Its traceback leads back here, which would keep the arguments alive
+            del refusal
 
     def _check_types(
         self, check: Checker, args: tuple[Any, ...], kwargs: dict[str, Any]
