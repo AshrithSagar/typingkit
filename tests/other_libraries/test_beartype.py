@@ -23,8 +23,12 @@ N = TypeVar("N", bound=int, default=int)
 A = TypedNDArray
 
 
+class Points(TypedNDArray[tuple[N], np.dtype[np.float64]]): ...
+
+
 @pytest.mark.parametrize(
-    "hint", [A, A[tuple[N]], A[tuple[Literal[3]], np.dtype[np.float64]]]
+    "hint",
+    [A, A[tuple[N]], A[tuple[Literal[3]], np.dtype[np.float64]]],  # type: ignore[valid-type]
 )
 def test_array_annotations(hint: Any) -> None:
     @beartype
@@ -33,6 +37,25 @@ def test_array_annotations(hint: Any) -> None:
     f(TypedNDArray(np.zeros(3)))
     with pytest.raises(BeartypeCallHintViolation):
         f("a")
+
+
+@pytest.mark.parametrize("hint", [Points, Points[Literal[3]]])
+def test_subclass_annotations(hint: Any) -> None:
+    @beartype
+    def f(a: hint) -> None: ...
+
+    f(Points(np.zeros(3)))
+    with pytest.raises(BeartypeCallHintViolation):
+        f(TypedNDArray(np.zeros(3)))
+
+
+def test_list_of_arrays() -> None:
+    @beartype
+    def f(a: list[A[tuple[N]]]) -> None: ...
+
+    f([TypedNDArray(np.zeros(3))])
+    with pytest.raises(BeartypeCallHintViolation):
+        f(["a"])  # type: ignore[list-item]
 
 
 def test_with_enforce_shapes() -> None:
