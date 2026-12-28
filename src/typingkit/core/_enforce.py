@@ -18,6 +18,7 @@ from types import NoneType
 from typing import (
     Any,
     ClassVar,
+    NamedTuple,
     ParamSpec,
     Protocol,
     TypeVarTuple,
@@ -42,6 +43,7 @@ from typingkit.core._binding import (
     _parse,
     with_checks,
 )
+from typingkit.core._dimexpr import computed_constraint, is_computed
 from typingkit.core._matching import (
     _COLLECTION_TYPES,
     _MAPPING_TYPES,
@@ -56,7 +58,7 @@ from typingkit.core._plain import (
     resolved_bound,
     unwrap_quoted,
 )
-from typingkit.core._validators import SizeError
+from typingkit.core._validators import SizeError, is_length_allowed
 from typingkit.core.generics import (
     _runtime_typevar_ctx,
     is_unpacked,
@@ -132,15 +134,45 @@ class _Size(Parsed):
 type _Sizes = dict[TypeVar, bool]
 
 
+class _Annotations:
+    """
+    The annotations of a function. Equal ones share a ``_Checked``, also those inside of
+    others, so a type alias that contains itself leads back to the same few.
+    """
+
+    def __init__(self, scope: Scope) -> None:
+        self.scope: Scope = scope
+        # Filled once every annotation is known
+        self.sizes: _Sizes = {}
+        self._known: dict[tuple[Any, bool], _Checked] = {}
+
+    def checked(self, annotation: Any, is_single: bool) -> "_Checked":
+        """
+        ``is_single`` says that it is for one value. Any number of them, as in a list,
+        are just numbers, so they have no sizes.
+        """
+        key = annotation, is_single
+        try:
+            known = self._known.get(key)
+        except TypeError:  # Not hashable
+            return _Checked(annotation, self, is_single)
+        if known is None:
+            # Another thread may have added it meanwhile
+            known = self._known.setdefault(key, _Checked(annotation, self, is_single))
+        return known
+
+
 class _Checked(Checked):
     """
-    Also looks into containers that aren't typingkit's, and compares numbers to ``sizes``.
+    Also looks into containers that aren't typingkit's, and compares numbers to sizes.
 
     Read when there is a value to check, as type aliases may contain themselves.
     """
 
     __slots__: tuple[str, ...] = (
         "plain",
+        "annotations",
+        "is_single",
         "sizes",
         "scope",
         "reads",
@@ -151,12 +183,16 @@ class _Checked(Checked):
         "others_of_items",
     )
 
-    def __init__(self, annotation: Any, sizes: _Sizes, scope: Scope) -> None:
+    def __init__(
+        self, annotation: Any, annotations: _Annotations, is_single: bool
+    ) -> None:
         super().__init__(Any)
         self.annotation: Any = annotation
-        self.sizes: _Sizes = sizes
-        self.scope: Scope = scope
-        self.reads: PlainTypes = PlainTypes(scope)
+        self.annotations: _Annotations = annotations
+        self.is_single: bool = is_single
+        self.sizes: _Sizes = annotations.sizes if is_single else {}
+        self.scope: Scope = annotations.scope
+        self.reads: PlainTypes = PlainTypes(self.scope)
         self.plain: Any = self.reads.replace(annotation, is_single=True)
         # Not known until the sizes are
         self.needed: bool | None = None
@@ -176,7 +212,7 @@ class _Checked(Checked):
             self.needed = bool(self.reads.parsed) or not numbers.isdisjoint(self.sizes)
         return self.needed
 
-    def _read(self) -> None:
+    def read(self) -> None:
         if not self.is_checkable:
             self.is_read = True
             return
@@ -206,10 +242,10 @@ class _Checked(Checked):
         self.is_read = True
 
     def _read_union(self, members: tuple[Any, ...]) -> None:
-        checked = [
-            _Checked(member, self.sizes, self.scope)
+        checked = dict.fromkeys(  # Each once, as aliases may stand for the same type
+            self.annotations.checked(member, self.is_single)
             for member in self._without_unions(members)
-        ]
+        )
         self.union: tuple[Checked, ...] | None = tuple(
             member for member in checked if member.is_checkable
         )
@@ -231,7 +267,7 @@ class _Checked(Checked):
             if is_union_origin(get_origin(tp)):
                 todo.extendleft(reversed(get_args(tp)))
             else:
-                yield member
+                yield tp
 
     def _read_type(self, annotation: Any) -> None:
         args = get_args(annotation)
@@ -240,54 +276,24 @@ class _Checked(Checked):
                 return  # Of varying length, such as tuple[int, *tuple[str, ...]]
             self.is_homogeneous: bool = not is_fixed_tuple(args)
             # Any number of them are just numbers, as in a list
-            sizes = {} if self.is_homogeneous else self.sizes
+            is_single = self.is_single and not self.is_homogeneous
             args = args[:1] if self.is_homogeneous else args
             self.items: tuple[Checked, ...] = tuple(
-                _Checked(arg, sizes, self.scope) for arg in args
+                self.annotations.checked(arg, is_single) for arg in args
             )
         elif self.origin in _COLLECTION_TYPES or self.origin in _MAPPING_TYPES:
-            self.inside = tuple(_Checked(arg, {}, self.scope) for arg in args)
+            self.inside = tuple(self.annotations.checked(arg, False) for arg in args)
         else:
             self.parsed = _parse(annotation)
 
     @override
     def accepts(self, value: Any) -> bool:
         if not self.is_read:
-            self._read()
+            self.read()
         # The latter for what can be seen as one, such as a dict for a SizedFrozenDict
         return super().accepts(value) or (
             self.parsed is not None and DEFAULT_MATCHER.fits(value, self.plain)
         )
-
-    @override
-    def member_for(self, value: Any) -> Checked | None:
-        """
-        What to check ``value`` against: the one type in a union that can be meant.
-
-        None if it fits several, or one without sizes. If it fits none, one that it was
-        likely meant for, to say what is wrong.
-        """
-        if not self.is_read:
-            self._read()
-        if self.union is None:
-            return self
-        fitting: list[Any] = [member for member in self.union if member.accepts(value)]
-        if not fitting:
-            return None
-        others = self.others
-        if any(member.is_array for member in fitting):
-            # It can be iterated over too, but its own type says more about its shape
-            fitting = [member for member in fitting if not member.inside]
-        else:
-            others += self.others_of_items
-        if any(DEFAULT_MATCHER.fits(value, other) for other in others):
-            return None
-        if len(fitting) == 1:
-            return cast(Checked, fitting[0])
-        able = [member for member in fitting if member.may_fit(value)]
-        if able:
-            return cast(Checked, able[0]) if len(able) == 1 else None
-        return cast(Checked, max(fitting, key=lambda member: member.parsed is not None))
 
     @property
     def is_array(self) -> bool:
@@ -295,50 +301,51 @@ class _Checked(Checked):
             self.parsed, (_Container, _Size)
         )
 
-    def may_fit(self, value: Any) -> bool:
-        """
-        Whether ``value`` fits by itself, whatever the sizes of other values. True if
-        that can't be told.
-        """
-        if not self.is_checkable or value is None:
-            return DEFAULT_MATCHER.fits(value, self.plain)
-        if not self.is_read:
-            self._read()
-        if self.union is not None:
-            others = self.others + self.others_of_items
-            return any(cast(Any, m).may_fit(value) for m in self.union) or any(
-                DEFAULT_MATCHER.fits(value, other) for other in others
-            )
-        if self.parsed is not None:
-            if not self.accepts(value):
-                return False
-            try:
-                deque(self.parsed.check(value), 0)  # It may check while giving sizes
-            except Exception:  # Any that says what is wrong
-                return False
-            return True
-        items: tuple[Any, ...] = self.items
+    def members_of(self, value: Any) -> list[Any]:
+        """The types with sizes in a union that ``value`` is of, whatever is in it."""
+        members: list[Any] = [m for m in self.union or () if m.accepts(value)]
+        if any(member.is_array for member in members):
+            # It can be iterated over too, but its own type says more about its shape
+            return [member for member in members if not member.inside]
+        return members
+
+    def fits_another(self, value: Any, members: list[Any]) -> bool:
+        """Whether ``value``, which is of ``members``, fits a type without sizes."""
+        others = self.others
+        if not any(member.is_array for member in members):
+            others += self.others_of_items
+        return any(DEFAULT_MATCHER.fits(value, other) for other in others)
+
+    def is_of_other_length(self, value: Any) -> bool:
+        """Whether this is a ``tuple`` with another number of items than ``value``."""
+        items = self.items
+        return bool(items) and not self.is_homogeneous and len(value) != len(items)
+
+    def contents(self, value: Any) -> "list[tuple[Any, _Checked]] | None":
+        """What is in ``value``, with the types for it. None if that isn't looked at."""
+        items: Any = self.items
         if items:
             if not isinstance(value, tuple):
-                return False
+                return None
             values: tuple[Any, ...] = cast(Any, value)
             if self.is_homogeneous:
-                return all(map(items[0].may_fit, values))
-            return len(values) == len(items) and all(
-                item.may_fit(each) for item, each in zip(items, values)
-            )
+                return [(item, items[0]) for item in values]
+            return list(zip(values, items))
         inside: Any = self.inside
-        if inside and isinstance(value, _BUILTIN_CONTAINERS):
-            if not isinstance(value, self.origin):
-                return False
-            contents: Any = cast(Any, value)
-            if self.origin not in _MAPPING_TYPES:
-                return all(map(inside[0].may_fit, contents))
-            keys, items_of_keys = inside
-            return all(map(keys.may_fit, contents)) and all(
-                map(items_of_keys.may_fit, contents.values())
-            )
-        return DEFAULT_MATCHER.fits(value, self.plain)
+        if not (
+            inside
+            and isinstance(value, _BUILTIN_CONTAINERS)
+            and isinstance(value, self.origin)
+        ):
+            return None
+        contents: Any = cast(Any, value)
+        if self.origin not in _MAPPING_TYPES:
+            return [(item, inside[0]) for item in contents]
+        keys, values_of_keys = inside
+        return [
+            *((key, keys) for key in contents),
+            *((item, values_of_keys) for item in contents.values()),
+        ]
 
 
 # Others may be lazy, or used up by iterating
@@ -353,6 +360,63 @@ def _is_about_items(tp: Any) -> bool:
     ) and any(arg is not Any and arg is not object for arg in get_args(tp))
 
 
+class _Look(NamedTuple):
+    """What a value is for a type, by itself. There is none if checking it raises."""
+
+    fits: bool
+    """False if something is of another type, which checking it ignores."""
+    sizes: dict[TypeVar, int] = {}
+    computed: tuple[tuple[Any, int], ...] = ()
+    """The sizes that depend on TypeVars without one in ``sizes``."""
+
+
+_FITS, _IGNORED = _Look(True), _Look(False)
+
+
+def _look_at_parsed(value: Any, checked: _Checked, parsed: Parsed) -> _Look | None:
+    try:
+        found = list(parsed.check(value))  # It may check while giving sizes
+    except RecursionError:
+        raise
+    except Exception:  # Any that says what is wrong
+        return None
+    if not checked.accepts(value):
+        return _IGNORED
+    if isinstance(parsed, _Size) and not parsed.in_signature:
+        return _FITS
+    sizes, computed = dict[TypeVar, int](), list[tuple[Any, int]]()
+    for dim, size, _ in found:
+        if isinstance(dim, TypeVar):
+            if sizes.setdefault(dim, size) != size:
+                return None
+        elif is_computed(dim):
+            computed.append((dim, size))
+    look = _Look(True, sizes, tuple(computed))
+    return _joined([look]) if computed else look
+
+
+def _joined(looks: Iterable[_Look | None]) -> _Look | None:
+    """What a value is, given what is in it. None if the sizes don't fit together."""
+    fits, sizes, computed = True, dict[TypeVar, int](), dict[tuple[Any, int], None]()
+    for look in looks:
+        if look is None:
+            return None
+        fits = fits and look.fits
+        for typevar, size in look.sizes.items():
+            if sizes.setdefault(typevar, size) != size:
+                return None
+        computed.update(dict.fromkeys(look.computed))
+    unknown: list[tuple[Any, int]] = []
+    for dim, size in computed:
+        if not sizes.keys() >= set(dim.__parameters__):
+            unknown.append((dim, size))
+            continue
+        constraint = computed_constraint(dim, sizes)
+        if constraint is not None and not is_length_allowed(size, constraint):
+            return None
+    return _Look(fits, sizes, tuple(unknown))
+
+
 class _TypesCall(Call):
     """
     A call of a function under ``enforce_types``.
@@ -361,18 +425,87 @@ class _TypesCall(Call):
     not be there. They last for the call, in ``method_context``.
     """
 
-    __slots__: tuple[str, ...] = ("numbers",)
+    __slots__: tuple[str, ...] = ("numbers", "looks")
 
     def __init__(self, func_name: str, owner: Any) -> None:
         super().__init__(func_name, owner)
         # Those for TypeVars of the class, while the instance has no such size
         self.numbers: dict[TypeVar, int] = {}
+        # What values are for types, by the id of the value, which is kept with it so
+        # that no other gets the same. Else types that contain themselves would look at
+        # the same contents again and again
+        self.looks: dict[tuple[_Checked, int], tuple[Any, _Look | None]] = {}
+
+    def look(self, value: Any, checked: Any) -> _Look | None:
+        """
+        What ``value`` is for ``checked`` by itself, whatever the sizes of other values.
+        None if ``check`` raises for it. Has to go the same ways as that.
+        """
+        key = checked, id(value)
+        known = self.looks.get(key)
+        if known is not None:
+            return known[1]
+        if not checked.is_read:
+            checked.read()
+        look: _Look | None
+        if value is None or not checked.is_checkable:
+            look = _FITS if DEFAULT_MATCHER.fits(value, checked.plain) else _IGNORED
+        elif checked.union is not None:
+            look = self._look_at_union(value, checked)
+        elif checked.parsed is not None:
+            look = _look_at_parsed(value, checked, checked.parsed)
+        else:
+            contents = checked.contents(value)
+            if contents is None:
+                look = _FITS if DEFAULT_MATCHER.fits(value, checked.plain) else _IGNORED
+            elif checked.is_of_other_length(value):
+                look = None
+            else:
+                look = _joined([self.look(item, tp) for item, tp in contents])
+        self.looks[key] = value, look
+        return look
+
+    def _look_at_union(self, value: Any, checked: _Checked) -> _Look | None:
+        members = checked.members_of(value)
+        if checked.fits_another(value, members):
+            return _FITS
+        looks = [self.look(value, member) for member in members]
+        fitting = [look for look in looks if look is not None and look.fits]
+        if fitting:
+            return fitting[0] if len(fitting) == 1 else _FITS
+        if None in looks:
+            return None
+        return looks[0] if len(looks) == 1 else _IGNORED
+
+    def _member_for(self, value: Any, checked: _Checked) -> _Checked | None:
+        """
+        What to check ``value`` against: the one type in a union that can be meant.
+
+        None if it fits several, or one without sizes. If it fits none, one that raises,
+        or None if that is up to the checker.
+        """
+        members = checked.members_of(value)
+        if not members or checked.fits_another(value, members):
+            return None
+        if len(members) == 1:
+            return cast(_Checked, members[0])
+        looks = [(member, self.look(value, member)) for member in members]
+        fitting = [member for member, look in looks if look is not None and look.fits]
+        if fitting:
+            return cast(_Checked, fitting[0]) if len(fitting) == 1 else None
+        refusing: list[Any] = [member for member, look in looks if look is None]
+        # An array or container says more about what is wrong
+        return max(refusing, key=lambda m: m.parsed is not None) if refusing else None
 
     @override
     def check(self, value: Any, checked: Any, where: str) -> None:
-        member: Any = checked.member_for(value)
-        if member is None:
-            return
+        if not checked.is_read:
+            checked.read()
+        member: Any = checked
+        if checked.union is not None:
+            member = self._member_for(value, checked)
+            if member is None:
+                return
         parsed = member.parsed
         if parsed is not None:
             if type(parsed) is _Size:
@@ -501,17 +634,18 @@ class _Types(Function):
             # returns in another way
             hints.pop("return", None)
 
-        sizes: _Sizes = {}  # Filled below, once every annotation is read
-        scope = Scope(
-            getattr(defined, "__globals__", {}),
-            by_name(getattr(defined, "__type_params__", ())),
+        annotations = _Annotations(
+            Scope(
+                getattr(defined, "__globals__", {}),
+                by_name(getattr(defined, "__type_params__", ())),
+            )
         )
         checked: dict[str, _Checked] = {}
         parameters = inspect.signature(func).parameters
         for name, hint in hints.items():
             kind = parameters[name].kind if name in parameters else None
             where = f"parameter `{name}`" if name in parameters else "return value"
-            sizes_here = sizes
+            is_single = True
             if kind is inspect.Parameter.VAR_POSITIONAL:
                 where, self.var_args = f"parameter `*{name}`", name
             elif kind is inspect.Parameter.VAR_KEYWORD:
@@ -521,12 +655,12 @@ class _Types(Function):
                     self.packed.add(name)
                     hint = packed(hint)
                 else:
-                    sizes_here = {}  # Any number of them are just numbers, as in a list
-            checked[name] = _Checked(hint, sizes_here, scope)
+                    is_single = False
+            checked[name] = annotations.checked(hint, is_single)
             plain = checked[name].plain
             if not (plain is Any or plain is object or isinstance(plain, TypeVarTuple)):
                 self.expected[name] = plain, where
-        sizes.update(_find_sizes(checked.values(), scope))
+        annotations.sizes.update(_find_sizes(checked.values(), annotations.scope))
         if self.var_args in self.packed:
             self.packed_args = checked[self.var_args]
         return {name: c for name, c in checked.items() if name not in self.packed}
@@ -542,6 +676,7 @@ class _Types(Function):
             super().check_arguments(call, args, kwargs)
             if self.check is not None and self.expected:
                 self._check_types(self.check, args, kwargs)
+            cast(_TypesCall, call).looks.clear()  # The function may change the values
             return
         except Exception as error:
             refusal = error

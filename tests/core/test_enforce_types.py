@@ -39,6 +39,7 @@ from typing import (
     Self,
     TypedDict,
     TypeGuard,
+    Union,
     Unpack,
     cast,
 )
@@ -734,10 +735,12 @@ S2: Any = core.SizedSet[Literal[2], int]
 T2: Any = core.SizedTuple[Literal[2], int]
 type Words = list[str] | str
 type Floats = Iterable[float]
+type Array = Vector[N]  # type: ignore[valid-type]
 Either = TypeVar("Either", bound=SizedList[Literal[2], int] | list[str])
 
 OK = None  # Accepted
 BY_CHECKER = AnnotationError  # Refused, but not without a checker
+REFUSED: Any = (SizeError, LengthError, ItemError, DimensionError, RankError)
 
 K: Any = N
 J: Any = M
@@ -856,6 +859,39 @@ UNIONS: list[tuple[Any, Any, Any]] = [
     (N | tuple[K, K], (2, 3), SizeError),
     (N | list[K], [3, 4], OK),
     (N | L2, [1], LengthError),
+    # If it fits none, one of them says so, whatever the order
+    (list[V[N]] | list[L2], [[1]], LengthError),
+    (list[L2] | list[V[N]], [[1]], LengthError),
+    (dict[str, V[N]] | dict[str, L2], {"a": [1]}, LengthError),
+    (dict[str, L2] | dict[str, V[N]], {"a": [1]}, LengthError),
+    (tuple[V[N], int] | tuple[L2, int], ([1], 1), LengthError),
+    (tuple[L2, int] | tuple[V[N], int], ([1], 1), LengthError),
+    (list[V[N]] | list[L[N, int]], [["a"]], ItemError),
+    (list[L[N, int]] | list[V[N]], [["a"]], ItemError),
+    (list[L2] | list[A[tuple[K, J]]], [zeros_of(2)], RankError),
+    (list[A[tuple[K, J]]] | list[L2], [zeros_of(2)], RankError),
+    (list[V[N]] | list[L2], ["a"], BY_CHECKER),
+    (list[list[V[N]] | list[L2]] | list[V[N]], [[[1]]], LengthError),
+    (tuple[V[N], int] | tuple[V[N], str], (zeros_of(2),), LengthError),
+    (tuple[V[N], int] | tuple[V[N], str], (zeros_of(2), 1, 1), LengthError),
+    # Also if only its own sizes don't fit together
+    (list[V[N]] | list[V[M]], [zeros_of(2), zeros_of(3)], DimensionError),
+    (tuple[K, K] | tuple[V[N], V[N]], (zeros_of(2), zeros_of(3)), DimensionError),
+    (tuple[V[M], V[M]] | tuple[V[M], V[N]], (zeros_of(3), zeros_of(2)), OK),
+    (tuple[V[M], V[M]] | tuple[V[M], V[N]], (zeros_of(2), zeros_of(3)), DimensionError),
+    (
+        tuple[V[M], V[Add[M, Literal[1]]]] | tuple[V[M], V[N]],
+        (zeros_of(2), zeros_of(4)),
+        DimensionError,
+    ),
+    # An array isn't an iterable of arrays inside of a container either
+    (
+        list[V[N] | Iterable[V[N]]] | list[V[N] | Iterable[float]],
+        [zeros_of(2, 2)],
+        RankError,
+    ),
+    # The same type twice is only one that can be meant
+    (Array | V[N] | float, zeros_of(3), DimensionError),
 ]
 
 
@@ -876,6 +912,123 @@ def test_unions(checker: Any, annotation: Any, value: Any, error: Any) -> None:
     else:
         with pytest.raises(error):
             f(zeros_of(2), value)
+
+
+@pytest.mark.parametrize("checker", [None, "builtin"])
+@pytest.mark.parametrize(("annotation", "value", "error"), UNIONS, ids=str)
+def test_order_of_a_union(
+    checker: Any, annotation: Any, value: Any, error: Any
+) -> None:
+    """The order may decide which error it is, but not whether there is one."""
+    members = getattr(annotation, "__args__", ())
+    test_unions(
+        checker,
+        Union[tuple(reversed(members))] if members else annotation,
+        value,
+        error if error in (OK, BY_CHECKER) else REFUSED,
+    )
+
+
+def nested(value: Any, wrap: Callable[[Any], Any], depth: int) -> Any:
+    for _ in range(depth):
+        value = wrap(value)
+    return value
+
+
+@pytest.mark.parametrize("checker", [None, "builtin"])
+@pytest.mark.parametrize(
+    ("alias", "wrap", "innermost", "is_valid"),
+    [
+        ("tuple[T, int] | tuple[T, str] | V", lambda x: (x, "a"), zeros_of(2), True),
+        ("tuple[T, int] | tuple[T, str] | V", lambda x: (x, 1.5), zeros_of(2), None),
+        ("tuple[T, int] | tuple[T, str] | V", lambda x: (x, "a"), "a", None),
+        ("list[T] | Sequence[T] | V", lambda x: [x], zeros_of(2), True),
+        ("list[T] | Sequence[T] | V", lambda x: [x], zeros_of(2, 2), False),
+        ("dict[str, T] | Mapping[str, T] | V", lambda x: {"a": x}, zeros_of(2), True),
+        ("dict[str, T] | Mapping[str, T] | V", lambda x: {"a": x}, zeros_of(2, 2), False),
+        ("list[T] | list[T | None] | list[L2]", lambda x: [x], [1], False),
+    ],
+)  # fmt: skip
+def test_work_for_recursive_unions(
+    checker: Any, alias: str, wrap: Any, innermost: Any, is_valid: bool | None
+) -> None:
+    """It grows with the size of the value, also in the first call."""
+    names: dict[str, Any] = {"V": V[N], "L2": L2, "Sequence": Sequence}
+    names["Mapping"] = Mapping
+    exec(f"type T = {alias}\ndef f(a: T): ...", names)
+
+    def calls(f: Any, depth: int) -> int:
+        value, count = nested(innermost, wrap, depth), 0
+
+        def counted(*_: Any) -> None:
+            nonlocal count
+            count += 1
+            if count > 200_000:
+                pytest.fail("too much work")
+
+        before = sys.getprofile()
+        sys.setprofile(counted)
+        try:
+            f(value)
+            is_accepted = True
+        except (*REFUSED, AnnotationError):
+            is_accepted = False
+        finally:
+            sys.setprofile(before)
+        if is_valid is not None:  # Else it is only an ordinary type that is wrong
+            assert is_accepted is is_valid
+        return count
+
+    f = enforce_types(checker=checker)(names["f"])
+    calls(f, 10)
+    assert calls(f, 40) < 2.5 * calls(f, 20)
+
+
+def test_equal_types_are_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    count = 0
+    init = _enforce._Checked.__init__
+
+    def counted(self: Any, *args: Any) -> None:
+        nonlocal count
+        count += 1
+        if count > 1000:
+            pytest.fail("too much work")
+        init(self, *args)
+
+    monkeypatch.setattr(_enforce._Checked, "__init__", counted)
+    names: dict[str, Any] = {"V": V[N]}
+    exec("type T = tuple[T, int] | tuple[T, str] | V\ndef f(a: T): ...", names)
+    f = enforce_types(names["f"])
+    f(nested(zeros_of(2), lambda x: (x, "a"), 3))
+    before = count
+    f(nested(zeros_of(2), lambda x: (x, "a"), 30))
+    assert count == before
+
+
+def test_trying_a_member_binds_nothing() -> None:
+    @enforce_types
+    def f(a: Any, b: Vector[N], c: Vector[M]) -> None: ...
+
+    f.__wrapped__.__annotations__["a"] = (  # type: ignore[attr-defined]
+        tuple[V[N], L2] | tuple[V[M], L[Literal[3], int]] | tuple[V[N], str]
+    )
+    f((zeros_of(4), [1, 2, 3]), zeros_of(5), zeros_of(4))
+    with pytest.raises(DimensionError):
+        f((zeros_of(4), [1, 2, 3]), zeros_of(4), zeros_of(5))
+
+
+def test_what_was_found_is_not_kept_for_the_result() -> None:
+    """The function may have changed the value meanwhile."""
+
+    def f(a: Any) -> Any:
+        a[0] = zeros_of(2, 2)
+        return a
+
+    f.__annotations__.update(
+        {"a": list[V[N]] | list[L2], "return": list[V[N]] | list[L2]}
+    )
+    with pytest.raises(RankError):
+        enforce_types(f)([zeros_of(2)])
 
 
 def test_unions_do_not_use_up_iterators() -> None:
