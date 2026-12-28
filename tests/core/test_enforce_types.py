@@ -7,6 +7,7 @@ What ``enforce_types`` checks, and what it gives to the checker.
 
 import asyncio
 import inspect
+import sys
 from collections import deque
 from collections.abc import (
     Callable,
@@ -22,6 +23,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cache, partial, wraps
 from threading import Barrier
+from types import ModuleType
 from typing import (
     Annotated,
     Any,
@@ -894,6 +896,78 @@ class TestReading:
         with pytest.raises(AnnotationError):
             namespace["f"]("a")
 
+    @pytest.mark.parametrize("checker", ["builtin", "beartype", "typeguard"])
+    @pytest.mark.parametrize(
+        ("declared", "annotation", "good", "bad"),
+        [
+            ("def f[X: 'Foo'](a: X): ...", None, "Foo()", "1"),
+            ("def f[X: ('Foo', str)](a: X): ...", None, "Foo()", "1"),
+            ("def f[Y: int, X: 'list[Y]'](a: X): ...", None, "[1]", "['a']"),
+            ("T = TypeVar('T', bound=list['Foo'])", "T", "[Foo()]", "[1]"),
+            ("T = TypeVar('T', bound='Foo | None')", "T", "None", "1"),
+            ("type A = list['Foo']", "A", "[Foo()]", "[1]"),
+            ("type A = 'Foo'", "A", "Foo()", "1"),
+            ("type A = dict[str, list['Foo']] | None", "A", "{'a': [Foo()]}", "{'a': [1]}"),
+            ("type A[X] = 'dict[str, X]'", "A[int]", "{'a': 1}", "{'a': 'b'}"),
+            ("type A = 'B'\ntype B = list['Foo']", "A", "[Foo()]", "[1]"),
+            ("type A = Annotated['Foo', 'Missing']", "A", "Foo()", "1"),
+            ("type A = tuple[Literal['Foo'], 'Foo']", "A", "('Foo', Foo())", "('Foo', 1)"),
+        ],
+        ids=str,
+    )  # fmt: skip
+    def test_quoted_names(
+        self, checker: str, declared: str, annotation: str | None, good: str, bad: str
+    ) -> None:
+        # beartype remembers types by name
+        name = f"quoted_names_{abs(hash((checker, declared)))}"
+        module = ModuleType(name)
+        names: dict[str, Any] = vars(module)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setitem(sys.modules, name, module)
+            exec(
+                "from typing import *\nfrom typing_extensions import TypeVar\n"
+                f"class Foo: ...\n{declared}\n",
+                names,
+            )
+            if annotation is not None:
+                exec(f"def f(a: {annotation}): ...", names)
+            f = enforce_types(checker=checker)(names["f"])
+            f(eval(good, names))
+            with pytest.raises(AnnotationError):
+                f(eval(bad, names))
+
+    @pytest.mark.parametrize(
+        "declared",
+        [
+            "def f[X: 'Missing'](a: X): ...",
+            "type A = list['Missing']\ndef f(a: A): ...",
+        ],
+    )
+    def test_missing_quoted_name(self, declared: str) -> None:
+        names: dict[str, Any] = {"__name__": __name__}
+        exec(declared, names)
+        with pytest.raises(NameError, match="Missing") as info:
+            enforce_types(names["f"])([1])
+        assert info.value.__notes__ == ["In the annotations of f(...)"]
+
+    def test_arrays_in_quoted_aliases(self) -> None:
+        @enforce_types
+        def f(a: Quoted, b: Vector[N]) -> None: ...
+
+        f([zeros_of(2)], zeros_of(2))
+        with pytest.raises(DimensionError):
+            f([zeros_of(2)], zeros_of(3))
+        with pytest.raises(AnnotationError):
+            f(["a"], zeros_of(2))  # type: ignore[list-item]
+
+    def test_quoted_recursive_alias(self) -> None:
+        @enforce_types
+        def f(a: QuotedJSON) -> None: ...
+
+        f({"a": {"b": "c"}})
+        with pytest.raises(AnnotationError):
+            f(wrong)
+
     def test_alias_first_read_inside_a_constructor(self) -> None:
         """The sizes of the object must not end up in it."""
 
@@ -952,4 +1026,6 @@ class TestReading:
         assert asyncio.run(start()) == 1
 
 
+type Quoted = "list[Vector[N]]"  # type: ignore[valid-type]
+type QuotedJSON = "dict[str, QuotedJSON] | str"
 type Points[X] = TypedNDArray[tuple[X]]  # type: ignore[type-var]

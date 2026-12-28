@@ -11,17 +11,18 @@ types and binds their sizes, and a checker from ``typingkit.checkers`` checks th
 import inspect
 import sys
 from collections import deque
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from numbers import Integral
 from operator import index
-from types import NoneType, SimpleNamespace
+from types import MappingProxyType, NoneType, SimpleNamespace
 from typing import (
     Annotated,
     Any,
     ClassVar,
     ForwardRef,
     Literal,
+    NamedTuple,
     NewType,
     ParamSpec,
     ParamSpecArgs,
@@ -70,7 +71,6 @@ from typingkit.core.generics import (
     is_unpacked,
     read_annotations,
     typevar_bound,
-    unwrap_annotation,
 )
 from typingkit.core.mapping import SizedMapping
 from typingkit.core.sequence import SizedSequence
@@ -106,12 +106,20 @@ _BOOLEANS: tuple[Any, ...] = (
 _MAX_DEPTH = 5
 
 
+class _Scope(NamedTuple):
+    """Where types that are strings are looked up: the names around a function."""
+
+    module: Mapping[str, Any] = MappingProxyType({})
+    type_params: Mapping[str, Any] = MappingProxyType({})
+
+
 class _Plain:
     """
     Replaces typingkit's own types in annotations, and collects what it comes across.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, scope: _Scope) -> None:
+        self.scope: _Scope = scope
         # What typingkit checks itself
         self.parsed: list[Parsed] = []
         # The TypeVars that stand for a single int, which may be a size
@@ -181,7 +189,7 @@ class _Plain:
             return Any
         self._active.append((typevar, Any))
         try:
-            return self.replace(_bound(typevar))
+            return self.replace(_bound(typevar, self.scope))
         finally:
             self._active.pop()
 
@@ -192,11 +200,11 @@ class _Plain:
             if active == tp or len(same) >= _MAX_DEPTH:
                 self._repeats = True
                 return tp if instead is None else instead
-        value = _alias_value(tp)
+        value, is_quoted = _alias_value(tp)
         self._active.append((tp, None))
         try:
             plain = self.replace(value, is_single)
-            if plain is value:
+            if plain is value and not is_quoted:
                 return tp
             if self._repeats:
                 # The alias would bring back what was replaced, so nothing is known there
@@ -235,7 +243,7 @@ def plain_annotation(annotation: Any) -> Any:
     What a checker gets for ``annotation``: the same, but with the plain class of the
     values for each of typingkit's own types, and the bound for each TypeVar.
     """
-    return _Plain().replace(annotation)
+    return _Plain(_Scope()).replace(annotation)
 
 
 def _packed(tp: Any) -> Any:
@@ -253,25 +261,72 @@ def _is_in_standard_library(cls: Any) -> bool:
     return cls.__module__.partition(".")[0] in sys.stdlib_module_names
 
 
-def _bound(typevar: TypeVar) -> Any:
-    """The types that a TypeVar can be, with those written as strings evaluated."""
-    bound = typevar_bound(typevar)
-    parts = (typevar.__bound__, *typevar.__constraints__)
-    if not any(isinstance(part, ForwardRef) for part in parts):
-        return bound
-    # As if it were an annotation in the module of the TypeVar
-    holder: Any = SimpleNamespace(__annotations__={"bound": bound})
-    names = getattr(sys.modules.get(typevar.__module__), "__dict__", {})
-    return get_type_hints(holder, names, include_extras=True)["bound"]
-
-
-def _alias_value(tp: Any) -> Any:
-    """What a type alias stands for, with its type arguments. Unwraps only that one."""
+def _is_quoted(tp: Any) -> bool:
+    """Whether there is a type in ``tp`` that is a string, as in ``list["int"]``."""
+    if isinstance(tp, (str, ForwardRef)):
+        return True
+    if isinstance(tp, (list, tuple)):  # In Callable[[...], None], or constraints
+        return any(map(_is_quoted, cast(Iterable[Any], tp)))
     origin = get_origin(tp)
-    if origin is None:
-        return tp.__value__
-    mapping, _ = _build_mapping(origin.__type_params__, get_args(tp))
-    return _substitute(origin.__value__, mapping)
+    if origin is Annotated:
+        return _is_quoted(tp.__origin__)
+    return origin is not Literal and any(map(_is_quoted, get_args(tp)))
+
+
+def _evaluate(tp: Any, scope: _Scope) -> Any:
+    """``tp`` with the types in it that are strings, as if it were an annotation."""
+    holder: Any = SimpleNamespace(__annotations__={"tp": tp})
+    module, type_params = map(dict, scope)
+    return get_type_hints(holder, module, type_params, include_extras=True)["tp"]
+
+
+def _module_of(obj: Any) -> Mapping[str, Any]:
+    return getattr(sys.modules.get(obj.__module__), "__dict__", {})
+
+
+def _by_name(typevars: Iterable[Any]) -> dict[str, Any]:
+    return {typevar.__name__: typevar for typevar in typevars}
+
+
+def _bound(typevar: TypeVar, scope: _Scope) -> Any:
+    """The types that a TypeVar can be."""
+    bound = typevar_bound(typevar)
+    if not _is_quoted(bound):
+        return bound
+    # Those in def f[T: "..."] don't say what module they are from
+    module = scope.module if typevar.__module__ == "typing" else _module_of(typevar)
+    type_params = {**scope.type_params, typevar.__name__: typevar}
+    return _evaluate(bound, _Scope(module, type_params))
+
+
+def _alias_value(tp: Any) -> tuple[Any, bool]:
+    """
+    What a type alias stands for, with its type arguments, and whether that was quoted.
+    Unwraps only that one.
+    """
+    alias = get_origin(tp) or tp
+    value = alias.__value__
+    is_quoted = _is_quoted(value)
+    if is_quoted:
+        type_params = _by_name(alias.__type_params__)
+        value = _evaluate(value, _Scope(_module_of(alias), type_params))
+    if alias is not tp:
+        mapping, _ = _build_mapping(alias.__type_params__, get_args(tp))
+        value = _substitute(value, mapping)
+    return value, is_quoted
+
+
+def _unwrap(tp: Any) -> Any:
+    """Like ``unwrap_annotation``, but evaluates types that are strings in aliases."""
+    while True:
+        if isinstance(tp, _ALIAS_TYPES) or isinstance(get_origin(tp), _ALIAS_TYPES):
+            tp, _ = _alias_value(tp)
+        elif get_origin(tp) is Annotated:
+            tp = tp.__origin__
+        elif isinstance(tp, NewType):
+            tp = tp.__supertype__
+        else:
+            return tp
 
 
 @contextmanager
@@ -336,6 +391,7 @@ class _Checked(Checked):
     __slots__: tuple[str, ...] = (
         "plain",
         "sizes",
+        "scope",
         "reads",
         "needed",
         "is_read",
@@ -343,11 +399,12 @@ class _Checked(Checked):
         "others",
     )
 
-    def __init__(self, annotation: Any, sizes: _Sizes) -> None:
+    def __init__(self, annotation: Any, sizes: _Sizes, scope: _Scope) -> None:
         super().__init__(Any)
         self.annotation: Any = annotation
         self.sizes: _Sizes = sizes
-        self.reads: _Plain = _Plain()
+        self.scope: _Scope = scope
+        self.reads: _Plain = _Plain(scope)
         self.plain: Any = self.reads.replace(annotation, is_single=True)
         # Not known until the sizes are
         self.needed: bool | None = None
@@ -370,11 +427,11 @@ class _Checked(Checked):
             self.is_read = True
             return
         with _outside_constructors():
-            annotation = unwrap_annotation(self.annotation)
+            annotation = _unwrap(self.annotation)
             while True:
                 members: tuple[Any, ...] = ()
                 if isinstance(annotation, TypeVar) and annotation not in self.sizes:
-                    annotation = _bound(annotation)
+                    annotation = _bound(annotation, self.scope)
                 elif is_union_origin(get_origin(annotation)):
                     args = get_args(annotation)
                     members = tuple(arg for arg in args if arg is not NoneType)
@@ -383,7 +440,7 @@ class _Checked(Checked):
                     annotation = members[0]  # X | None is like X
                 else:
                     break
-                annotation = unwrap_annotation(annotation)
+                annotation = _unwrap(annotation)
             self.annotation = annotation
             self.origin: Any = get_origin(annotation)
             if members:
@@ -395,7 +452,7 @@ class _Checked(Checked):
         self.is_read = True
 
     def _read_union(self, members: tuple[Any, ...]) -> None:
-        checked = [_Checked(member, self.sizes) for member in members]
+        checked = [_Checked(member, self.sizes, self.scope) for member in members]
         self.union: tuple[Checked, ...] | None = tuple(
             member for member in checked if member.is_checkable
         )
@@ -413,10 +470,10 @@ class _Checked(Checked):
             sizes = {} if self.is_homogeneous else self.sizes
             args = args[:1] if self.is_homogeneous else args
             self.items: tuple[Checked, ...] = tuple(
-                _Checked(arg, sizes) for arg in args
+                _Checked(arg, sizes, self.scope) for arg in args
             )
         elif self.origin in _COLLECTION_TYPES or self.origin in _MAPPING_TYPES:
-            self.inside = tuple(_Checked(arg, {}) for arg in args)
+            self.inside = tuple(_Checked(arg, {}, self.scope) for arg in args)
         else:
             self.parsed = _parse(annotation)
 
@@ -600,6 +657,10 @@ class _Types(Function):
             hints.pop("return", None)
 
         sizes: _Sizes = {}  # Filled below, once every annotation is read
+        scope = _Scope(
+            getattr(defined, "__globals__", {}),
+            _by_name(getattr(defined, "__type_params__", ())),
+        )
         checked: dict[str, _Checked] = {}
         parameters = inspect.signature(func).parameters
         for name, hint in hints.items():
@@ -616,11 +677,11 @@ class _Types(Function):
                     hint = _packed(hint)
                 else:
                     sizes_here = {}  # Any number of them are just numbers, as in a list
-            checked[name] = _Checked(hint, sizes_here)
+            checked[name] = _Checked(hint, sizes_here, scope)
             plain = checked[name].plain
             if not (plain is Any or plain is object or isinstance(plain, TypeVarTuple)):
                 self.expected[name] = plain, where
-        sizes.update(_find_sizes(checked.values()))
+        sizes.update(_find_sizes(checked.values(), scope))
         if self.var_args in self.packed:
             self.packed_args = checked[self.var_args]
         return {name: c for name, c in checked.items() if name not in self.packed}
@@ -697,7 +758,7 @@ def _own_signature(func: Any) -> inspect.Signature | None:
         return None
 
 
-def _find_sizes(found: Iterable[_Checked]) -> _Sizes:
+def _find_sizes(found: Iterable[_Checked], scope: _Scope) -> _Sizes:
     """
     The TypeVars of single numbers in a signature that are a size: of an array or
     container in it, or maybe of the instance, which is only known in a call.
@@ -718,7 +779,7 @@ def _find_sizes(found: Iterable[_Checked]) -> _Sizes:
     return {
         typevar: typevar in in_signature
         for typevar in numbers
-        if typevar in in_signature or unwrap_annotation(_bound(typevar)) is int
+        if typevar in in_signature or _unwrap(_bound(typevar, scope)) is int
     }
 
 
