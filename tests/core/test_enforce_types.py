@@ -61,7 +61,7 @@ from typingkit.core import (
     _enforce,
     enforce_types,
 )
-from typingkit.core._enforce import plain_annotation
+from typingkit.core._enforce import _Plain, plain_annotation
 from typingkit.numpy import DimensionError, RankError, TypedNDArray
 from typingkit.numpy._typed._arrays import ArrayCheck, _DTypeT_co, _ShapeT_co
 from typingkit.numpy.dims import Add
@@ -181,6 +181,61 @@ def test_plain_annotation(annotation: Any, plain: Any) -> None:
         assert "Vector" not in str(result) and "TypedNDArray" not in str(result)
     else:
         assert result == plain
+
+
+def connected(number: int, last: str) -> str:
+    """Aliases that all contain each other."""
+    names = [f"R{i}" for i in range(number)]
+    value = " | ".join(f"list[{name}]" for name in names)
+    return "\n".join(f"type {name} = {value} | {last}" for name in names)
+
+
+@pytest.mark.parametrize(
+    ("declared", "annotation"),
+    [
+        (
+            "type R = list[R] | V\ntype A0 = V\n"
+            + "\n".join(f"type A{i} = list[A{i - 1}]" for i in range(1, 15)),
+            "tuple[R, A14]",
+        ),
+        (
+            "type A0 = V\n"
+            + "\n".join(f"type A{i} = tuple[A{i - 1}, A{i - 1}]" for i in range(1, 15)),
+            "A14",
+        ),
+        (connected(6, "V"), "R0"),
+        (connected(9, "int"), "R0"),
+    ],
+    ids=["plain after recursive", "twice each", "connected", "nothing to replace"],
+)
+def test_many_aliases_take_little_work(
+    declared: str, annotation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names: dict[str, Any] = {"V": V[N]}
+    exec(declared, names)
+    calls = 0
+    replace = _Plain.replace
+
+    def counted(self: Any, *args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls > 10_000:
+            pytest.fail("too much work")
+        return replace(self, *args, **kwargs)
+
+    monkeypatch.setattr(_Plain, "replace", counted)
+    tp = eval(annotation, names)
+    assert (plain_annotation(tp) is tp) is ("V" not in declared)
+
+
+def test_recursion_through_another_alias() -> None:
+    """One that only leads back to what is replaced has to be replaced too."""
+    names: dict[str, Any] = {"V": V[N], "SizedList": SizedList}
+    exec("type A = list[B] | V\ntype B = dict[str, A]\ntype C = tuple[int, C]", names)
+    assert plain_annotation(names["A"]) == list[dict[str, Any]] | ARRAY
+    assert plain_annotation(names["B"]) == dict[str, list[Any] | ARRAY]
+    both = cast(Any, tuple)[names["C"], names["A"]]
+    assert plain_annotation(both).__args__[0] is names["C"]
 
 
 def zeros_of(*shape: int) -> Any:

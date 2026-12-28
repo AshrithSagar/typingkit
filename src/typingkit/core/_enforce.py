@@ -13,6 +13,7 @@ import sys
 from collections import deque
 from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
 from numbers import Integral
 from operator import index
 from types import MappingProxyType, NoneType, SimpleNamespace
@@ -113,6 +114,24 @@ class _Scope(NamedTuple):
     type_params: Mapping[str, Any] = MappingProxyType({})
 
 
+@dataclass(slots=True)
+class _Alias:
+    """What a type alias stands for, and the other aliases that this leads to."""
+
+    value: Any
+    is_replaced: bool
+    reached: set[Any]
+
+
+def _key(tp: Any) -> Any:
+    """``tp``, or something that is the same for an equal one if it can't be hashed."""
+    try:
+        hash(tp)
+    except TypeError:
+        return repr(tp)
+    return tp
+
+
 class _Plain:
     """
     Replaces typingkit's own types in annotations, and collects what it comes across.
@@ -124,9 +143,14 @@ class _Plain:
         self.parsed: list[Parsed] = []
         # The TypeVars that stand for a single int, which may be a size
         self.numbers: set[TypeVar] = set()
-        # The aliases being replaced, which may contain themselves, and what to put there
-        self._active: list[tuple[Any, Any]] = []
-        self._repeats: bool = False
+        # The TypeVars and aliases being replaced, which may contain themselves
+        self._typevars: list[TypeVar] = []
+        self._active: list[Any] = []
+        # What is known about aliases, and those met while finding that out
+        self._aliases: dict[Any, _Alias] = {}
+        self._met: list[Any] | None = None
+        # The results, by the alias and what they depend on
+        self._replaced: dict[Any, Any] = {}
 
     def replace(self, tp: Any, is_single: bool = False) -> Any:
         """
@@ -185,34 +209,75 @@ class _Plain:
         return cls
 
     def _replace_typevar(self, typevar: TypeVar) -> Any:
-        if any(typevar is active for active, _ in self._active):
+        if typevar in self._typevars:
             return Any
-        self._active.append((typevar, Any))
-        try:
-            return self.replace(_bound(typevar, self.scope))
-        finally:
-            self._active.pop()
+        self._typevars.append(typevar)
+        plain = self.replace(_bound(typevar, self.scope))
+        self._typevars.pop()
+        return plain
 
     def _replace_alias(self, tp: Any, is_single: bool) -> Any:
-        alias = get_origin(tp) or tp
-        same = [(a, then) for a, then in self._active if (get_origin(a) or a) is alias]
-        for active, instead in same:
-            if active == tp or len(same) >= _MAX_DEPTH:
-                self._repeats = True
-                return tp if instead is None else instead
-        value, is_quoted = _alias_value(tp)
-        self._active.append((tp, None))
-        try:
-            plain = self.replace(value, is_single)
-            if plain is value and not is_quoted:
-                return tp
-            if self._repeats:
-                # The alias would bring back what was replaced, so nothing is known there
-                self._active[-1] = (tp, Any)
-                plain = self.replace(value, is_single)
-            return plain
-        finally:
+        if self._met is not None:
+            self._met.append(tp)
+            return tp
+        key = _key(tp)
+        if key not in self._aliases:
+            if self._active:
+                return Any  # Too deep
+            self._explore(tp)
+        alias = self._aliases[key]
+        if not alias.is_replaced:
+            return tp
+        if key in self._active:
+            # The alias would bring back what was replaced, so nothing is known here
+            return Any
+        around = frozenset(alias.reached.intersection(self._active))
+        result = key, around, frozenset(self._typevars), is_single
+        if result not in self._replaced:
+            self._active.append(key)
+            self._replaced[result] = self.replace(alias.value, is_single)
             self._active.pop()
+        return self._replaced[result]
+
+    def _explore(self, tp: Any) -> None:
+        """
+        Find out which aliases that ``tp`` leads to have something to replace, going over
+        each of them once, as there are many ways through those that contain each other.
+        """
+        typevars, self._typevars = self._typevars, []
+        todo: deque[tuple[Any, tuple[Any, ...]]] = deque([(tp, ())])
+        while todo:
+            tp, path = todo.popleft()
+            key = _key(tp)
+            if key in self._aliases:
+                continue
+            value, is_quoted = _alias_value(tp)
+            met: list[Any] = []
+            self._met = met
+            is_replaced = self.replace(value) is not value or is_quoted
+            self._aliases[key] = _Alias(value, is_replaced, set(map(_key, met)))
+            path = (*path, get_origin(tp) or tp)
+            todo.extend(
+                (other, path)
+                for other in met
+                if path.count(get_origin(other) or other) < _MAX_DEPTH
+            )
+        self._met = None
+        self._typevars = typevars
+
+        is_done = False
+        while not is_done:
+            is_done = True
+            for alias in reversed(self._aliases.values()):
+                count = len(alias.reached)
+                for key in tuple(alias.reached):
+                    other = self._aliases.get(key)
+                    if other is not None:
+                        alias.reached |= other.reached
+                        if other.is_replaced and not alias.is_replaced:
+                            alias.is_replaced, is_done = True, False
+                if len(alias.reached) != count:
+                    is_done = False
 
     def _replace_arguments(self, tp: Any, origin: Any, is_single: bool) -> Any:
         args = get_args(tp)
