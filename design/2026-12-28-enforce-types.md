@@ -1,7 +1,8 @@
 # `enforce_types`, checkers and rules
 
-Status: approved on 2026-12-28.
-The steps are in the [plan](2026-12-28-enforce-types-plan.md), which waits for a review.
+Status: built, for 0.5.0.
+The steps are in the [plan](2026-12-28-enforce-types-plan.md).
+This page says what was built, where that differs from the plan.
 
 ## Why
 
@@ -105,7 +106,7 @@ From strongest to weakest:
 
 Each rule is looked up by itself, so an argument can change one and keep the others.
 
-The file is found from the file of the decorated function, not from the working directory: the nearest `pyproject.toml` in a folder above it, without going past `site-packages`.
+The file is found from the file of the decorated function, which its globals name, and not from the working directory: the nearest `pyproject.toml` in a folder above it, without going past `site-packages`.
 So settings apply to a project's own code only, even with its `.venv` inside of it.
 Code without a file, such as in a notebook, uses the working directory.
 Settings are read once, on the first call.
@@ -117,14 +118,20 @@ A library that wants its settings to apply for its users has to call `configure`
 
 - Every annotated parameter and the result.
   An unannotated one isn't checked.
-- `n: N` has to equal the size `N`, if `N` is also a size of an array or container in the signature or the class.
+- `n: N` has to equal the size `N`, if an array or container in the signature has that size, or if one has set it for the instance before.
   Otherwise it is an ordinary `int`.
+  A number alone never sets the size of an instance, as that would refuse valid code in classes without arrays.
   The same goes for `shape: tuple[M, N]`, but not for `list[N]`, which is a list of any numbers.
 - Arrays and containers of typingkit inside `list`, `tuple`, `dict`, `set`, `frozenset` and `deque`, every one of them, at any depth.
+  Tuples of varying length, such as `tuple[Vector[N], *tuple[int, ...]]`, are left to the checker.
   Iterators aren't used up.
 - An ordinary TypeVar is checked against its bound or constraints.
 - Defaults are checked for sizes, as now, but aren't given to the checker, as `x: int = None` is common.
-- Unions, `async`, `*args`, methods and sizes kept per instance work as in `enforce_shapes`.
+- `async`, `*args`, methods and sizes kept per instance work as in `enforce_shapes`.
+- A value that fits any member of a union is accepted.
+  Its sizes are compared to others only if one member can be meant.
+  So `Vector[N] | Matrix[M, N]` checks `N`, and `Vector[N] | np.ndarray` doesn't, which both differ from `enforce_shapes`.
+- A class raises a `TypeError`, as decorating it would replace it by a function.
 - `Self`, and `P.args` and `P.kwargs`, aren't checked.
   `TypeGuard` and `TypeIs` are a `bool`.
 
