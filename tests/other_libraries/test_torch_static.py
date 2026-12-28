@@ -323,6 +323,7 @@ def test_typevars() -> None:
 
 def test_gradients_still_work() -> None:
     x = TypedTensor[tuple[L[3]], F32](torch.ones(3, requires_grad=True))
-    ((x * 2) @ x).sum().backward()  # type: ignore[no-untyped-call, unused-ignore]
+    total: Any = ((x * 2) @ x).sum()  # PyTorch has no types for backward
+    total.backward()
     assert x.grad is not None
     assert x.grad.tolist() == [4, 4, 4]
