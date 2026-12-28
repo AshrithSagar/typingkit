@@ -244,6 +244,9 @@ def test_recursion_through_another_alias() -> None:
     assert plain_annotation(both).__args__[0] is names["C"]
 
 
+class Greeting: ...
+
+
 def zeros_of(*shape: int) -> Any:
     return TypedNDArray(np.zeros(shape))
 
@@ -430,11 +433,48 @@ class TestTypes:
         with pytest.raises(AnnotationError):
             f({"a": {"b": wrong}})
 
-    def test_a_class_is_refused(self) -> None:
-        with pytest.raises(TypeError, match="Decorate its methods"):
-            enforce_types(Greeting)
-        with pytest.raises(TypeError, match="Decorate its methods"):
-            enforce_types(checker=None)(Greeting)
+    @pytest.mark.parametrize(
+        ("target", "message"),
+        [
+            (Greeting, "can't check a class, got 'Greeting'. Decorate its methods"),
+            (property(greet), "below @property"),
+            (staticmethod(greet), "below @staticmethod"),
+            (classmethod(greet), "below @classmethod"),  # type: ignore[arg-type]
+            (None, r"got None\. Did you mean enforce_types\(checker=\.\.\.\)\?"),
+            ("beartype", "got 'beartype'"),
+            (Rules(), "got Rules"),
+        ],
+    )
+    def test_wrong_targets(self, target: Any, message: str) -> None:
+        for decorator in (enforce_types, enforce_types(checker="builtin")):
+            with pytest.raises(TypeError, match=message):
+                decorator(target)
+
+    def test_below_other_decorators(self) -> None:
+        class Greeter:
+            @property
+            @enforce_types
+            def name(self) -> str:
+                return wrong
+
+            @staticmethod
+            @enforce_types
+            def static(name: str) -> str:
+                return name
+
+            @classmethod
+            @enforce_types
+            def of_class(cls, name: str) -> str:
+                return cls.__name__ + name
+
+        greeter = Greeter()
+        assert greeter.static("a") == "a"
+        assert greeter.of_class("a") == "Greetera"
+        with pytest.raises(AnnotationError):
+            _ = greeter.name
+        for method in (greeter.static, greeter.of_class):
+            with pytest.raises(AnnotationError):
+                method(wrong)
 
     def test_error_shows_a_wrong_literal(self) -> None:
         @enforce_types
@@ -444,9 +484,6 @@ class TestTypes:
             f("b")  # type: ignore[arg-type]
         with pytest.raises(AnnotationError, match=r"got \['c'\]$"):
             f("a", ["c"])  # type: ignore[arg-type]
-
-
-class Greeting: ...
 
 
 wrong_text: Any = "a"

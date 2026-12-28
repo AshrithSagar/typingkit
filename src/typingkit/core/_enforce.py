@@ -779,7 +779,7 @@ def enforce_types(
     *, checker: Checker | str | None = UNSET, rules: Rules | None = None
 ) -> _Decorator: ...
 def enforce_types(
-    func: Callable[..., Any] | None = None,
+    func: Callable[..., Any] = UNSET,
     /,
     *,
     checker: Checker | str | None = UNSET,
@@ -817,6 +817,15 @@ def enforce_types(
                 f"enforce_types can't check a class, got {func.__name__!r}."
                 + " Decorate its methods instead"
             )
+        target: Any = func  # Type checkers only expect what is allowed
+        if isinstance(target, (property, staticmethod, classmethod)):
+            name = type(cast(Any, target)).__name__
+            raise TypeError(f"Put enforce_types below @{name}, not above it")
+        if not callable(target):
+            raise TypeError(
+                f"enforce_types takes a function, got {target!r}."
+                + " Did you mean enforce_types(checker=...)?"
+            )
         return with_checks(func, lambda f: _Types(f, checker, rules), _TypesCall)
 
-    return decorate if func is None else decorate(func)
+    return decorate if func is UNSET else decorate(func)
