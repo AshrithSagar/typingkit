@@ -60,8 +60,9 @@ def test_introspection_is_public() -> None:
     assert core.resolve_runtime_annotation(list[int], alias) == list[int]
 
 
-def import_without(libraries: str, module: str) -> str:
+def import_without(libraries: str, *modules: str) -> str:
     """The error of a new Python that has none of ``libraries``, or nothing."""
+    imports = "\n".join(f"import typingkit.{module}" for module in modules)
     code = f"""
 import sys
 
@@ -72,7 +73,7 @@ class Missing:
             raise ModuleNotFoundError(f"No module named {{name!r}}", name=name)
 
 sys.meta_path.insert(0, Missing)
-import typingkit.{module}
+{imports}
 """
     result = subprocess.run(
         [sys.executable, "-c", code],
@@ -86,9 +87,18 @@ def test_core_needs_no_other_library() -> None:
     assert import_without("numpy torch jax rich", "core") == ""
 
 
-@pytest.mark.parametrize("name", ["core", "checkers"])
-def test_needs_no_checker_library(name: str) -> None:
-    assert import_without("numpy beartype typeguard", name) == ""
+CHECKERS = ("checkers", "checkers._backends", "checkers._settings")
+
+
+@pytest.mark.parametrize(
+    "names", [("core",), CHECKERS, ("core", *CHECKERS), (*CHECKERS, "core")]
+)
+def test_needs_no_checker_library(names: tuple[str, ...]) -> None:
+    assert import_without("numpy beartype typeguard", *names) == ""
+
+
+def test_checkers_need_no_core() -> None:
+    assert import_without("typingkit.core", *CHECKERS) == ""
 
 
 @pytest.mark.parametrize("name", ["numpy", "torch", "jax"])

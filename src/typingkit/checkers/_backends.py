@@ -5,16 +5,19 @@ Makes each checker, following the rules it is given.
 """
 # src/typingkit/checkers/_backends.py
 
+from collections.abc import Iterable
 from difflib import get_close_matches
 from functools import cache
 from importlib import import_module
-from typing import Annotated, Any, NamedTuple
+from typing import Annotated, Any, NamedTuple, TypeGuard
 
 from typingkit.checkers._rules import Checker, ConfigError, Rules
 
 __all__ = [
     "Backend",
     "make_backend",
+    "takes_rules",
+    "unknown",
 ]
 
 
@@ -127,23 +130,29 @@ def _import_function(path: str) -> Any:
     return found
 
 
-def _unknown(name: str) -> ConfigError:
-    close = get_close_matches(name, _NAMES, n=1)
+def unknown(kind: str, name: str, names: Iterable[str], other: str = "") -> ConfigError:
+    """The error for a name that isn't one of ``names``, nor what ``other`` says."""
+    close = get_close_matches(name, names, n=1)
     hint = (
         f"Did you mean {close[0]!r}?"
         if close
-        else f"Use one of {', '.join(map(repr, _NAMES))}, or 'package.module:function'."
+        else f"Use one of {', '.join(map(repr, names))}{other}."
     )
-    return ConfigError(f"Unknown checker {name!r}. {hint}")
+    return ConfigError(f"Unknown {kind} {name!r}. {hint}")
+
+
+def takes_rules(checker: Checker | str | None) -> TypeGuard[str]:
+    """Whether ``checker`` names one of typingkit's, rather than a function or none."""
+    return isinstance(checker, str) and checker != "none" and ":" not in checker
 
 
 def make_backend(checker: Checker | str | None, rules: Rules) -> Backend | None:
     """
     The checker that ``checker`` is or names, following ``rules``. None for no checker.
     """
-    if isinstance(checker, str) and checker != "none" and ":" not in checker:
+    if takes_rules(checker):
         if checker not in _FACTORIES:
-            raise _unknown(checker)
+            raise unknown("checker", checker, _NAMES, ", or 'package.module:function'")
         return _named_backend(checker, rules)
 
     # A function, or nothing: neither takes rules
