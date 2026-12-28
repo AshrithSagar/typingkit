@@ -2,7 +2,7 @@
 DimExpr
 =======
 """
-# src/typingkit/numpy/_typed/dimexpr.py
+# src/typingkit/core/_dimexpr.py
 
 # pyright: reportPrivateUsage = false
 

@@ -40,7 +40,7 @@ from mypy.types import (
 
 ## Constants
 
-_DIMEXPR_FULLNAME = "typingkit.numpy._typed.dimexpr.DimExpr"
+_DIMEXPR_FULLNAME = "typingkit.core._dimexpr.DimExpr"
 _PUBLIC_PREFIX = "typingkit.numpy.dims."
 
 
@@ -54,7 +54,7 @@ def _log_eval(a: int, b: int) -> int:
 
 # Map the names of the built-in operators to their evaluation callables.
 # Each callable takes concrete int values and returns an int.
-# Mirrors the `expr` classmethods in dimexpr.py — kept here so the plugin
+# Mirrors the `expr` classmethods in _dimexpr.py — kept here so the plugin
 # has zero runtime dependency on typingkit itself.
 _EVALUATORS: dict[str, Callable[..., int]] = {
     "Neg": lambda a: -a,  # pyright: ignore[reportUnknownLambdaType]
@@ -75,7 +75,7 @@ _EVALUATORS: dict[str, Callable[..., int]] = {
 # an alias to ``Any`` under the same name, which is what they fall back to here too.
 _DIMEXPR_EVALUATORS: dict[str, Callable[..., int]] = {
     module + name: evaluator
-    for module in ("typingkit.numpy._typed.dimexpr.", _PUBLIC_PREFIX)
+    for module in ("typingkit.core._dimexpr.", _PUBLIC_PREFIX)
     for name, evaluator in _EVALUATORS.items()
 }
 

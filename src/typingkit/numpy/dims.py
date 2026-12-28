@@ -19,7 +19,7 @@ To define an operator, subclass ``UnaryOp`` or ``BinaryOp`` and implement ``expr
 
 from typing import TYPE_CHECKING, Any
 
-from typingkit.numpy._typed.dimexpr import Arg1, Arg2, BinaryOp, DimExpr, UnaryOp
+from typingkit.core._dimexpr import Arg1, Arg2, BinaryOp, DimExpr, UnaryOp
 
 __all__ = [
     "Add",
@@ -55,7 +55,7 @@ if TYPE_CHECKING:
     type Squared[A] = Any
     type Cubed[A] = Any
 else:
-    from typingkit.numpy._typed.dimexpr import (
+    from typingkit.core._dimexpr import (
         Add,
         Cubed,
         Log,

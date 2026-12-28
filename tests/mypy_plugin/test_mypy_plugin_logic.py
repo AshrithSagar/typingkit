@@ -146,7 +146,7 @@ CTX = MockCtx()
 
 # ── DimExpr TypeInfo mocks ────────────────────────────────────────────────────
 
-DIMEXPR_BASE = TypeInfo(fullname="typingkit.numpy._typed.dimexpr.DimExpr")
+DIMEXPR_BASE = TypeInfo(fullname="typingkit.core._dimexpr.DimExpr")
 
 
 def make_dimexpr_info(fullname: str) -> TypeInfo:
@@ -155,14 +155,14 @@ def make_dimexpr_info(fullname: str) -> TypeInfo:
     return info
 
 
-ADD_INFO = make_dimexpr_info("typingkit.numpy._typed.dimexpr.Add")
-MUL_INFO = make_dimexpr_info("typingkit.numpy._typed.dimexpr.Mul")
-NEG_INFO = make_dimexpr_info("typingkit.numpy._typed.dimexpr.Neg")
-SUB_INFO = make_dimexpr_info("typingkit.numpy._typed.dimexpr.Sub")
-POW_INFO = make_dimexpr_info("typingkit.numpy._typed.dimexpr.Pow")
-SQUARED_INFO = make_dimexpr_info("typingkit.numpy._typed.dimexpr.Squared")
-CUBED_INFO = make_dimexpr_info("typingkit.numpy._typed.dimexpr.Cubed")
-LOG_INFO = make_dimexpr_info("typingkit.numpy._typed.dimexpr.Log")
+ADD_INFO = make_dimexpr_info("typingkit.core._dimexpr.Add")
+MUL_INFO = make_dimexpr_info("typingkit.core._dimexpr.Mul")
+NEG_INFO = make_dimexpr_info("typingkit.core._dimexpr.Neg")
+SUB_INFO = make_dimexpr_info("typingkit.core._dimexpr.Sub")
+POW_INFO = make_dimexpr_info("typingkit.core._dimexpr.Pow")
+SQUARED_INFO = make_dimexpr_info("typingkit.core._dimexpr.Squared")
+CUBED_INFO = make_dimexpr_info("typingkit.core._dimexpr.Cubed")
+LOG_INFO = make_dimexpr_info("typingkit.core._dimexpr.Log")
 
 INT_INFO = TypeInfo(fullname="builtins.int")
 
@@ -237,49 +237,49 @@ print("\n── _try_reduce: concrete ──────────────
 
 check(
     "Add[3, 1] -> 4",
-    _try_reduce("typingkit.numpy._typed.dimexpr.Add", [lit(3), lit(1)], CTX),
+    _try_reduce("typingkit.core._dimexpr.Add", [lit(3), lit(1)], CTX),
     lit(4),
 )
 
 check(
     "Mul[3, 4] -> 12",
-    _try_reduce("typingkit.numpy._typed.dimexpr.Mul", [lit(3), lit(4)], CTX),
+    _try_reduce("typingkit.core._dimexpr.Mul", [lit(3), lit(4)], CTX),
     lit(12),
 )
 
 check(
     "Sub[10, 3] -> 7",
-    _try_reduce("typingkit.numpy._typed.dimexpr.Sub", [lit(10), lit(3)], CTX),
+    _try_reduce("typingkit.core._dimexpr.Sub", [lit(10), lit(3)], CTX),
     lit(7),
 )
 
 check(
     "Neg[5] -> -5",
-    _try_reduce("typingkit.numpy._typed.dimexpr.Neg", [lit(5)], CTX),
+    _try_reduce("typingkit.core._dimexpr.Neg", [lit(5)], CTX),
     lit(-5),
 )
 
 check(
     "Pow[2, 8] -> 256",
-    _try_reduce("typingkit.numpy._typed.dimexpr.Pow", [lit(2), lit(8)], CTX),
+    _try_reduce("typingkit.core._dimexpr.Pow", [lit(2), lit(8)], CTX),
     lit(256),
 )
 
 check(
     "Squared[7] -> 49",
-    _try_reduce("typingkit.numpy._typed.dimexpr.Squared", [lit(7)], CTX),
+    _try_reduce("typingkit.core._dimexpr.Squared", [lit(7)], CTX),
     lit(49),
 )
 
 check(
     "Cubed[3] -> 27",
-    _try_reduce("typingkit.numpy._typed.dimexpr.Cubed", [lit(3)], CTX),
+    _try_reduce("typingkit.core._dimexpr.Cubed", [lit(3)], CTX),
     lit(27),
 )
 
 check(
     "Log[8, 2] -> 3",
-    _try_reduce("typingkit.numpy._typed.dimexpr.Log", [lit(8), lit(2)], CTX),
+    _try_reduce("typingkit.core._dimexpr.Log", [lit(8), lit(2)], CTX),
     lit(3),
 )
 
@@ -290,7 +290,7 @@ print("\n── _try_reduce: nested ──────────────�
 nested_mul = inst(MUL_INFO, lit(2), lit(3))
 check(
     "Add[Mul[2,3], 1] -> 7",
-    _try_reduce("typingkit.numpy._typed.dimexpr.Add", [nested_mul, lit(1)], CTX),
+    _try_reduce("typingkit.core._dimexpr.Add", [nested_mul, lit(1)], CTX),
     lit(7),
 )
 
@@ -298,7 +298,7 @@ check(
 inner_neg = inst(NEG_INFO, lit(5))
 check(
     "Neg[Neg[5]] -> 5",
-    _try_reduce("typingkit.numpy._typed.dimexpr.Neg", [inner_neg], CTX),
+    _try_reduce("typingkit.core._dimexpr.Neg", [inner_neg], CTX),
     lit(5),
 )
 
@@ -307,7 +307,7 @@ inner_add = inst(ADD_INFO, lit(2), lit(3))
 inner_sub = inst(SUB_INFO, lit(10), lit(4))
 check(
     "Mul[Add[2,3], Sub[10,4]] -> 30",
-    _try_reduce("typingkit.numpy._typed.dimexpr.Mul", [inner_add, inner_sub], CTX),
+    _try_reduce("typingkit.core._dimexpr.Mul", [inner_add, inner_sub], CTX),
     lit(30),
 )
 
@@ -319,13 +319,13 @@ M = tv("M")
 
 check(
     "Add[N, 1] -> None (symbolic)",
-    _try_reduce("typingkit.numpy._typed.dimexpr.Add", [N, lit(1)], CTX),
+    _try_reduce("typingkit.core._dimexpr.Add", [N, lit(1)], CTX),
     None,
 )
 
 check(
     "Mul[N, M] -> None (symbolic)",
-    _try_reduce("typingkit.numpy._typed.dimexpr.Mul", [N, M], CTX),
+    _try_reduce("typingkit.core._dimexpr.Mul", [N, M], CTX),
     None,
 )
 
@@ -337,14 +337,14 @@ print("\n── _try_reduce: partial reduction ───────────
 inner_mul = inst(MUL_INFO, lit(2), lit(3))
 check(
     "Add[N, Mul[2,3]] -> None (N still symbolic)",
-    _try_reduce("typingkit.numpy._typed.dimexpr.Add", [N, inner_mul], CTX),
+    _try_reduce("typingkit.core._dimexpr.Add", [N, inner_mul], CTX),
     None,
 )
 
 # The inner DID reduce though — verify separately
 check(
     "Mul[2,3] inner reduces to 6",
-    _try_reduce("typingkit.numpy._typed.dimexpr.Mul", [lit(2), lit(3)], CTX),
+    _try_reduce("typingkit.core._dimexpr.Mul", [lit(2), lit(3)], CTX),
     lit(6),
 )
 
@@ -353,13 +353,13 @@ print("\n── _try_reduce: multi-value Literal distribution ──────
 
 check(
     "Add[Literal[1,2], Literal[3]] -> Literal[4,5]",
-    _try_reduce("typingkit.numpy._typed.dimexpr.Add", [multi_lit(1, 2), lit(3)], CTX),
+    _try_reduce("typingkit.core._dimexpr.Add", [multi_lit(1, 2), lit(3)], CTX),
     multi_lit(4, 5),
 )
 
 check(
     "Mul[Literal[2,3], Literal[4]] -> Literal[8,12]",
-    _try_reduce("typingkit.numpy._typed.dimexpr.Mul", [multi_lit(2, 3), lit(4)], CTX),
+    _try_reduce("typingkit.core._dimexpr.Mul", [multi_lit(2, 3), lit(4)], CTX),
     multi_lit(8, 12),
 )
 
@@ -370,9 +370,7 @@ print("\n── _try_reduce: deduplication ────────────�
 # cartesian: (1+2, 1+1, 2+2, 2+1) = (3, 2, 4, 3) -> deduped insertion order: [3, 2, 4]
 check(
     "Add[Literal[1,2], Literal[2,1]] -> Literal[3,2,4] (deduped, insertion order)",
-    _try_reduce(
-        "typingkit.numpy._typed.dimexpr.Add", [multi_lit(1, 2), multi_lit(2, 1)], CTX
-    ),
+    _try_reduce("typingkit.core._dimexpr.Add", [multi_lit(1, 2), multi_lit(2, 1)], CTX),
     multi_lit(3, 2, 4),
 )
 
@@ -382,7 +380,7 @@ print("\n── _try_reduce: error cases ─────────────
 # Log(5, 2) is not an integer -> should return None gracefully
 check(
     "Log[5, 2] -> None (not integer)",
-    _try_reduce("typingkit.numpy._typed.dimexpr.Log", [lit(5), lit(2)], CTX),
+    _try_reduce("typingkit.core._dimexpr.Log", [lit(5), lit(2)], CTX),
     None,
 )
 

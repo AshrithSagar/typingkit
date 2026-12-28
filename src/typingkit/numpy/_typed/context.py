@@ -25,7 +25,14 @@ import numpy as np
 from typing_extensions import TypeVar
 
 from typingkit._compat import is_union_origin
+from typingkit.core._dimexpr import (
+    DimExpr,
+    _resolve_dim,
+    computed_constraint,
+    is_computed,
+)
 from typingkit.core._options import RuntimeOptions
+from typingkit.core._sizes import class_sizes, method_sizes
 from typingkit.core._validators import (
     LengthError,
     SizeError,
@@ -43,13 +50,6 @@ from typingkit.core.generics import (
     unwrap_annotation,
 )
 from typingkit.numpy._typed._arrays import ArrayCheck
-from typingkit.numpy._typed._sizes import class_sizes, method_sizes
-from typingkit.numpy._typed.dimexpr import (
-    DimExpr,
-    _resolve_dim,
-    computed_constraint,
-    is_computed,
-)
 from typingkit.numpy._typed.ndarray import (
     DimensionError,
     DTypeSpec,

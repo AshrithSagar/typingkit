@@ -67,9 +67,11 @@ uv run --with torch --with jax basedpyright --warnings src tests/other_libraries
 | ------------------------------------------ | --------------------------------------------------------------------------- |
 | `src/typingkit/core/generics.py`           | `RuntimeGeneric`, which everything else builds on                           |
 | `src/typingkit/core/_options.py`           | `RuntimeOptions` and `scoped()`                                             |
+| `src/typingkit/core/_dimexpr.py`           | Dimension operators, and how they are evaluated                             |
+| `src/typingkit/core/_sizes.py`             | The sizes in effect while a checked function runs                           |
 | `src/typingkit/core/`                      | The `Sized` containers, one file each, and their shared `_` modules         |
 | `src/typingkit/checkers/`                  | The checkers that can check values, and the rules they follow               |
-| `src/typingkit/numpy/_typed/`              | `TypedNDArray`, `enforce_shapes` and dimension operators                    |
+| `src/typingkit/numpy/_typed/`              | `TypedNDArray` and `enforce_shapes`                                         |
 | `src/typingkit/numpy/_typed/_static.pyi`   | What type checkers see for operations on arrays                             |
 | `src/typingkit/numpy/_typed/_static_*.pyi` | The same for PyTorch and JAX. Change the rules in all of them               |
 | `src/typingkit/torch.py`, `jax.py`         | Checks for tensors of other libraries. They share `numpy/_typed/_arrays.py` |

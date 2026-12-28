@@ -70,7 +70,13 @@ import numpy.typing as npt
 from typing_extensions import TypeVar
 
 from typingkit._compat import is_union_origin
+from typingkit.core._dimexpr import (
+    _resolve_dim,
+    computed_constraint,
+    is_computed,
+)
 from typingkit.core._options import RuntimeOptions
+from typingkit.core._sizes import class_sizes, method_sizes
 from typingkit.core._validators import (
     describe_lengths,
     is_length_allowed,
@@ -85,12 +91,6 @@ from typingkit.core.generics import (
     unwrap_annotation,
 )
 from typingkit.core.sizes import is_size_range
-from typingkit.numpy._typed._sizes import class_sizes, method_sizes
-from typingkit.numpy._typed.dimexpr import (
-    _resolve_dim,
-    computed_constraint,
-    is_computed,
-)
 
 if TYPE_CHECKING:
     # A stub, so there is no source

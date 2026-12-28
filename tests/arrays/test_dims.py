@@ -14,7 +14,7 @@ from typing import Any, Generic, Literal
 import pytest
 from typing_extensions import TypeVar
 
-from typingkit.numpy._typed.dimexpr import (
+from typingkit.core._dimexpr import (
     Add,
     Arg1,
     Arg2,

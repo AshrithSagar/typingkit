@@ -12,7 +12,7 @@ Without the plugin, all of these would show the opaque DimExpr alias.
 
 from typing import Literal, TypeVar, reveal_type
 
-from typingkit.numpy._typed.dimexpr import Add, Cubed, Log2, Mul, Neg, Pow, Squared, Sub
+from typingkit.core._dimexpr import Add, Cubed, Log2, Mul, Neg, Pow, Squared, Sub
 
 N = TypeVar("N", bound=int)
 M = TypeVar("M", bound=int)
