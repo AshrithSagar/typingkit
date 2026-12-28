@@ -446,9 +446,19 @@ class _Checked(Checked):
 
 
 class _TypesCall(Call):
-    """A call of a function under ``enforce_types``."""
+    """
+    A call of a function under ``enforce_types``.
 
-    __slots__: tuple[str, ...] = ()
+    Numbers never set the size of an instance, as an array or container of that size may
+    not be there. They last for the call, in ``method_context``.
+    """
+
+    __slots__: tuple[str, ...] = ("numbers",)
+
+    def __init__(self, func_name: str, owner: Any) -> None:
+        super().__init__(func_name, owner)
+        # Those for TypeVars of the class, while the instance has no such size
+        self.numbers: dict[TypeVar, int] = {}
 
     @override
     def check(self, value: Any, checked: Any, where: str) -> None:
@@ -457,18 +467,44 @@ class _TypesCall(Call):
             return
         parsed = member.parsed
         if parsed is not None:
-            if (
-                type(parsed) is not _Size
-                or parsed.in_signature
-                # Only compared to what an array or container has bound, never bound here
-                or parsed.annotation in self.class_context
-            ):
+            if type(parsed) is _Size:
+                self._check_number(value, parsed, where)
+            elif self.numbers:
+                self._check_after_numbers(value, parsed, where)
+            else:
                 self._check_parsed(value, parsed, where)
         elif member.items:
             if isinstance(value, tuple):
                 self._check_tuple(cast(Any, value), member, where)
         elif member.inside and isinstance(value, member.origin):
             self._check_inside(value, member, where)
+
+    def _check_number(self, value: Any, size: _Size, where: str) -> None:
+        typevar = size.annotation
+        if typevar in self.class_context or (
+            size.in_signature and typevar not in self.class_typevars
+        ):
+            self._check_parsed(value, size, where)
+        elif size.in_signature and size.accepts(value):
+            number = index(value)
+            expected = self.numbers.setdefault(typevar, number)
+            if number != expected:
+                raise SizeError(
+                    f"In {self.func_name}(...), {where} [{typevar}] "
+                    + f"expected {expected} (method-level binding), got {number}"
+                )
+            self.method_context[typevar] = number
+
+    def _check_after_numbers(self, value: Any, parsed: Parsed, where: str) -> None:
+        """Check an array or container that may bind what a number was given for."""
+        self._check_parsed(value, parsed, where)
+        for typevar, number in self.numbers.items():
+            size = self.class_context.get(typevar, number)
+            if size != number:
+                # Check it again, as if the instance had the size that the number says
+                self.class_context[typevar] = number
+                self._check_parsed(value, parsed, where)
+                self.class_context[typevar] = size  # It was for another array
 
     def _check_inside(self, value: Any, checked: Any, where: str) -> None:
         """Check what is in a container. Only builtin ones, as others may be lazy."""

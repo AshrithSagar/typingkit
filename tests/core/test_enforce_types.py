@@ -9,9 +9,11 @@ import asyncio
 import inspect
 from collections import deque
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cache, partial, wraps
+from threading import Barrier
 from typing import (
     Annotated,
     Any,
@@ -379,6 +381,39 @@ class Model(RuntimeGeneric[N]):
     def resize(self, n: N, name: str = "") -> None: ...
 
 
+class Pool(RuntimeGeneric[N]):
+    @enforce_types
+    def fit(self, n: N, a: Vector[N] | None = None) -> None: ...
+
+    @enforce_types
+    def after(self, a: Vector[N], n: N) -> None: ...
+
+    @enforce_types
+    def many(self, n: N, a: list[Vector[N]]) -> None: ...
+
+    @enforce_types
+    def shape(self, shape: tuple[N, N], a: Vector[N] | None = None) -> None: ...
+
+    @enforce_types
+    def call(
+        self, n: N, a: Callable[[Vector[N]], Any], barrier: Barrier | None = None
+    ) -> None:
+        if barrier is not None:
+            barrier.wait(10)  # Until every thread is here
+            TypedNDArray[tuple[N]](np.zeros(n))
+
+    @enforce_types
+    def make(self, n: N, size: int, inside: int | None = None) -> Vector[N]:
+        if inside is not None:
+            TypedNDArray[tuple[N]](np.zeros(inside))
+        return zeros_of(size)  # type: ignore[no-any-return]
+
+    @enforce_types
+    def bind(self, n: N, size: int) -> Vector[N]:
+        self.after(zeros_of(size), size)  # type: ignore[arg-type]
+        return zeros_of(size)  # type: ignore[no-any-return]
+
+
 class TestNumbers:
     """An ``int`` annotated with a size has to be that size."""
 
@@ -525,6 +560,56 @@ class TestNumbers:
         pool.fit(4, zeros_of(4))
         with pytest.raises(SizeError, match="class-level"):
             pool.fit(3, zeros_of(3))
+
+    @pytest.mark.parametrize(
+        ("method", "extra"),
+        [("fit", ()), ("many", ([],)), ("call", (print,)), ("shape", ())],
+    )
+    def test_numbers_last_for_the_call(self, method: str, extra: tuple[Any]) -> None:
+        """Only an array or container sets the size of the instance, if there is one."""
+        pool: Any = Pool()
+        for size in (3, 4):
+            number = (size, size) if method == "shape" else size
+            getattr(pool, method)(number, *extra)
+        pool.fit(5, zeros_of(5))
+        with pytest.raises(SizeError):
+            getattr(pool, method)((3, 3) if method == "shape" else 3, *extra)
+
+    def test_result_that_does_not_fit_the_number(self) -> None:
+        pool: Any = Pool()
+        with pytest.raises(DimensionError, match="return value.*expected 4.*got 3"):
+            pool.make(4, 3)
+        assert pool.make(3, 3).shape == (3,)
+        with pytest.raises(SizeError):
+            pool.make(4, 4)
+
+    def test_number_after_an_array_of_the_class(self) -> None:
+        pool: Any = Pool()
+        with pytest.raises(SizeError, match="`n`.*expected 3.*got 4"):
+            pool.after(zeros_of(3), 4)
+        pool.after(zeros_of(4), 4)
+
+    def test_two_numbers_of_the_class(self) -> None:
+        with pytest.raises(SizeError, match=r"item 1 .*expected 3 .*got 4"):
+            cast(Any, Pool()).shape((3, 4))
+
+    def test_number_is_in_effect_in_the_method(self) -> None:
+        pool: Any = Pool()
+        with pytest.raises(DimensionError, match="expected 3, got 4"):
+            pool.make(3, 3, inside=4)
+        pool.make(3, 3, inside=3)
+
+    def test_instance_bound_while_the_method_runs(self) -> None:
+        pool: Any = Pool()
+        with pytest.raises(DimensionError):
+            pool.bind(3, 4)
+
+    def test_threads_have_their_own_numbers(self) -> None:
+        pool: Any = Pool()
+        barrier = Barrier(4)
+        with ThreadPoolExecutor(4) as threads:
+            list(threads.map(lambda n: pool.call(n, lambda a: 0, barrier), range(1, 5)))
+        pool.fit(9, zeros_of(9))
 
     def test_other_typevars_of_the_class(self) -> None:
         class Store(Generic[T]):
