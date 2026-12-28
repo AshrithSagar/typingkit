@@ -63,8 +63,8 @@ def write(folder: Path, text: str) -> Path:
     return file
 
 
-def made_with_exec() -> Function:
-    namespace: dict[str, Any] = {}
+def made_with_exec(module: str | None = None) -> Function:
+    namespace: dict[str, Any] = {} if module is None else {"__name__": module}
     exec("def func(): ...", namespace)
     function: Function = namespace["func"]
     return function
@@ -158,6 +158,19 @@ def test_working_directory_is_only_for_code_without_a_file(
 
     Call.__module__ = "nowhere"
     assert settings_of(Call()) == backend("builtin")
+
+
+def test_generated_code_uses_the_file_of_its_module(
+    tmp_path: Path, load: Load, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(tmp_path / "one", CHECKER.format("beartype"))
+    write(tmp_path / "other", CHECKER.format("typeguard"))
+    monkeypatch.chdir(tmp_path / "other")
+    load(tmp_path / "one" / "b.py", "project")
+    load(tmp_path / "one" / "site-packages" / "b.py", "installed")
+    assert settings_of(made_with_exec("project")) == backend("beartype")
+    assert settings_of(made_with_exec("installed")) == backend("builtin")
+    assert settings_of(made_with_exec("nowhere")) == backend("typeguard")
 
 
 def test_wrapped_function(tmp_path: Path, load: Load) -> None:

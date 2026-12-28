@@ -127,16 +127,18 @@ def _defined(func: Callable[..., Any]) -> Any:
 
 def _path_of(func: Any) -> Path | None:
     """The file of ``func``, or the working directory. None for code that uses neither."""
-    # Not from sys.modules if avoidable, as another module may have taken the name
-    if hasattr(func, "__globals__"):
-        file = func.__globals__.get("__file__")
-        if not file:
-            file = func.__code__.co_filename
-            if not os.path.isfile(file):  # Such as in a notebook, or exec
-                return Path.cwd()
-    else:  # Written in C
-        module = sys.modules.get(getattr(func, "__module__", None) or "")
-        file = getattr(module, "__file__", None)
+    written_in_python = hasattr(func, "__globals__")
+    if written_in_python:
+        file, name = map(func.__globals__.get, ("__file__", "__name__"))
+    else:
+        file, name = None, getattr(func, "__module__", None)
+    if not file:
+        # Second, as another module may have taken the name
+        file = getattr(sys.modules.get(name or ""), "__file__", None)
+    if not file and written_in_python:
+        file = func.__code__.co_filename
+        if not os.path.isfile(file):  # Such as in a notebook, or exec
+            return Path.cwd()
     return Path(os.path.abspath(file)) if file else None
 
 
