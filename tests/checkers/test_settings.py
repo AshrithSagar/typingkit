@@ -8,6 +8,7 @@ Which settings apply to a function, and where they come from.
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import zipfile
 from collections.abc import Callable
@@ -109,11 +110,54 @@ def test_no_file_uses_working_directory(
     monkeypatch.setitem(sys.modules, "notebook", ModuleType("notebook"))
 
     monkeypatch.chdir(tmp_path / "one")
-    for func in (made_with_exec(), notebook, partial(print), print):
+    for func in (made_with_exec(), notebook, partial(notebook)):
         assert settings_of(func) == backend("beartype")
     # Looked up at each call
     monkeypatch.chdir(tmp_path / "other")
     assert settings_of(notebook) == backend("typeguard")
+
+
+def test_partial_uses_the_file_of_its_function(
+    tmp_path: Path, load: Load, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(tmp_path / "one", CHECKER.format("beartype"))
+    write(tmp_path / "other", CHECKER.format("typeguard"))
+    monkeypatch.chdir(tmp_path / "other")
+    installed = load(tmp_path / "one" / "site-packages" / "b.py", "installed")
+    assert settings_of(partial(installed)) == backend("builtin")
+
+    func = load(tmp_path / "one" / "b.py")
+
+    @wraps(partial(func))
+    def wrapper() -> None: ...
+
+    nested = partial(wrapper)
+    for each in (partial(func), partial(partial(func)), wrapper, nested):
+        assert settings_of(each) == backend("beartype")
+    configure("a", checker="builtin")
+    assert settings_of(nested) == backend("builtin")
+
+
+def test_working_directory_is_only_for_code_without_a_file(
+    tmp_path: Path, load: Load, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(tmp_path / "other", CHECKER.format("typeguard"))
+    monkeypatch.chdir(tmp_path / "other")
+    # Written in C, so not of a notebook
+    builtins: list[Function] = [print, [].append, partial(print)]
+    for func in builtins:
+        assert settings_of(func) == backend("builtin")
+
+    # A module that isn't in sys.modules still has a file
+    func = load(tmp_path / "site-packages" / "b.py")
+    monkeypatch.delitem(sys.modules, "a.b")
+    assert settings_of(func) == backend("builtin")
+
+    class Call:
+        def __call__(self) -> None: ...
+
+    Call.__module__ = "nowhere"
+    assert settings_of(Call()) == backend("builtin")
 
 
 def test_wrapped_function(tmp_path: Path, load: Load) -> None:
@@ -221,6 +265,40 @@ def test_configure_covers_subpackages(tmp_path: Path, load: Load) -> None:
     assert settings_of(load(file, "a.b")) == make_backend(
         "builtin", Rules(bool_as_int=True)
     )
+
+
+def test_configure_covers_a_module_that_is_run(tmp_path: Path) -> None:
+    package = tmp_path / "a"
+    package.mkdir()
+    (package / "__init__.py").write_text(
+        "from typingkit.checkers import configure\nconfigure('a', checker=None)\n"
+    )
+    code = """
+from typingkit.checkers._settings import UNSET, backend_for
+def func(): ...
+print(__name__, func.__module__, backend_for(func, UNSET, None))
+"""
+    for name in ("b", "__main__"):
+        (package / f"{name}.py").write_text(code)
+    for module in ("a.b", "a"):
+        result = subprocess.run(
+            [sys.executable, "-m", module],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+        )
+        assert result.stdout == "__main__ __main__ None\n", result.stderr
+
+
+def test_configure_covers_the_main_module_of_a_worker(
+    tmp_path: Path, load: Load, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # How multiprocessing names it, when it starts a new Python
+    func = load(tmp_path / "b.py")
+    monkeypatch.setitem(sys.modules, "__mp_main__", sys.modules["a.b"])
+    func.__module__ = "__mp_main__"
+    configure("a", checker=None)
+    assert settings_of(func) is None
 
 
 @pytest.mark.parametrize("checker", [json.dumps, "json:dumps", None, "none"])

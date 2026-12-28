@@ -110,13 +110,38 @@ def _read(file: Path) -> _Settings:
         raise ConfigError(f"{file}: {error}") from error
 
 
-def _from_file(module: str) -> _Settings:
-    """What the nearest ``pyproject.toml`` says for a module."""
+def _defined(func: Callable[..., Any]) -> Callable[..., Any]:
+    """The function inside of any wrappers and partials."""
+    found: Callable[..., Any] = inspect.unwrap(func)
+    while isinstance(found, partial):
+        found = inspect.unwrap(found.func)
+    return found
+
+
+def _folder_of(func: Callable[..., Any], module: str) -> Path | None:
+    """Where to look for the file of settings. None for code that gets none."""
     path = getattr(sys.modules.get(module), "__file__", None)
+    if not path:
+        code = getattr(func, "__code__", None) or getattr(
+            getattr(func, "__call__", None), "__code__", None
+        )
+        if code is None:  # Written in C
+            return None
+        if not os.path.isfile(code.co_filename):  # Such as in a notebook, or exec
+            return Path.cwd()
+        path = code.co_filename
     # Links aren't followed, as a file in site-packages may be one
-    folder = Path(os.path.abspath(path)).parent if path else Path.cwd()
-    installed = not {"site-packages", "dist-packages"}.isdisjoint(folder.parts)
-    if installed or not folder.is_dir():  # Not a folder if inside a zip
+    return Path(os.path.abspath(path)).parent
+
+
+def _from_file(func: Callable[..., Any], module: str) -> _Settings:
+    """What the nearest ``pyproject.toml`` says for a function."""
+    folder = _folder_of(func, module)
+    if (
+        folder is None
+        or not {"site-packages", "dist-packages"}.isdisjoint(folder.parts)
+        or not folder.is_dir()  # Inside a zip
+    ):
         return _Settings()
     for parent in (folder, *folder.parents):
         file = parent / "pyproject.toml"
@@ -125,12 +150,13 @@ def _from_file(module: str) -> _Settings:
     return _Settings()
 
 
-def _module_of(func: Callable[..., Any]) -> str:
-    """The name of the module that defines ``func``, or nothing if it isn't known."""
-    func = inspect.unwrap(func)
-    if isinstance(func, partial):  # Its __module__ is functools
-        return ""
-    return getattr(func, "__module__", None) or ""
+def _package_name(module: str) -> str:
+    """The name that ``configure`` knows a module by."""
+    # With `python -m a.b`, and in the workers that multiprocessing starts from it
+    if module in ("__main__", "__mp_main__"):
+        spec = getattr(sys.modules.get(module), "__spec__", None)
+        return getattr(spec, "name", module)
+    return module
 
 
 def backend_for(
@@ -141,11 +167,12 @@ def backend_for(
     """
     The checker for ``func``, given the arguments of its decorator. None for no checker.
     """
-    module = _module_of(func)
-    file = _from_file(module)
+    func = _defined(func)
+    module = getattr(func, "__module__", None) or ""
+    file = _from_file(func, module)
     levels = [  # From strongest to weakest
         _Settings(checker, rules or Rules()),
-        *_configured_for(module),
+        *_configured_for(_package_name(module)),
         file,
         _Settings("builtin"),
     ]
