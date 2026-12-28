@@ -65,7 +65,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           uv run --no-sync mypy src benchmarks
-          uv run --no-sync mypy --allow-untyped-calls --no-strict-equality --no-warn-return-any tests/*.py tests/core tests/arrays
+          uv run --no-sync mypy --allow-untyped-calls --no-strict-equality --no-warn-return-any tests/*.py tests/core tests/arrays tests/checkers
           uv run --no-sync basedpyright --warnings src tests/arrays/test_static.py
           uv run --no-sync pyright src tests/arrays/test_static.py
           uv run --no-sync ty check src tests/arrays/test_static.py

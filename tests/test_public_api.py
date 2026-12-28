@@ -17,7 +17,7 @@ from typingkit import core
 from typingkit.numpy import DimensionError, Shaped, TypedNDArray, dims
 
 
-@pytest.mark.parametrize("name", ["core", "numpy", "numpy.dims"])
+@pytest.mark.parametrize("name", ["checkers", "core", "numpy", "numpy.dims"])
 def test_all_names_exist(name: str) -> None:
     module = importlib.import_module(f"typingkit.{name}")
     assert len(set(module.__all__)) == len(module.__all__)
@@ -84,6 +84,11 @@ import typingkit.{module}
 
 def test_core_needs_no_other_library() -> None:
     assert import_without("numpy torch jax rich", "core") == ""
+
+
+@pytest.mark.parametrize("name", ["core", "checkers"])
+def test_needs_no_checker_library(name: str) -> None:
+    assert import_without("numpy beartype typeguard", name) == ""
 
 
 @pytest.mark.parametrize("name", ["numpy", "torch", "jax"])

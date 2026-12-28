@@ -22,7 +22,7 @@ Every type checker must have no errors, and basedpyright no warnings:
 
 ```shell
 uv run mypy src benchmarks
-uv run mypy --allow-untyped-calls --no-strict-equality --no-warn-return-any tests/*.py tests/core tests/arrays
+uv run mypy --allow-untyped-calls --no-strict-equality --no-warn-return-any tests/*.py tests/core tests/arrays tests/checkers
 uv run basedpyright --warnings src tests/arrays/test_static.py
 uv run pyright src tests/arrays/test_static.py
 uv run ty check src tests/arrays/test_static.py
@@ -68,6 +68,7 @@ uv run --with torch --with jax basedpyright --warnings src tests/other_libraries
 | `src/typingkit/core/generics.py`           | `RuntimeGeneric`, which everything else builds on                           |
 | `src/typingkit/core/_options.py`           | `RuntimeOptions` and `scoped()`                                             |
 | `src/typingkit/core/`                      | The `Sized` containers, one file each, and their shared `_` modules         |
+| `src/typingkit/checkers/`                  | The checkers that can check values, and the rules they follow               |
 | `src/typingkit/numpy/_typed/`              | `TypedNDArray`, `enforce_shapes` and dimension operators                    |
 | `src/typingkit/numpy/_typed/_static.pyi`   | What type checkers see for operations on arrays                             |
 | `src/typingkit/numpy/_typed/_static_*.pyi` | The same for PyTorch and JAX. Change the rules in all of them               |
@@ -83,6 +84,7 @@ The tests have a folder for each part, and a file for each topic:
 | ------------------------ | ----------------------------------------------------------------- |
 | `tests/core/`            | `RuntimeGeneric`, options, annotations and the `Sized` containers |
 | `tests/arrays/`          | `TypedNDArray`, `enforce_shapes` and dimension operators          |
+| `tests/checkers/`        | The checkers and their rules                                      |
 | `tests/other_libraries/` | PyTorch and JAX                                                   |
 | `tests/stress/`          | Random operations, threads, memory and limits                     |
 | `tests/mypy_plugin/`     | The mypy plugin. Not part of pytest                               |

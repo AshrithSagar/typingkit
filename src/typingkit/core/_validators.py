@@ -26,6 +26,7 @@ from typingkit.core.sizes import get_size_bounds, is_size_range
 
 __all__ = [
     "ItemError",
+    "describe_mismatch",
     "validate_items",
     "validate_mapping",
     "validate_members",
@@ -147,16 +148,23 @@ class ItemError(Exception):
     """Raised when an item's type doesn't match the expected element type."""
 
 
-def _raise_item_error(what: str, item: Any, item_type: Any) -> NoReturn:
-    expected = item_type.__name__ if isinstance(item_type, type) else item_type
-    unwrapped = unwrap_annotation(item_type)
+def describe_mismatch(value: Any, expected_type: Any) -> str:
+    """What was expected and what ``value`` is instead, for an error message."""
+    expected = (
+        expected_type.__name__ if isinstance(expected_type, type) else expected_type
+    )
+    unwrapped = unwrap_annotation(expected_type)
     origin = get_origin(unwrapped)
     if is_typeddict(origin or unwrapped):
         origin = dict
-    # Show the item if its own type is right, so what is wrong is inside it
-    inside = isinstance(origin, type) and is_instance(item, origin)
-    got = reprlib.repr(item) if inside else repr(type(item).__name__)
-    raise ItemError(f"{what}: expected {str(expected)!r}, got {got}")
+    # Show the value if its own type is right, so what is wrong is inside it
+    inside = isinstance(origin, type) and is_instance(value, origin)
+    got = reprlib.repr(value) if inside else repr(type(value).__name__)
+    return f"expected {str(expected)!r}, got {got}"
+
+
+def _raise_item_error(what: str, item: Any, item_type: Any) -> NoReturn:
+    raise ItemError(f"{what}: {describe_mismatch(item, item_type)}")
 
 
 def validate_items(items: Collection[Any], item_type: Any, start: int = 0) -> None:
