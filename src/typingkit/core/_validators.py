@@ -157,9 +157,14 @@ def describe_mismatch(value: Any, expected_type: Any) -> str:
     origin = get_origin(unwrapped)
     if is_typeddict(origin or unwrapped):
         origin = dict
-    # Show the value if its own type is right, so what is wrong is inside it
-    inside = isinstance(origin, type) and is_instance(value, origin)
-    got = reprlib.repr(value) if inside else repr(type(value).__name__)
+    # Show the value if its own type is right, so what is wrong is inside it. Also if that
+    # may be, or if only some values are allowed.
+    show = (
+        origin is Literal
+        or is_union_origin(origin)
+        or (isinstance(origin, type) and is_instance(value, origin))
+    )
+    got = reprlib.repr(value) if show else repr(type(value).__name__)
     return f"expected {str(expected)!r}, got {got}"
 
 

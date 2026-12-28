@@ -31,6 +31,10 @@ For an introduction, see [Containers](../containers.md) and [Runtime generics](.
 
 ::: typingkit.core.SizedDataclass
 
+## Functions
+
+::: typingkit.core.enforce_types
+
 ## Protocols
 
 ::: typingkit.core.SizedSequence
@@ -86,3 +90,5 @@ For an introduction, see [Containers](../containers.md) and [Runtime generics](.
 ::: typingkit.core.ItemError
 
 ::: typingkit.core.SizeError
+
+::: typingkit.core.AnnotationError

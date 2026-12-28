@@ -124,6 +124,7 @@ plugins = ["typingkit.mypy_plugin"]
 
 [tool.pytest.ini_options]
 norecursedirs = [".*", "tests/mypy_plugin"]
+markers = ["stricter(reason): enforce_types refuses what enforce_shapes allows here"]
 
 [tool.rumdl.MD013] # Line length
 line-length = 0

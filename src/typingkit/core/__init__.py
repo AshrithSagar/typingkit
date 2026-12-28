@@ -5,6 +5,7 @@ TypingKit core
 # src/typingkit/core/__init__.py
 
 from typingkit.core._container import MutableSizedOptions, SizedOptions
+from typingkit.core._enforce import AnnotationError, enforce_types
 from typingkit.core._options import (
     RuntimeOptions,
     reset_global_default_runtime_options,
@@ -62,10 +63,12 @@ __all__ = [
     "SizedMapping",
     "SizedSequence",
     "SizedDataclass",
+    "enforce_types",
     "AtLeast",
     "AtMost",
     "Between",
     "ItemError",
     "LengthError",
     "SizeError",
+    "AnnotationError",
 ]

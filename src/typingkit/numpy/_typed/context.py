@@ -71,6 +71,7 @@ class _Array(Parsed):
         # Not for np.ndarray
         self.has_options: bool = is_specialised(annotation, RuntimeGeneric)
         self.is_array_check: bool = is_specialised(annotation, ArrayCheck)
+        self.is_certain: bool = is_specialised(annotation, (np.ndarray, ArrayCheck))
         self.shape: ShapeSpec = ShapeSpec(dims)
         # The sizes to compare with those of other values, and their indices
         self.sizes: list[tuple[int, Any]] = [*self.shape.typevars, *self.shape.computed]

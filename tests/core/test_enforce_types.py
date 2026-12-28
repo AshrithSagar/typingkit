@@ -1,0 +1,793 @@
+"""
+Enforce types tests
+=======
+What ``enforce_types`` checks, and what it gives to the checker.
+"""
+# tests/core/test_enforce_types.py
+
+import asyncio
+import inspect
+from collections import deque
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from functools import cache, partial, wraps
+from typing import (
+    Annotated,
+    Any,
+    Generic,
+    Literal,
+    LiteralString,
+    NewType,
+    Optional,
+    ParamSpec,
+    Self,
+    TypedDict,
+    TypeGuard,
+    Unpack,
+    cast,
+)
+
+import numpy as np
+import numpy.typing as npt
+import pytest
+from beartype.roar import BeartypeDecorHintNonpepException
+from beartype.vale import Is
+from typing_extensions import TypeIs, TypeVar
+
+from typingkit import core
+from typingkit.checkers import ConfigError, Rules
+from typingkit.core import (
+    AnnotationError,
+    AtMost,
+    LengthError,
+    RuntimeGeneric,
+    RuntimeOptions,
+    SizedDataclass,
+    SizedList,
+    SizeError,
+    _enforce,
+    enforce_types,
+)
+from typingkit.core._enforce import plain_annotation
+from typingkit.numpy import DimensionError, TypedNDArray
+from typingkit.numpy._typed._arrays import ArrayCheck, _DTypeT_co, _ShapeT_co
+from typingkit.numpy.dims import Add
+
+M = TypeVar("M", bound=int, default=int)
+N = TypeVar("N", bound=int, default=int)
+T = TypeVar("T")
+Text = TypeVar("Text", bound=str)
+Choice = TypeVar("Choice", int, str)
+Later = TypeVar("Later", bound="list[Later] | Defined")  # type: ignore[valid-type]
+P = ParamSpec("P")
+
+C: Any = core  # Type checkers don't allow TypeVars in some of the values below
+ARRAY: Any = np.ndarray | np.generic
+
+Vector = TypedNDArray[tuple[N]]
+V: Any = Vector
+
+type Numbers = SizedList[N, int]  # type: ignore[valid-type]
+type Pair[X] = tuple[X, X]
+type JSON = dict[str, JSON] | str
+type Tree = list[Tree] | Vector[Literal[2]]  # type: ignore[valid-type]
+type Nested = tuple[Nested, Nested] | Vector[N]  # type: ignore[valid-type]
+type Growing[X] = dict[str, Growing[list[X]]] | X  # type: ignore[misc]
+GROWING: Any = Growing
+type Checked = Annotated[Vector[N], "note"]  # type: ignore[valid-type]
+
+UserId = NewType("UserId", int)
+
+
+class Defined: ...
+
+
+class Tensor(ArrayCheck[_ShapeT_co, _DTypeT_co]):
+    _array_type_ = deque
+
+
+class Box(RuntimeGeneric[T]): ...
+
+
+class Movie(TypedDict):
+    name: str
+
+
+SAME: list[Any] = [
+    int,
+    None,
+    Any,
+    list[str],
+    Literal[3],
+    np.ndarray,
+    Annotated[int, "note"],
+    Annotated[list[int], ["not hashable"]],
+    JSON,
+    Growing[int],
+    UserId,
+    Movie,
+    LiteralString,
+    Callable[..., int],
+    Callable[P, int],
+    tuple[()],
+    tuple[int, *tuple[str, ...]],
+    Optional[int],
+    Box,
+]
+
+
+@pytest.mark.parametrize("annotation", SAME, ids=str)
+def test_plain_annotation_keeps_the_object(annotation: Any) -> None:
+    assert plain_annotation(annotation) is annotation
+
+
+@pytest.mark.parametrize(
+    ("annotation", "plain"),
+    [
+        (C.SizedList[N, int], list),
+        (SizedList, list),
+        (C.SizedFrozenDict[N, str, int], Mapping),
+        (C.SizedSequence[N, int], Any),
+        (C.SizedMapping, Any),
+        (Box[int], Box),
+        (Tensor[Any, Any], deque),
+        (TypedNDArray, ARRAY),
+        (np.ndarray[tuple[N], np.dtype[np.float64]], np.ndarray),  # type: ignore[type-var, valid-type]
+        (npt.NDArray[np.float64], np.ndarray),
+        (tuple[V[N], int], tuple[ARRAY, int]),
+        (tuple[int, *tuple[V[N], ...]], tuple[int, Unpack[tuple[ARRAY, ...]]]),
+        (V[N] | None, ARRAY | None),
+        (Annotated[V[N], "note"], Annotated[ARRAY, "note"]),
+        (Checked, Annotated[ARRAY, "note"]),
+        (N, int),
+        (T, Any),
+        (Choice, int | str),
+        (Text, str),
+        (Later, list[Any] | Defined),
+        (list[T], list[Any]),  # type: ignore[valid-type]
+        (Callable[[V[N]], T], Callable[[ARRAY], Any]),
+        (Callable[P, V[N]], Callable[P, ARRAY]),
+        (type[SizedList], type[list]),
+        (Self, Any),
+        (cast(Any, P).args, Any),
+        (cast(Any, P).kwargs, Any),
+        (TypeGuard[int], bool),
+        (TypeIs[int], bool),
+        (Numbers, list),
+        (Pair[Pair[V[N]]], tuple[tuple[ARRAY, ARRAY], tuple[ARRAY, ARRAY]]),
+        (Tree, list[Any] | ARRAY),
+        (GROWING[V[N]], None),
+        (C.AtMost[Literal[3]], int),
+        (cast(Any, Add)[N, Literal[1]], int),
+    ],
+    ids=str,
+)
+def test_plain_annotation(annotation: Any, plain: Any) -> None:
+    result = plain_annotation(annotation)
+    if plain is None:  # Too long to write
+        assert "Vector" not in str(result) and "TypedNDArray" not in str(result)
+    else:
+        assert result == plain
+
+
+def zeros_of(*shape: int) -> Any:
+    return TypedNDArray(np.zeros(shape))
+
+
+@enforce_types
+def greet(name: str, times: int = None) -> str:  # type: ignore[assignment]
+    return name if times is None else name * times
+
+
+wrong: Any = 1
+
+
+class TestTypes:
+    def test_parameters(self) -> None:
+        assert greet("a") == "a"  # The default isn't checked
+        assert greet("a", times=2) == "aa"
+        with pytest.raises(
+            AnnotationError,
+            match=r"^In greet\(\.\.\.\), parameter `name`: expected 'str', got 'int'$",
+        ) as info:
+            greet(wrong)
+        assert type(info.value.__cause__) is not AnnotationError
+        assert isinstance(info.value.__cause__, TypeError)
+        with pytest.raises(AnnotationError, match="parameter `times`"):
+            greet("a", times=None)  # type: ignore[arg-type]
+
+    def test_wrong_calls_are_those_of_python(self) -> None:
+        call: Any = greet
+        with pytest.raises(TypeError, match="missing 1 required positional argument"):
+            call()
+        for name in ("a", 1):  # Also if the arguments are wrong too
+            with pytest.raises(TypeError, match="takes from 1 to 2 positional") as info:
+                call(name, 1, 2)
+            assert type(info.value) is TypeError
+        with pytest.raises(TypeError, match="multiple values for argument 'name'"):
+            call(1, name="a")
+
+        @enforce_types
+        def add(a: Vector[N], b: Vector[N]) -> None: ...
+
+        with pytest.raises(TypeError, match="takes 2 positional arguments"):
+            add(zeros_of(1), zeros_of(2), zeros_of(3))  # type: ignore[call-arg]
+
+    def test_result(self) -> None:
+        @enforce_types
+        def f(value: Any) -> int:
+            return value  # type: ignore[no-any-return]
+
+        assert f(1) == 1
+        with pytest.raises(AnnotationError, match=r"In f\(\.\.\.\), return value: "):
+            f("a")
+
+    def test_unannotated_parameters(self) -> None:
+        @enforce_types
+        def f(a, b: int):  # type: ignore[no-untyped-def]
+            return a, b
+
+        assert f("a", 1) == ("a", 1)
+        with pytest.raises(AnnotationError):
+            f("a", "b")  # type: ignore[arg-type]
+
+    def test_variadic_parameters(self) -> None:
+        @enforce_types
+        def f(a: int, /, *args: int, key: int = 0, **kwargs: str) -> None: ...
+
+        f(1, 2, 3, key=4, b="a", a="b")
+        with pytest.raises(AnnotationError, match=r"parameter `\*args` item 1"):
+            f(1, 2, wrong_text)
+        with pytest.raises(AnnotationError, match="parameter `a`"):
+            f(1, a=wrong)
+        with pytest.raises(AnnotationError, match="parameter `key`"):
+            f(1, key=wrong_text)
+
+    def test_unpacked_parameters(self) -> None:
+        @enforce_types
+        def f(*args: *tuple[Vector[N], N], **kwargs: Unpack[Movie]) -> None: ...
+
+        call: Any = f
+        call(zeros_of(2), 2, name="a")
+        with pytest.raises(SizeError, match=r"parameter `\*args` item 1"):
+            call(zeros_of(2), 3, name="a")
+        with pytest.raises(AnnotationError, match=r"parameter `\*args`"):
+            call(zeros_of(2), "a", name="a")
+        with pytest.raises(AnnotationError, match=r"parameter `\*\*kwargs`"):
+            call(zeros_of(2), 2, name=1)
+
+    def test_type_parameters_of_functions(self) -> None:
+        @enforce_types
+        def f[*Ts, **Q](
+            call: Callable[Q, None], *args: *Ts, **kwargs: Any
+        ) -> tuple[*Ts]:
+            return args
+
+        assert f(print, 1, "a") == (1, "a")
+
+        @enforce_types
+        def g(call: Callable[P, None], *args: P.args, **kwargs: P.kwargs) -> None: ...
+
+        g(print, 1, sep="")
+
+    def test_async(self) -> None:
+        @enforce_types
+        async def f(a: Any, b: int = 0) -> int:
+            return a  # type: ignore[no-any-return]
+
+        assert inspect.iscoroutinefunction(f)
+        assert asyncio.run(f(1)) == 1
+        with pytest.raises(AnnotationError, match="return value"):
+            asyncio.run(f("a"))
+        with pytest.raises(AnnotationError, match="parameter `b`"):
+            asyncio.run(f(1, wrong_text))
+
+    def test_method(self) -> None:
+        class Greeter:
+            @enforce_types
+            def greet(self, name: str) -> Self:
+                return self
+
+            @classmethod
+            @enforce_types
+            def make(cls, name: str) -> Self:
+                return cls()
+
+        greeter = Greeter.make("a")
+        assert greeter.greet("a") is greeter
+        with pytest.raises(AnnotationError, match="`name`"):
+            greeter.greet(wrong)
+        with pytest.raises(AnnotationError, match="`name`"):
+            Greeter.make(wrong)
+
+    def test_bound_and_constraints(self) -> None:
+        @enforce_types
+        def f(a: Text, b: Choice, c: T) -> None: ...
+
+        f("a", 1, object())
+        with pytest.raises(AnnotationError, match="`a`"):
+            f(wrong, 1, 1)
+        with pytest.raises(AnnotationError, match="`b`"):
+            f("a", 1.5, 1)  # type: ignore[type-var]
+
+    def test_iterators_are_not_used_up(self) -> None:
+        @enforce_types
+        def f(a: Iterable[int], b: Iterable[Vector[N]]) -> tuple[Any, Any]:
+            return a, b
+
+        a, b = f((n for n in range(3)), (zeros_of(n) for n in range(3)))
+        assert list(a) == [0, 1, 2]
+        assert len(list(b)) == 3
+
+    def test_wrong_value_for_an_array(self) -> None:
+        @enforce_types
+        def f(a: Vector[N], b: TypedNDArray | None = None) -> None: ...
+
+        f(zeros_of(2), zeros_of(3))
+        with pytest.raises(AnnotationError, match="`a`"):
+            f("a")  # type: ignore[arg-type]
+        with pytest.raises(AnnotationError, match="`b`"):
+            f(zeros_of(2), "a")  # type: ignore[arg-type]
+
+    def test_recursive_alias(self) -> None:
+        @enforce_types
+        def f(a: JSON) -> None: ...
+
+        f({"a": "b"})
+        f({"a": {"b": "c"}})
+        with pytest.raises(AnnotationError):
+            f({"a": {"b": wrong}})
+
+    def test_a_class_is_refused(self) -> None:
+        with pytest.raises(TypeError, match="Decorate its methods"):
+            enforce_types(Greeting)
+        with pytest.raises(TypeError, match="Decorate its methods"):
+            enforce_types(checker=None)(Greeting)
+
+    def test_error_shows_a_wrong_literal(self) -> None:
+        @enforce_types
+        def f(a: Literal["a"], b: int | None = None) -> None: ...
+
+        with pytest.raises(AnnotationError, match=r"Literal\['a'\].*, got 'b'$"):
+            f("b")  # type: ignore[arg-type]
+        with pytest.raises(AnnotationError, match=r"got \['c'\]$"):
+            f("a", ["c"])  # type: ignore[arg-type]
+
+
+class Greeting: ...
+
+
+wrong_text: Any = "a"
+
+
+@enforce_types
+def zeros(n: N) -> SizedList[N, int]:
+    return SizedList([0] * 3)
+
+
+@enforce_types
+def smaller(a: N, b: N) -> N:  # No container has the size N
+    return min(a, b)
+
+
+class Model(RuntimeGeneric[N]):
+    @enforce_types
+    def fit(self, a: Vector[N]) -> None: ...
+
+    @enforce_types
+    def resize(self, n: N, name: str = "") -> None: ...
+
+
+class TestNumbers:
+    """An ``int`` annotated with a size has to be that size."""
+
+    def test_int_is_a_size(self) -> None:
+        assert zeros(3) == [0, 0, 0]
+        with pytest.raises(SizeError, match=r"\[~N\] expected 4 .*, got 3"):
+            zeros(4)
+
+    def test_int_is_not_always_a_size(self) -> None:
+        assert smaller(1, 2) == 1
+
+    def test_after_the_container(self) -> None:
+        @enforce_types
+        def f(a: Vector[N], n: N | None, m: Annotated[N, "note"] = 2) -> None: ...  # type: ignore[assignment]
+
+        f(zeros_of(2), 2)
+        f(zeros_of(2), np.int64(2))  # type: ignore[arg-type]
+        f(zeros_of(2), None)
+        for size in (3, np.int64(3)):
+            with pytest.raises(SizeError, match="parameter `n`.*expected 2.*got 3$"):
+                f(zeros_of(2), size)  # type: ignore[arg-type]
+        with pytest.raises(SizeError, match="parameter `m`"):  # The default
+            f(zeros_of(3), 3)
+
+    def test_bool_is_no_size(self) -> None:
+        @enforce_types
+        def f(n: N, a: Vector[N]) -> None: ...
+
+        f(True, zeros_of(3))
+
+    def test_computed_size(self) -> None:
+        @enforce_types
+        def f(n: N, size: int) -> TypedNDArray[tuple[Add[N, Literal[1]]]]:
+            return zeros_of(size)  # type: ignore[no-any-return]
+
+        f(2, 3)
+        with pytest.raises(DimensionError, match="expected 3, got 2"):
+            f(2, 2)
+
+    def test_shape(self) -> None:
+        @enforce_types
+        def f(shape: tuple[M, N], size: tuple[int, int]) -> TypedNDArray[tuple[M, N]]:
+            return zeros_of(*size)  # type: ignore[no-any-return]
+
+        f((2, 3), (2, 3))
+        for size in ((2, 2), (3, 3)):
+            with pytest.raises(DimensionError):
+                f((2, 3), size)
+
+        @enforce_types
+        def shape(a: TypedNDArray[tuple[M, N]], result: Any) -> tuple[M, N]:
+            return result  # type: ignore[no-any-return]
+
+        shape(zeros_of(2, 3), (2, 3))
+        with pytest.raises(SizeError, match="return value item 1"):
+            shape(zeros_of(2, 3), (2, 2))
+
+    def test_any_number_of_ints_are_no_sizes(self) -> None:
+        @enforce_types
+        def f(
+            a: Vector[N],
+            sizes: list[N],
+            pairs: list[tuple[N, N]],
+            more: tuple[N, ...],
+            *args: N,
+            **kwargs: N,
+        ) -> None: ...
+
+        f(zeros_of(3), [1, 2], [(1, 2)], (1, 2), 1, 2, b=1, c=2)  # type: ignore[misc]
+
+    def test_what_looks_like_a_shape(self) -> None:
+        """A TypeVar in the key of a ``dict`` or in a tuple isn't a size."""
+
+        @enforce_types
+        def f(
+            x: N,
+            y: N,
+            a: dict[tuple[N], int],
+            b: tuple[N] | Vector[M],
+            c: Iterator[tuple[N]],
+        ) -> None: ...
+
+        f(1, 2, {}, (3,), iter(()))
+
+    def test_sizes_in_other_types(self) -> None:
+        @enforce_types
+        def f(n: N, m: N) -> Callable[[Vector[N]], None]:
+            return lambda a: None
+
+        f(2, 2)
+        with pytest.raises(SizeError):
+            f(2, 3)
+
+    def test_size_of_the_instance(self) -> None:
+        model: Any = Model()
+        model.fit(zeros_of(3))
+        model.resize(3)
+        with pytest.raises(SizeError, match="class-level"):
+            model.resize(4)
+        Model[int]().resize(4)
+
+    def test_a_refused_call_binds_nothing(self) -> None:
+        model: Any = Model()
+        with pytest.raises(AnnotationError):
+            model.resize(3, 4)
+        model.fit(zeros_of(4))
+
+    def test_other_typevars_of_the_class(self) -> None:
+        class Store(Generic[T]):
+            @enforce_types
+            def add(self, item: T) -> None: ...
+
+        store = Store[int]()
+        store.add(1)
+        store.add(2)
+
+    def test_other_members_of_a_union(self) -> None:
+        @enforce_types
+        def f(a: Vector[N], n: N | Literal[-1] | str) -> None: ...
+
+        f(zeros_of(2), -1)
+        f(zeros_of(2), "a")
+        f(zeros_of(2), 2)
+        with pytest.raises(SizeError):
+            f(zeros_of(2), 3)
+
+
+@dataclass
+class Batch(SizedDataclass[N]):
+    a: Vector[N]
+
+
+B: Any = Batch
+
+
+@enforce_types
+def rows(items: list[SizedList[N, int]]) -> None: ...
+
+
+class TestInside:
+    """Arrays and containers inside of builtin containers are all checked."""
+
+    def test_inside_containers(self) -> None:
+        rows([SizedList([1]), SizedList([2])])
+        with pytest.raises(SizeError, match="item 1"):
+            rows([SizedList([1]), SizedList([1, 2])])
+
+    @pytest.mark.parametrize(
+        ("annotation", "good", "bad", "where"),
+        [
+            (dict[str, V[N]], {"a": 1, "b": 1}, {"a": 1, "b": 2}, "value of key 'b'"),
+            (Mapping[str, V[N]], {"a": 1}, {"a": 1, "b": 2}, "value of key 'b'"),
+            (deque[V[N]], deque([1, 1]), deque([1, 2]), "item 1"),
+            (Sequence[V[N]], (1, 1), (1, 2), "item 1"),
+            (Sequence[V[N]], [1, 1], [1, 2], "item 1"),
+            (list[V[N] | None], [None, 1], [1, None, 2], "item 2"),
+            (list[tuple[int, V[N]]], [(5, 1)], [(5, 1), (5, 2)], "item 1 item 1"),
+            (list[dict[str, V[N]]], [{"a": 1}], [{"a": 1}, {"a": 2}], "item 1 value"),
+            (list[V[N]] | None, [1, 1], [1, 2], "item 1"),
+            (list[V[N]] | dict[str, V[N]], {"a": 1}, {"a": 1, "b": 2}, "key 'b'"),
+            (tuple[list[V[N]], V[N]], ([1], 1), ([1], 2), "item 1"),
+            (Tree, [[2]], [[2, [1]]], ""),
+            (Nested, ((1, 1), 1), ((1, (1, 1)), 2), "item 1"),
+            (list[B[N]], [Batch(zeros_of(1))], [Batch(zeros_of(1)), Batch(zeros_of(2))], "1"),
+        ],
+        ids=str,
+    )  # fmt: skip
+    def test_every_container(
+        self, annotation: Any, good: Any, bad: Any, where: str
+    ) -> None:
+        def f(a: Any) -> None: ...
+
+        def arrays(value: Any) -> Any:
+            """``value``, with arrays of that size in place of numbers. 5 stays."""
+            if isinstance(value, int):
+                return value if value == 5 else zeros_of(value)
+            if isinstance(value, dict):
+                return {key: arrays(item) for key, item in value.items()}
+            if isinstance(value, (list, tuple, deque)):
+                return type(value)(arrays(item) for item in value)
+            return value
+
+        f.__annotations__["a"] = annotation
+        f = enforce_types(f)
+        f(arrays(good))
+        with pytest.raises((DimensionError, SizeError)) as info:
+            f(arrays(bad))
+        assert where in "\n".join(
+            [str(info.value), *getattr(info.value, "__notes__", ())]
+        )
+
+    def test_sets_and_keys(self) -> None:
+        pair: Any = core.SizedTuple
+
+        def f(a: Any, b: Any) -> None: ...
+
+        f.__annotations__["a"] = (
+            set[C.SizedTuple[N, int]] | frozenset[C.SizedTuple[N, int]]
+        )
+        f.__annotations__["b"] = dict[C.SizedTuple[N, int], str]
+        f = enforce_types(f)
+        one, two = pair((1,)), pair((1, 2))
+        f({one}, {one: "a"})
+        f(frozenset({one}), {one: "a"})
+        with pytest.raises(SizeError, match=r"parameter `a` item \("):
+            f({one, two}, {})
+        with pytest.raises(SizeError, match=r"parameter `b` key \(1, 2\)"):
+            f({one}, {two: "a"})
+
+    def test_wrong_items(self) -> None:
+        with pytest.raises(AnnotationError, match="`items`"):
+            rows(["a"])  # type: ignore[list-item]
+
+    def test_plain_values_of_another_type_in_a_union(self) -> None:
+        @enforce_types
+        def f(
+            a: list[SizedList[Literal[2], int]] | list[list[int]],
+            b: tuple[Vector[N], int] | tuple[str] = ("a",),
+        ) -> None: ...
+
+        f([[1, 2, 3]])
+        f([[1, 2, 3]], ("a",))
+        with pytest.raises(LengthError):
+            f([[1, 2, 3], ["a"]])  # type: ignore[arg-type]
+
+    def test_types_inside_a_bound(self) -> None:
+        Two = TypeVar("Two", bound=SizedList[Literal[2], int])
+
+        @enforce_types
+        def f(a: Two) -> None: ...
+
+        good: Any = SizedList([1, 2])
+        wrong_length: Any = SizedList([1])
+        f(good)
+        with pytest.raises(LengthError):
+            f(wrong_length)
+
+    def test_ordinary_annotations_are_not_looked_into(self) -> None:
+        def f(
+            a: list[int], b: dict[str, tuple[int, ...]], c: Iterator[tuple[T]]
+        ) -> None: ...
+
+        checks = _enforce._Types(f, None, None)
+        assert checks.parameters == {}
+
+
+class TestCheckers:
+    def test_none(self) -> None:
+        f = enforce_types(checker=None)(greet.__wrapped__)  # type: ignore[attr-defined]
+        assert f(1) == 1
+        with pytest.raises(SizeError):
+            enforce_types(checker=None)(zeros.__wrapped__)(4)  # type: ignore[attr-defined]
+
+    @pytest.mark.parametrize("checker", ["beartype", "typeguard"])
+    def test_libraries(self, checker: str) -> None:
+        f = enforce_types(checker=checker)(greet.__wrapped__)  # type: ignore[attr-defined]
+        assert f("a", 2) == "aa"
+        with pytest.raises(AnnotationError, match="parameter `name`: .*str") as info:
+            f(1)
+        assert type(info.value.__cause__).__module__.startswith(checker)
+
+        @enforce_types(checker=checker)
+        def g(
+            a: Vector[N],
+            b: list[SizedList[N, int]],
+            c: C.SizedSequence[N, int],
+            d: np.ndarray[tuple[N], np.dtype[np.float64]] | None = None,
+            *args: N,
+        ) -> TypedNDArray[tuple[N]]:
+            return a
+
+        g(zeros_of(2), [SizedList([1, 2])], SizedList([1, 2]), np.zeros(2), 1)
+        with pytest.raises(AnnotationError):
+            g("a", [], [])  # type: ignore[arg-type]
+
+    def test_function(self) -> None:
+        seen: list[tuple[Any, Any]] = []
+
+        def check(value: Any, expected: Any) -> None:
+            seen.append((value, expected))
+            if value == "b":
+                raise ValueError
+
+        @enforce_types(checker=check)
+        def f(
+            a: str, b: Any = 1, c: object = 2, d: T | None = None
+        ) -> SizedList[int, int]:
+            return SizedList([1])
+
+        f("a", 1, 2)
+        assert seen == [("a", str), ([1], list)]  # Nothing to check for Any and object
+        with pytest.raises(AnnotationError, match=r"parameter `a`: ValueError\(\)"):
+            f("b")
+
+    def test_validator_of_beartype(self) -> None:
+        @enforce_types(checker="beartype")
+        def f(a: Annotated[int, Is[lambda n: n > 0]]) -> None: ...
+
+        f(1)
+        with pytest.raises(AnnotationError):
+            f(-1)
+
+    def test_unsupported_annotation(self) -> None:
+        def f(a: Any) -> None: ...
+
+        f.__annotations__["a"] = 1.5
+        f.__annotations__.pop("return")
+        with pytest.raises(BeartypeDecorHintNonpepException):
+            enforce_types(checker="beartype")(f)(1)
+
+    def test_rules(self) -> None:
+        @enforce_types(rules=Rules(bool_as_int=False))
+        def f(a: int) -> None: ...
+
+        f(1)
+        with pytest.raises(AnnotationError, match="expected 'int', got 'bool'"):
+            f(True)
+
+    def test_rules_without_a_checker(self) -> None:
+        with pytest.raises(ConfigError):
+            enforce_types(checker=None, rules=Rules(items="all"))(
+                greet.__wrapped__  # type: ignore[attr-defined]
+            )("a")
+
+    def test_settings_are_found_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        @enforce_types
+        def f(a: int) -> None: ...
+
+        f(1)
+        monkeypatch.setattr(_enforce, "backend_for", None)
+        f(1)
+
+    def test_validate_off(self) -> None:
+        with RuntimeOptions.scoped(validate=False):
+            assert greet(wrong) == 1
+            assert zeros(4) == [0, 0, 0]
+
+
+class TestReading:
+    """Of annotations, on the first call."""
+
+    def test_name_only_for_type_checkers(self) -> None:
+        namespace: dict[str, Any] = {"enforce_types": enforce_types}
+        exec("@enforce_types\ndef f(a: 'Missing'): ...", namespace)
+        for _ in range(2):
+            with pytest.raises(NameError, match="Missing") as info:
+                namespace["f"](1)
+            assert info.value.__notes__ == ["In the annotations of f(...)"]
+        namespace["Missing"] = int
+        namespace["f"](1)
+        with pytest.raises(AnnotationError):
+            namespace["f"]("a")
+
+    def test_alias_first_read_inside_a_constructor(self) -> None:
+        """The sizes of the object must not end up in it."""
+
+        class Curve(RuntimeGeneric[N]):
+            def __init__(self, a: Any) -> None:
+                self.fit(a)
+
+            @enforce_types
+            def fit(self, a: "list[Points[N]]") -> None: ...
+
+        curve: Any = Curve
+        curve[Literal[3]]([zeros_of(3)])
+        curve[Literal[4]]([zeros_of(4)])
+        curve([zeros_of(5)])
+
+    def test_partial(self) -> None:
+        def f(a: int, b: str, c: str = "") -> str:
+            return b
+
+        g: Any = enforce_types(partial(f, 1, c="c"))
+        assert g("b") == "b"
+        with pytest.raises(AnnotationError, match=r"In f\(\.\.\.\), parameter `b`"):
+            g(1)
+
+    def test_function_without_a_signature_of_its_own(self) -> None:
+        @enforce_types
+        @cache
+        def f(a: int) -> int:
+            return a
+
+        assert f(1) == 1
+        with pytest.raises(AnnotationError):
+            f("a")
+
+    def test_result_of_a_wrapper(self) -> None:
+        """An annotation of a generator or coroutine isn't for what a wrapper returns."""
+
+        @enforce_types
+        @contextmanager
+        def opened(name: str) -> Generator[int]:
+            yield 1
+
+        with opened("a") as value:
+            assert value == 1
+        with pytest.raises(AnnotationError):
+            opened(wrong)
+
+        async def f() -> int:
+            return 1
+
+        @enforce_types
+        @wraps(f)
+        def start() -> Any:
+            return f()
+
+        assert asyncio.run(start()) == 1
+
+
+type Points[X] = TypedNDArray[tuple[X]]  # type: ignore[type-var]

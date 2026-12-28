@@ -65,6 +65,9 @@ class Parsed(ABC):
     size_error: ClassVar[type[Exception]]
     """What to raise if a size isn't the one that its TypeVar is bound to."""
 
+    is_certain: bool = True
+    """Whether ``dims`` are sizes for sure, rather than for what looks like a shape."""
+
     def __init__(self, annotation: Any) -> None:
         self.annotation: Any = annotation
         self.origin: Any = get_origin(annotation)
@@ -116,7 +119,8 @@ def _parse(annotation: Any) -> Parsed | None:
 
 
 def _ask_readers(annotation: Any) -> Parsed | None:
-    for reader in tuple(_readers.values()):  # Another thread may register one meanwhile
+    # A list, as another thread may register one meanwhile, also without the GIL
+    for reader in list(_readers.values()):
         if (parsed := reader(annotation)) is not None:
             return parsed
     return None
@@ -294,8 +298,9 @@ class Function:
     )
 
     def __init__(self, func: Callable[..., Any]) -> None:
-        self.name: str = cast(Any, func).__name__
-        hints = read_annotations(func, include_extras=True)
+        self.name: str
+        hints: dict[str, Checked]
+        self.name, hints = self._read(func)
         parameters = inspect.signature(func).parameters.values()
         self.positional: tuple[str, ...] = tuple(
             p.name
@@ -321,7 +326,7 @@ class Function:
         for p in parameters:
             if p.name not in hints:
                 continue
-            checked = Checked(hints[p.name])
+            checked = hints[p.name]
             if not checked.is_checkable:
                 continue
             if p.kind is p.VAR_POSITIONAL:
@@ -331,9 +336,13 @@ class Function:
             else:
                 default = None if p.default is p.empty else p.default
                 self.parameters[p.name] = checked, default, f"parameter `{p.name}`"
-        self.result: Checked | None = (
-            Checked(hints["return"]) if "return" in hints else None
-        )
+        self.result: Checked | None = hints.get("return")
+
+    def _read(self, func: Callable[..., Any]) -> tuple[str, dict[str, Checked]]:
+        """The name of ``func``, and what its annotations say."""
+        hints = read_annotations(func, include_extras=True)
+        name: str = cast(Any, func).__name__
+        return name, {key: Checked(hint) for key, hint in hints.items()}
 
     def check_arguments(
         self, call: "Call", args: tuple[Any, ...], kwargs: dict[str, Any]
@@ -514,11 +523,13 @@ def _get_instance_class_context(
 
 
 def with_checks(
-    func: Callable[P, R], read: Callable[[Callable[..., Any]], Function] = Function
+    func: Callable[P, R],
+    read: Callable[[Callable[..., Any]], Function] = Function,
+    call_type: type[Call] = Call,
 ) -> Callable[P, R]:
     """
-    Wrap ``func``, so that calls are checked by what ``read`` makes of it. Nothing is
-    checked while ``RuntimeOptions`` has ``validate=False``.
+    Wrap ``func``, so that calls are checked by what ``read`` makes of it, each with a
+    ``call_type``. Nothing is checked while ``RuntimeOptions`` has ``validate=False``.
     """
 
     checks: Function | None = None
@@ -529,7 +540,7 @@ def with_checks(
         nonlocal checks
         if checks is None:
             checks = read(func)
-        call = Call(checks.name, args[0] if checks.is_method and args else None)
+        call = call_type(checks.name, args[0] if checks.is_method and args else None)
         call.run(checks.check_arguments, call, args, kwargs)
         return call, checks
 

@@ -560,6 +560,11 @@ class TypedNDArray(  # type: ignore[type-var]
         raise TypeError(f"expected an array, got {type(value).__name__!r}")
 
     @override
+    @classmethod
+    def __runtime_generic_plain_type__(cls) -> Any:
+        return np.ndarray | np.generic  # The latter for a.sum(), as in the view
+
+    @override
     def __runtime_generic_sizes__(
         self, alias: GenericAlias
     ) -> Iterable[tuple[Any, int]]:

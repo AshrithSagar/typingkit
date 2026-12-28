@@ -906,6 +906,14 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
             return view
         raise TypeError(f"expected {cls.__name__!r}, got {type(value).__name__!r}")
 
+    @classmethod
+    def __runtime_generic_plain_type__(cls) -> Any:
+        """
+        The type of the values that annotations with this class are for, for a checker
+        that doesn't know it.
+        """
+        return cls._runtime_view_of_ or cls
+
     # Called with the alias and the arguments, instead of making an object
     __runtime_generic_call__: Any = None
 

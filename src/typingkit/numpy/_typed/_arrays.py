@@ -110,6 +110,11 @@ class ArrayCheck(  # type: ignore[type-var]
 
     @override
     @classmethod
+    def __runtime_generic_plain_type__(cls) -> Any:
+        return cls._array_type_
+
+    @override
+    @classmethod
     def __runtime_generic_view__(cls, value: Any) -> Self:
         if not isinstance(value, cls._array_type_):
             name = f"{cls._array_type_.__module__}.{cls._array_type_.__name__}"

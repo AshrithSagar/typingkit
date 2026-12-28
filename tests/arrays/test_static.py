@@ -12,12 +12,15 @@ At runtime, typingkit checks the value against that same type.
 # pyright: reportUnnecessaryTypeIgnoreComment = true, reportUnusedExpression = false
 # pyright: reportUnusedVariable = false
 
+import asyncio
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 from typing import Literal as L
 
 import numpy as np
 import pytest
 
+from typingkit.checkers import Rules
+from typingkit.core import enforce_types
 from typingkit.numpy import TypedNDArray
 
 if TYPE_CHECKING:
@@ -349,3 +352,64 @@ def test_typevars_in_operators() -> None:
         return ((a + b) * 2 - a / 3).T
 
     assert f(matrix, matrix).shape == (3, 2)
+
+
+@enforce_types
+def scaled(a: Matrix, by: float = 1.0, *, name: str = "") -> Matrix:
+    return matrix
+
+
+@enforce_types(checker=None)
+def column_of(a: Matrix, index: int) -> TypedNDArray[tuple[Literal[3]], F64]:
+    return vector
+
+
+@enforce_types
+async def later(a: Matrix) -> Matrix:
+    return a
+
+
+@enforce_types(checker="builtin", rules=Rules(int_as_float=True))
+async def later_too(a: Matrix) -> Matrix:
+    return a
+
+
+@enforce_types
+def same[N: int](a: TypedNDArray[tuple[N], F64]) -> TypedNDArray[tuple[N], F64]:
+    return a
+
+
+@enforce_types(checker="builtin")
+def same_too[N: int](a: TypedNDArray[tuple[N], F64]) -> TypedNDArray[tuple[N], F64]:
+    return a
+
+
+class Scaler:
+    @enforce_types
+    def scale(self, a: Matrix) -> Matrix:
+        return a
+
+    @enforce_types()
+    def name(self) -> str:
+        return "a"
+
+
+def test_enforce_types_keeps_the_signature() -> None:
+    assert_type(scaled(matrix, 2.0, name="a"), Matrix)
+    assert_type(column_of(matrix, index=0), TypedNDArray[tuple[Literal[3]], F64])
+    assert_type(same(vector), TypedNDArray[tuple[Literal[3]], F64])
+    assert_type(same_too(vector), TypedNDArray[tuple[Literal[3]], F64])
+    assert_type(Scaler().scale(matrix), Matrix)
+    assert_type(Scaler().name(), str)
+
+    async def results() -> None:
+        assert_type(await later(matrix), Matrix)
+        assert_type(await later_too(matrix), Matrix)
+
+    asyncio.run(results())
+    if TYPE_CHECKING:
+        scaled(vector)  # type: ignore
+        scaled(matrix, 2.0, "a")  # type: ignore
+        column_of(matrix)  # type: ignore
+        column_of(matrix, "a")  # type: ignore
+        Scaler().scale(vector)  # type: ignore

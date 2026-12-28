@@ -1,16 +1,20 @@
 """
 Enforce shapes tests
 =======
-What ``enforce_shapes`` checks, and when.
+What ``enforce_shapes`` checks, and when. ``enforce_types`` has to check the same, so
+each test runs with both.
 """
 # tests/arrays/test_enforce_shapes.py
 
 import asyncio
 import inspect
+import sys
 import typing
 from collections import deque
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from types import FunctionType
 from typing import Any, Generic, Literal, Optional
 
 import numpy as np
@@ -19,6 +23,7 @@ from typing_extensions import TypeVar
 
 from typingkit import core
 from typingkit.core import (
+    AnnotationError,
     AtMost,
     ItemError,
     LengthError,
@@ -30,6 +35,7 @@ from typingkit.core import (
     SizedTuple,
     SizeError,
     _binding,
+    enforce_types,
     reset_global_default_runtime_options,
     set_global_default_runtime_options,
 )
@@ -45,6 +51,37 @@ from typingkit.numpy.dims import Add, Mul
 M = TypeVar("M", bound=int, default=int)
 N = TypeVar("N", bound=int, default=int)
 A: Any = TypedNDArray
+
+
+def decorated(owner: Any) -> Iterator[tuple[Any, str, Any]]:
+    """The functions under ``enforce_shapes`` in this module, and in its classes."""
+    for name, value in list(vars(owner).items()):
+        function = getattr(value, "__func__", value)  # That of a staticmethod
+        if isinstance(value, type) and value.__module__ == __name__:
+            yield from decorated(value)
+        elif isinstance(function, FunctionType) and hasattr(function, "__wrapped__"):
+            yield owner, name, value
+
+
+@pytest.fixture(autouse=True, params=["enforce_shapes", "enforce_types"])
+def decorator(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Runs each test again with ``enforce_types`` in place of ``enforce_shapes``."""
+    if request.param == "enforce_shapes":
+        return
+    module = sys.modules[__name__]
+    for owner, name, value in decorated(module):
+        function = getattr(value, "__func__", value)
+        replaced: Any = enforce_types(function.__wrapped__)
+        if isinstance(value, staticmethod):
+            replaced = staticmethod(replaced)
+        monkeypatch.setattr(owner, name, replaced)
+    monkeypatch.setattr(module, "enforce_shapes", enforce_types)
+    stricter = request.node.get_closest_marker("stricter")
+    if stricter is not None:
+        (reason,) = stricter.args
+        request.node.add_marker(
+            pytest.mark.xfail(raises=AnnotationError, strict=True, reason=reason)
+        )
 
 
 def zeros(*shape: int) -> TypedNDArray[Any, Any]:
@@ -312,6 +349,7 @@ class TestContainers:
             self.label(zeros(2), names)
         assert info.value.__notes__ == ["In label(...), parameter `names`"]
 
+    @pytest.mark.stricter("The checker refuses a str for a list")
     def test_other_values_are_left_alone(self) -> None:
         names: Any = "ab"
         self.label(zeros(3), names)
@@ -645,6 +683,7 @@ class TestTuples:
         with pytest.raises(DimensionError, match="item 2"):
             f(2, 2, 3)
 
+    @pytest.mark.stricter("The checker refuses a list for a tuple")
     def test_wrong_number_of_items(self) -> None:
         @enforce_shapes  # type: ignore[arg-type]
         def f(values: Any) -> tuple[TypedNDArray[tuple[N]], int]:
