@@ -3,7 +3,7 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
-## Unreleased
+## 0.5.1
 
 - **Breaking:** a container whose item type isn't a type raises a `TypeError`, such as `SizedList[int, "int"]` or `SizedList[int, 3]`.
   0.5.0 accepted every item for these, and versions before it none.
