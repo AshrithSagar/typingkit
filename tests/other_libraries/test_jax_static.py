@@ -9,6 +9,8 @@ What type checkers see for operations on arrays, against what JAX returns. Like
 # mypy: warn-unused-ignores
 # pyright: reportUnnecessaryTypeIgnoreComment = true, reportUnusedExpression = false
 # pyright: reportUnusedVariable = false
+# The types of JAX are partly unknown
+# pyright: reportUnknownMemberType = false
 
 from typing import TYPE_CHECKING, Any, TypeAlias
 from typing import Literal as L

@@ -105,8 +105,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           uv run --no-sync mypy --allow-untyped-calls --no-strict-equality --no-warn-return-any src tests/other_libraries
-          # The types of JAX and PyTorch are partly unknown, which it warns about
-          uv run --no-sync basedpyright --level error src tests/other_libraries/*_static.py
+          uv run --no-sync basedpyright --warnings src tests/other_libraries/*_static.py
           uv run --no-sync pyright src tests/other_libraries/*_static.py
           uv run --no-sync ty check src tests/other_libraries/*_static.py
           uv run --no-sync pyrefly check src tests/other_libraries/*_static.py

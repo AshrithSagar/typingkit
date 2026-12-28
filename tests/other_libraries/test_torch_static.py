@@ -9,6 +9,8 @@ What type checkers see for operations on tensors, against what PyTorch returns. 
 # mypy: warn-unused-ignores
 # pyright: reportUnnecessaryTypeIgnoreComment = true, reportUnusedExpression = false
 # pyright: reportUnusedVariable = false
+# The types of PyTorch are partly unknown
+# pyright: reportUnknownMemberType = false
 
 from typing import TYPE_CHECKING, Any, TypeAlias
 from typing import Literal as L

@@ -58,7 +58,7 @@ The tests of `typingkit.torch` and `typingkit.jax` are skipped unless those are 
 
 ```shell
 uv run --with torch --with jax pytest tests/other_libraries
-uv run --with torch --with jax basedpyright --level error src tests/other_libraries/*_static.py  # And the others, as above
+uv run --with torch --with jax basedpyright --warnings src tests/other_libraries/*_static.py  # And the others, as above
 ```
 
 ## Where things are
