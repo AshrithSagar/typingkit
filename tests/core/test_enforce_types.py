@@ -1268,6 +1268,7 @@ class TestCheckers:
         with pytest.raises(AnnotationError, match="parameter `name`: .*str") as info:
             f(1)
         assert type(info.value.__cause__).__module__.startswith(checker)
+        assert "unbearable" not in str(info.value)  # A function that nobody called
 
         @enforce_types(checker=checker)
         def g(

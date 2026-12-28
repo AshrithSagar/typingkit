@@ -76,7 +76,8 @@ def _beartype(rules: Rules) -> Backend:
     )
 
     def check(value: Any, expected: Any) -> None:
-        die_if_unbearable(value, expected, conf=conf)
+        # Else its errors start with "Die_if_unbearable()"
+        die_if_unbearable(value, expected, conf=conf, exception_prefix="")
 
     return Backend(check, (BeartypeCallHintViolation,))
 
