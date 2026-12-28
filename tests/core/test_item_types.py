@@ -7,13 +7,20 @@ Items are accepted by their types where possible, which has to agree with ``isin
 
 # pyright: reportPrivateUsage = false
 
+import io
+import sys
+import tempfile
 from abc import ABC
 from collections.abc import Hashable, Sized
 from numbers import Number
+from pathlib import Path
 from typing import (
+    IO,
     TYPE_CHECKING,
     Annotated,
     Any,
+    AnyStr,
+    BinaryIO,
     Generic,
     Literal,
     LiteralString,
@@ -22,6 +29,7 @@ from typing import (
     NotRequired,
     Protocol,
     Required,
+    TextIO,
     TypedDict,
     runtime_checkable,
 )
@@ -369,6 +377,56 @@ def test_special_types(value: Any, expected: Any, fits: bool) -> None:
 )
 def test_rules(matcher: Matcher, value: Any, expected: Any, fits: bool) -> None:
     assert matcher.fits(value, expected) is fits
+
+
+TEXT, BINARY, ANY_FILE = "text", "binary", "file"
+
+
+class Log:
+    """Like a file, without saying of what."""
+
+    def write(self, text: Any) -> None: ...
+
+
+@pytest.mark.parametrize(
+    ("expected", "kind"),
+    [
+        (TextIO, TEXT),
+        (IO[str], TEXT),
+        (BinaryIO, BINARY),
+        (IO[bytes], BINARY),
+        (IO, ANY_FILE),
+        (IO[Any], ANY_FILE),
+        (IO[AnyStr], ANY_FILE),  # type: ignore[valid-type]
+        (IO[str] | None, TEXT),
+        (list[TextIO], TEXT),
+    ],
+    ids=str,
+)
+def test_files(expected: Any, kind: str, tmp_path: Path) -> None:
+    def fits(value: Any) -> bool:
+        return DEFAULT_MATCHER.fits(
+            [value] if expected == list[TextIO] else value, expected
+        )
+
+    path = tmp_path / "file"
+    with (
+        path.open("w") as text,
+        path.open("rb") as buffered,
+        path.open("rb", buffering=0) as raw,
+        path.open("r+b") as both,
+        tempfile.NamedTemporaryFile("w") as named,
+        tempfile.SpooledTemporaryFile() as spooled,
+    ):
+        value: Any
+        for value in (text, io.StringIO(), sys.__stdout__):
+            assert fits(value) is (kind != BINARY)
+        for value in (buffered, raw, both, io.BytesIO()):
+            assert fits(value) is (kind != TEXT)
+        for value in (named, spooled, Log()):  # Can't be told
+            assert fits(value)
+    for value in (1, "a", b"a", object()):
+        assert not fits(value)
 
 
 def test_error_shows_what_is_wrong_inside_a_typed_dict() -> None:

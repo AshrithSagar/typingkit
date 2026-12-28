@@ -7,6 +7,7 @@ Whether a value fits a type.
 
 # pyright: reportPrivateUsage = false
 
+import io
 import numbers
 from abc import ABCMeta
 from collections import OrderedDict, abc, defaultdict, deque
@@ -14,8 +15,10 @@ from collections.abc import Callable, Collection, Iterable
 from functools import lru_cache
 from types import NoneType, get_original_bases
 from typing import (
+    IO,
     Annotated,
     Any,
+    BinaryIO,
     Literal,
     LiteralString,
     NamedTuple,
@@ -23,6 +26,7 @@ from typing import (
     NoReturn,
     NotRequired,
     Required,
+    TextIO,
     Tuple,  # pyright: ignore[reportDeprecated]
     TypeVar,
     cast,
@@ -117,6 +121,36 @@ def _as_class(value: Any) -> type | None:
         return None
     cls = value if origin is None else origin
     return cls if isinstance(cls, type) else None
+
+
+# ── Files ─────────────────────────────────────────────────────────────────────
+
+# The classes of files that aren't of these types. Files don't extend the types.
+_OTHER_FILES: dict[Any, tuple[type, ...]] = {
+    IO: (),
+    TextIO: (io.RawIOBase, io.BufferedIOBase),
+    BinaryIO: (io.TextIOBase,),
+}
+
+
+def _file_type(content: Any) -> Any:
+    """What ``IO[content]`` is the same as."""
+    content = _resolve(content)
+    return TextIO if content is str else BinaryIO if content is bytes else IO
+
+
+def _is_file(value: Any, expected: Any) -> bool:
+    """
+    Whether ``value`` is a file of type ``IO``, ``TextIO`` or ``BinaryIO``. Other objects
+    to read or write, such as those of ``tempfile``, don't say what they contain.
+    """
+    if isinstance(value, _OTHER_FILES[expected]):
+        return False
+    return (
+        isinstance(value, io.IOBase)
+        or hasattr(value, "read")
+        or hasattr(value, "write")
+    )
 
 
 # ── TypedDict ─────────────────────────────────────────────────────────────────
@@ -228,6 +262,8 @@ class Matcher:
             if isinstance(value, _NUMERIC_TOWER.get(expected, expected)):
                 refused = self._refused.get(expected)
                 return refused is None or not isinstance(value, refused)
+            if expected in _OTHER_FILES:
+                return _is_file(value, expected)
             return expected is type and _as_class(value) is not None
         if expected is Any:
             return True
@@ -245,6 +281,8 @@ class Matcher:
             cls = _as_class(value)
             args = get_args(expected)
             return cls is not None and (not args or self._class_fits(cls, args[0]))
+        if origin is IO:
+            return _is_file(value, _file_type(*get_args(expected)))
         if is_typeddict(expected if origin is None else origin):
             return self._typed_dict_fits(value, expected)
         if not is_instance(value, origin if origin is not None else expected):

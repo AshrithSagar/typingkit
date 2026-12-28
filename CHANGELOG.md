@@ -10,6 +10,8 @@ Changes that may break code are marked with **Breaking**.
 - Add the extras `typingkit[beartype]` and `typingkit[typeguard]`.
 - Fix items of type `TypedDict`, `LiteralString` or a `Protocol` without `@runtime_checkable`, which refused every value.
   The keys and values of a `TypedDict` are checked, and what can't be told at runtime is accepted.
+- Fix items of type `IO`, `TextIO` or `BinaryIO`, which refused every file.
+  A file of text isn't a `BinaryIO`, nor the other way around, and other objects with a `read` or `write` are accepted.
 - **Breaking:** items of type `type[int]` have to be `int` or a class that extends it, where any class was accepted before.
 
 ## 0.4.0
