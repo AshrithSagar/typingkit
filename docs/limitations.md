@@ -74,8 +74,29 @@ Calling the method of the builtin class goes around the checks, as in `list.appe
 Iterators, and classes other than the builtin containers, are only checked to be of the right class.
 What can't be told at runtime is accepted, such as whether an object fits a `Protocol` without `@runtime_checkable`.
 
-The same goes for an item type that isn't a type, as in `SizedList[int, "int"](["a"])`.
-In the annotations of a function, `"int"` is evaluated, so items are checked there.
+### Types in quotes work in annotations only
+
+A container can't tell what a type in quotes stands for when it is made, so it raises a `TypeError`:
+
+```python
+SizedList[int, "int"]([1])  # Raises: TypeError
+```
+
+Write it without quotes.
+For a type that is only defined later, or that refers to itself, use a `type` statement, which isn't evaluated until it is needed:
+
+```python
+type Item = Node
+
+class Nodes(SizedList[int, Item]): ...
+
+class Node: ...
+
+Nodes([Node()])  # Passes
+Nodes([1])  # Raises: ItemError
+```
+
+In the annotations of a function with `@enforce_types`, quotes are fine.
 
 ### Names that don't exist at runtime
 

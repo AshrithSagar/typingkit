@@ -13,12 +13,13 @@ from abc import ABCMeta
 from collections import OrderedDict, abc, defaultdict, deque
 from collections.abc import Callable, Collection, Iterable
 from functools import lru_cache
-from types import NoneType, get_original_bases
+from types import EllipsisType, NoneType, get_original_bases
 from typing import (
     IO,
     Annotated,
     Any,
     BinaryIO,
+    ForwardRef,
     Literal,
     LiteralString,
     NamedTuple,
@@ -38,6 +39,7 @@ from typing_extensions import NoDefault, NoExtraItems, ReadOnly, is_typeddict
 
 from typingkit._compat import is_union_origin
 from typingkit.core.generics import (
+    _ALIAS_TYPES,
     _build_mapping,
     _substitute,
     is_unpacked,
@@ -50,6 +52,7 @@ __all__ = [
     "Matcher",
     "DEFAULT_MATCHER",
     "is_instance",
+    "check_is_type",
 ]
 
 _NUMERIC_TOWER: dict[Any, Any] = {
@@ -121,6 +124,53 @@ def _as_class(value: Any) -> type | None:
         return None
     cls = value if origin is None else origin
     return cls if isinstance(cls, type) else None
+
+
+# ── What isn't a type ─────────────────────────────────────────────────────────
+
+# Values of these can't be meant as a type. Others are left alone, as they may be one
+_NOT_TYPES = (int, float, complex, bytes, list, tuple, set, dict, EllipsisType)
+
+
+def check_is_type(tp: Any) -> bool:
+    """
+    Raise ``TypeError`` if ``tp``, or a type that ``Matcher`` looks at inside of it, is a
+    string or can't be a type.
+
+    Returns whether all of it was looked at. An alias made by a ``type`` statement may
+    have a name that isn't defined yet.
+    """
+    return _check_is_type(tp, set())
+
+
+def _check_is_type(tp: Any, seen: set[Any]) -> bool:
+    if isinstance(tp, (str, ForwardRef)):
+        name = tp if isinstance(tp, str) else tp.__forward_arg__
+        raise TypeError(
+            f"The type {name!r} is in quotes, so what it stands for isn't known here."
+            + " Write it without quotes. If it is only defined later, or refers to"
+            + " itself, use an alias made by a type statement"
+        )
+    if isinstance(tp, _NOT_TYPES):
+        raise TypeError(f"{tp!r} isn't a type")
+    origin = get_origin(tp)
+    if origin is Annotated:
+        return _check_is_type(tp.__origin__, seen)
+    if isinstance(tp, _ALIAS_TYPES) or isinstance(origin, _ALIAS_TYPES):
+        alias: Any = tp if origin is None else origin
+        if alias in seen:  # It refers to itself
+            return True
+        seen.add(alias)
+        try:
+            value = alias.__value__
+        except NameError:
+            return False
+        return _check_is_type(value, seen)
+    if origin in _LOOKED_INTO or origin is type or is_union_origin(origin):
+        args = [arg for arg in get_args(tp) if arg is not Ellipsis]
+        # A list, so that each of them is checked
+        return all([_check_is_type(arg, seen) for arg in args])
+    return True
 
 
 # ── Files ─────────────────────────────────────────────────────────────────────

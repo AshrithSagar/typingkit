@@ -93,6 +93,7 @@ zeros(3, 4)  # Raises: AnnotationError
 xs = SizedList[int, int]([1, 2])
 xs.append(3)  # Passes
 xs.append("a")  # Raises: ItemError
+SizedList[int, "int"]([1])  # Raises: TypeError, so write types without quotes
 
 SizedTuple[Literal[2], str](["a"])  # Raises: LengthError
 SizedList[AtLeast[Literal[1]], int]([])  # Raises: LengthError

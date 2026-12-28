@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from types import GenericAlias
 from typing import Any, NamedTuple, Self, cast, override
 
+from typingkit.core._matching import check_is_type
 from typingkit.core._options import RuntimeOptions
 from typingkit.core._validators import (
     LengthConstraint,
@@ -118,7 +119,13 @@ class SizedContainer:
         if getattr(opts, "validate_length", True):
             check_length(len(cast(Any, self)), _binding(alias).length)
         if getattr(opts, "validate_item_type", True):
-            self._check_items(self._contents(), alias_info(alias).args[1:])
+            info = alias_info(alias)
+            item_types = info.args[1:]
+            if "has_item_types" not in info.prepared:
+                # A list, so that each of them is checked
+                if all([check_is_type(item_type) for item_type in item_types]):
+                    info.prepared["has_item_types"] = True
+            self._check_items(self._contents(), item_types)
 
     def _check_items(
         self, items: Collection[Any], item_types: tuple[Any, ...], start: int = 0

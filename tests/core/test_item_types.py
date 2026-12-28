@@ -22,11 +22,13 @@ from typing import (
     AnyStr,
     BinaryIO,
     Generic,
+    List,  # pyright: ignore[reportDeprecated]
     Literal,
     LiteralString,
     Never,
     NewType,
     NotRequired,
+    Optional,  # pyright: ignore[reportDeprecated]
     Protocol,
     Required,
     TextIO,
@@ -39,7 +41,18 @@ import pytest
 import typing_extensions
 from typing_extensions import ReadOnly, TypeVar
 
-from typingkit.core import ItemError
+from typingkit.core import (
+    ItemError,
+    RuntimeOptions,
+    SizedDeque,
+    SizedDict,
+    SizedFrozenDict,
+    SizedFrozenSet,
+    SizedList,
+    SizedSet,
+    SizedTuple,
+    enforce_types,
+)
 from typingkit.core._matching import DEFAULT_MATCHER, Matcher
 from typingkit.core._validators import validate_items, validate_mapping
 
@@ -434,3 +447,112 @@ def test_error_shows_what_is_wrong_inside_a_typed_dict() -> None:
         validate_items([{"name": 1}], Movie)
     with pytest.raises(ItemError, match=r"expected '.*Movie', got 'int'"):
         validate_items([1], Movie)
+
+
+# ── What isn't a type ─────────────────────────────────────────────────────────
+
+# Any, as type checkers refuse most of these too
+AnyList: Any = SizedList
+Q = TypeVar("Q", bound="Defined", default=Any)
+
+type QuotedItems = list["int"]
+type Json = int | list[Json]
+type Items = Defined
+type Missing = NotDefined  # type: ignore[name-defined]  # noqa: F821  # pyright: ignore
+
+
+class Bounded(SizedList[int, Q]): ...
+
+
+class Defers(SizedList[int, Items]): ...
+
+
+class Defined: ...
+
+
+@pytest.mark.parametrize(
+    ("item_type", "message"),
+    [
+        ("int", "'int' is in quotes"),
+        ("Nope", "'Nope' is in quotes"),
+        (list["int"], "'int' is in quotes"),
+        (dict[str, list["int"]], "'int' is in quotes"),
+        (tuple["int", ...], "'int' is in quotes"),
+        (List["int"], "'int' is in quotes"),  # pyright: ignore[reportDeprecated]
+        (Optional["int"], "'int' is in quotes"),
+        (type["int"], "'int' is in quotes"),
+        (QuotedItems, "'int' is in quotes"),
+        (3, "3 isn't a type"),
+        (list[3], "3 isn't a type"),  # type: ignore[valid-type]
+        ([int], "isn't a type"),
+        (..., "Ellipsis isn't a type"),
+    ],
+)
+@pytest.mark.parametrize("items", [[], [1], ["a"]])
+def test_not_a_type(item_type: Any, message: str, items: list[Any]) -> None:
+    for _ in range(2):  # The type is only looked at once if it is fine
+        with pytest.raises(TypeError, match=message):
+            AnyList[int, item_type](items)
+
+
+@pytest.mark.parametrize(
+    "cls", [SizedList, SizedTuple, SizedDeque, SizedSet, SizedFrozenSet]
+)
+def test_not_a_type_in_every_container(cls: Any) -> None:
+    with pytest.raises(TypeError, match="in quotes"):
+        cls[int, "int"]([1])
+
+
+@pytest.mark.parametrize("cls", [SizedDict, SizedFrozenDict])
+def test_keys_and_values_that_are_not_types(cls: Any) -> None:
+    for types in ("str", int), (str, "int"):
+        with pytest.raises(TypeError, match="in quotes"):
+            cls[int, *types]({"a": 1})
+
+
+@pytest.mark.parametrize(
+    ("item_type", "items"),
+    [
+        (None, [None]),
+        (Any, [1, "a"]),
+        (Literal["int", 3], ["int", 3]),
+        (list[Literal["a"]], [["a"]]),
+        (tuple[int, ...], [(1, 2)]),
+        (tuple[()], [()]),
+        (Json, [1, [1, [2]]]),
+        (SizedList[Literal[1], int], [SizedList[Literal[1], int]([1])]),
+    ],
+)
+def test_types_in_containers(item_type: Any, items: list[Any]) -> None:
+    assert AnyList[int, item_type](items) == items
+
+
+def test_alias_can_be_defined_later() -> None:
+    assert Defers([Defined()])
+    with pytest.raises(ItemError):
+        Defers([1])  # type: ignore[list-item]  # pyright: ignore[reportArgumentType]
+
+    # Empty for now, such as in the body of the class that it names
+    assert AnyList[int, list[Missing]]([]) == []
+    with pytest.raises(NameError):
+        AnyList[int, list[Missing]]([[1]])
+
+
+def test_quoted_bound_is_fine() -> None:
+    assert Bounded([Defined()])
+    assert Bounded[Defined]([Defined()])
+
+
+def test_annotations_can_be_quoted() -> None:
+    @enforce_types
+    def func(items: SizedList[int, "Defined"]) -> None: ...
+
+    func(SizedList[int, Defined]([Defined()]))
+    func([Defined()])  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
+    with pytest.raises(ItemError):
+        func([1])  # type: ignore[arg-type, list-item]  # pyright: ignore[reportArgumentType]
+
+
+def test_not_checked_if_turned_off() -> None:
+    with RuntimeOptions.scoped(validate=False):
+        assert AnyList[int, "int"](["a"]) == ["a"]

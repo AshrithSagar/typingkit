@@ -3,6 +3,12 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
+## Unreleased
+
+- **Breaking:** a container whose item type isn't a type raises a `TypeError`, such as `SizedList[int, "int"]` or `SizedList[int, 3]`.
+  0.5.0 accepted every item for these, and versions before it none.
+  Types in quotes still work in the annotations of a function with `enforce_types`.
+
 ## 0.5.0
 
 - Add `enforce_types`, which [checks every annotation of a function](https://ashrithsagar.github.io/typingkit/checking-functions/), such as `str` and `list[int]`, along with sizes.
