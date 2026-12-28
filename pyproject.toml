@@ -28,6 +28,8 @@ numpy = ["numpy>=2.2"]
 torch = ["numpy>=2.2", "torch>=2.7"]
 jax = ["numpy>=2.2", "jax>=0.5"]
 debug = ["rich>=15.0.0"]
+beartype = ["beartype>=0.23.1"]
+typeguard = ["typeguard>=4.4"]
 
 [project.urls]
 Documentation = "https://ashrithsagar.github.io/typingkit/"
@@ -47,9 +49,11 @@ docs = [
 ]
 lint = ["ruff>=0.17.8", "rumdl>=0.4.4"]
 test = [
+    "beartype>=0.23.1",
     "hypothesis>=6.179.0",
     "pytest>=9.2.0",
     "pytest-memray>=1.11.0",
+    "typeguard>=4.4",
 ]
 typecheck = [
     "basedpyright>=1.40.3",

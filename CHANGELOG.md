@@ -3,6 +3,12 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
+## Unreleased
+
+- Fix `TypedNDArray` annotations in functions under `@beartype`, which raised an error, even for a bare `TypedNDArray`.
+  beartype only checks that the value is a `TypedNDArray`, not its shape or dtype.
+- Add the extras `typingkit[beartype]` and `typingkit[typeguard]`.
+
 ## 0.4.0
 
 - **Breaking:** NumPy is no longer installed by default, as `typingkit.core` works without it.

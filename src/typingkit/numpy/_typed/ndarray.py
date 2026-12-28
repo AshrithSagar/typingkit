@@ -817,3 +817,9 @@ class TypedNDArray(  # type: ignore[type-var]
     @override
     def __getitem__(self, key: Any) -> Any:  # type: ignore[misc]  # pyright: ignore[reportIncompatibleMethodOverride]
         return super().__getitem__(key)  # pyright: ignore[reportUnknownVariableType]
+
+
+if not TYPE_CHECKING:
+    # beartype can't read np.ndarray with TypeVars for its shape and dtype, and raises
+    # on any function that names TypedNDArray. Plain np.ndarray says enough to it.
+    TypedNDArray.__orig_bases__ = (TypedNDArray.__orig_bases__[0], np.ndarray)
