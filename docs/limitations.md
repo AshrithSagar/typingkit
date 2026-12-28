@@ -67,6 +67,7 @@ Calling the method of the builtin class goes around the checks, as in `list.appe
 
 `SizedList[int, list[int]]` checks every item of each list.
 Iterators, and classes other than the builtin containers, are only checked to be of the right class.
+What can't be told at runtime is accepted, such as whether an object fits a `Protocol` without `@runtime_checkable`.
 
 ## In type checkers
 

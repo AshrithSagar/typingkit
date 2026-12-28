@@ -36,6 +36,7 @@ SizedDict[int, str, tuple[int, ...]]({"a": (1, 2)})  # Passes
 ```
 
 Every item is looked at, so this takes longer for large nested data.
+The keys and values of a `TypedDict` are checked too.
 Iterators, and containers other than the builtin ones, aren't looked into.
 
 ## Type aliases

@@ -5,14 +5,24 @@ Whether a value fits a type.
 """
 # src/typingkit/core/_matching.py
 
+# pyright: reportPrivateUsage = false
+
 import numbers
 from abc import ABCMeta
 from collections import OrderedDict, abc, defaultdict, deque
 from collections.abc import Callable, Collection, Iterable
-from types import NoneType
+from functools import lru_cache
+from types import NoneType, get_original_bases
 from typing import (
+    Annotated,
     Any,
     Literal,
+    LiteralString,
+    NamedTuple,
+    Never,
+    NoReturn,
+    NotRequired,
+    Required,
     Tuple,  # pyright: ignore[reportDeprecated]
     TypeVar,
     cast,
@@ -20,10 +30,17 @@ from typing import (
     get_origin,
 )
 
-from typing_extensions import NoDefault
+from typing_extensions import NoDefault, NoExtraItems, ReadOnly, is_typeddict
 
 from typingkit._compat import is_union_origin
-from typingkit.core.generics import is_unpacked, typevar_bound, unwrap_annotation
+from typingkit.core.generics import (
+    _build_mapping,
+    _substitute,
+    is_unpacked,
+    read_annotations,
+    typevar_bound,
+    unwrap_annotation,
+)
 
 __all__ = [
     "Matcher",
@@ -70,30 +87,152 @@ def _default_or_bound(typevar: TypeVar) -> Any:
     return typevar_bound(typevar) if default is NoDefault else default
 
 
+def _resolve(tp: Any) -> Any:
+    """What ``tp`` stands for, with a class for what is the same as one at runtime."""
+    while True:
+        tp = unwrap_annotation(tp)
+        if isinstance(tp, TypeVar):
+            tp = _default_or_bound(tp)
+        elif tp is None:
+            return NoneType
+        elif tp is LiteralString:  # Only type checkers know if a str is a literal
+            return str
+        else:
+            return tp
+
+
 def is_instance(value: Any, cls: Any) -> bool:
+    """Like ``isinstance``, but True for what that can't tell, such as most protocols."""
     try:
         return isinstance(value, cls)
     except TypeError:
-        return False
+        return True
+
+
+def _as_class(value: Any) -> type | None:
+    """The class that ``value`` is at runtime, such as ``list`` for ``list[int]``."""
+    value = unwrap_annotation(value)
+    origin = get_origin(value)
+    if is_union_origin(origin):
+        return None
+    cls = value if origin is None else origin
+    return cls if isinstance(cls, type) else None
+
+
+# ── TypedDict ─────────────────────────────────────────────────────────────────
+
+
+class _Fields(NamedTuple):
+    """What a ``TypedDict`` says about its keys."""
+
+    hints: dict[str, Any]  # As they were written
+    types: dict[str, Any]  # Those of the values
+    required: frozenset[str]
+    extra: Any  # The type of the values of other keys
+
+
+_QUALIFIERS: frozenset[Any] = frozenset({Required, NotRequired, ReadOnly})
+
+
+def _split_qualifiers(hint: Any) -> tuple[Any, set[Any]]:
+    """The type of a value, and qualifiers around it, such as ``NotRequired``."""
+    found = set[Any]()
+    while True:
+        origin = get_origin(hint)
+        if origin in _QUALIFIERS:
+            found.add(origin)
+            (hint,) = get_args(hint)
+        elif origin is Annotated:
+            hint = hint.__origin__
+        else:
+            return hint, found
+
+
+@lru_cache(maxsize=1024)
+def _read_fields(tp: Any) -> _Fields:
+    """Read a ``TypedDict``, or one with type arguments."""
+    cls = get_origin(tp) or tp
+    args = get_args(tp)
+    mapping = _build_mapping(cls.__parameters__, args)[0] if args else {}
+    hints = read_annotations(cls, include_extras=True)
+    types: dict[str, Any] = {}
+    required = set(cls.__required_keys__)
+    for key, hint in hints.items():
+        value_type, qualifiers = _split_qualifiers(hint)
+        types[key] = _substitute(value_type, mapping)
+        # Python misses qualifiers in annotations that are strings
+        if Required in qualifiers:
+            required.add(key)
+        elif NotRequired in qualifiers:
+            required.discard(key)
+
+    extra: Any = getattr(cls, "__extra_items__", NoExtraItems)
+    is_closed = getattr(cls, "__closed__", None)
+    inherits_extra = extra is NoExtraItems and is_closed is None
+    if extra is NoExtraItems:
+        # Other keys may be from a class that extends it, unless it is closed
+        extra = Never if is_closed else Any
+    else:
+        extra = _substitute(_split_qualifiers(extra)[0], mapping)
+
+    for base in get_original_bases(cls):
+        if not is_typeddict(get_origin(base) or base):
+            continue
+        # The hints of the class include these, but not the type arguments of the base
+        inherited = _read_fields.__wrapped__(_substitute(base, mapping))
+        for key, value_type in inherited.types.items():
+            if hints[key] == inherited.hints[key]:
+                types[key] = value_type
+        if inherits_extra and extra is Any:
+            extra = inherited.extra
+    return _Fields(hints, types, frozenset(required), extra)
+
+
+def _fields(tp: Any) -> _Fields | None:
+    """What a ``TypedDict`` says about its keys. None if that can't be read."""
+    try:
+        try:
+            return _read_fields(tp)
+        except TypeError:  # Not hashable, or it raises again
+            return _read_fields.__wrapped__(tp)
+    except Exception:  # Any, from annotations such as names only for type checkers
+        return None
+
+
+# ── Matcher ───────────────────────────────────────────────────────────────────
 
 
 class Matcher:
-    """Checks whether values fit types."""
+    """
+    Checks whether values fit types. What can't be told at runtime fits.
 
-    __slots__: tuple[str, ...] = ()
+    ``int_as_float`` accepts integers for ``float`` and ``complex``, and ``bool_as_int``
+    accepts a ``bool`` for ``int``, ``float`` and ``complex``, as type checkers do.
+    """
+
+    __slots__: tuple[str, ...] = ("_refused",)
+
+    def __init__(self, int_as_float: bool = True, bool_as_int: bool = True) -> None:
+        # For each class, one whose instances it refuses
+        self._refused: dict[Any, type] = {}
+        if not bool_as_int:
+            self._refused.update({int: bool, float: bool, complex: bool})
+        if not int_as_float:  # Includes bool
+            self._refused.update({float: numbers.Integral, complex: numbers.Integral})
 
     def fits(self, value: Any, expected: Any) -> bool:
         """Whether ``value`` fits the type ``expected``."""
         if type(expected) is not type:  # Plain classes are the common case
-            expected = unwrap_annotation(expected)
+            expected = _resolve(expected)
+        if type(expected) is type:  # Other annotations may not be hashable
+            if isinstance(value, _NUMERIC_TOWER.get(expected, expected)):
+                refused = self._refused.get(expected)
+                return refused is None or not isinstance(value, refused)
+            return expected is type and _as_class(value) is not None
         if expected is Any:
             return True
-        if expected is None:
-            return value is None
-        if isinstance(expected, TypeVar):
-            return self.fits(value, _default_or_bound(expected))
-        if type(expected) is type:  # Other annotations may not be hashable
-            return isinstance(value, _NUMERIC_TOWER.get(expected, expected))
+        if expected is Never or expected is NoReturn:
+            return False
         origin = get_origin(expected)
         if is_union_origin(origin):
             return any(self.fits(value, arg) for arg in get_args(expected))
@@ -102,6 +241,12 @@ class Matcher:
             return any(
                 type(value) is type(arg) and value == arg for arg in get_args(expected)
             )
+        if origin is type:
+            cls = _as_class(value)
+            args = get_args(expected)
+            return cls is not None and (not args or self._class_fits(cls, args[0]))
+        if is_typeddict(expected if origin is None else origin):
+            return self._typed_dict_fits(value, expected)
         if not is_instance(value, origin if origin is not None else expected):
             return False
         if origin is None or expected is _BARE_TUPLE:
@@ -113,7 +258,7 @@ class Matcher:
         # Many items have few types, so try those first
         if self._types_fit(set(map(_type_of, items)), expected):
             return True
-        expected = unwrap_annotation(expected)
+        expected = _resolve(expected)
         origin = get_origin(expected)
         if origin in _LOOKED_INTO and expected is not _BARE_TUPLE:
             args = get_args(expected)
@@ -130,23 +275,51 @@ class Matcher:
         the values too, such as for ``Literal`` or ``list[int]``.
         """
         if type(expected) is not type:
-            expected = unwrap_annotation(expected)
+            expected = _resolve(expected)
             if expected is Any:
                 return True
-            if expected is None:
-                expected = NoneType
-            elif isinstance(expected, TypeVar):
-                return self._types_fit(types, _default_or_bound(expected))
-            elif is_union_origin(get_origin(expected)):
+            if is_union_origin(get_origin(expected)):
                 args = get_args(expected)
                 return all(
                     any(self._types_fit((t,), arg) for arg in args) for t in types
                 )
-            elif type(expected) is not ABCMeta:
+            if type(expected) is not ABCMeta:
                 return False  # Other metaclasses may define isinstance by the value
+        refused = self._refused.get(expected)
+        if refused is not None and any(issubclass(t, refused) for t in types):
+            return False
         abstract = _NUMERIC_TOWER.get(expected, expected)
         # Comparing first is faster than issubclass with an abstract class
         return all(t is expected or issubclass(t, abstract) for t in types)
+
+    def _class_fits(self, cls: type, expected: Any) -> bool:
+        """Whether ``cls`` fits ``type[expected]``, so its instances fit ``expected``."""
+        expected = _resolve(expected)
+        if expected is Any:
+            return True
+        origin = get_origin(expected)
+        if is_union_origin(origin):
+            return any(self._class_fits(cls, arg) for arg in get_args(expected))
+        base = expected if origin is None else origin
+        try:
+            if not issubclass(cls, _NUMERIC_TOWER.get(base, base)):
+                return False
+            refused = self._refused.get(base)
+        except TypeError:  # Such as a Protocol that isn't for use at runtime
+            return True
+        return refused is None or not issubclass(cls, refused)
+
+    def _typed_dict_fits(self, value: Any, expected: Any) -> bool:
+        if not isinstance(value, dict):
+            return False
+        fields = _fields(expected)
+        if fields is None:
+            return True
+        items: dict[Any, Any] = cast(Any, value)
+        return all(key in items for key in fields.required) and all(
+            self.fits(item, fields.types.get(key, fields.extra))
+            for key, item in items.items()
+        )
 
     def _contents_fit(self, value: Any, origin: Any, args: tuple[Any, ...]) -> bool:
         """
@@ -174,4 +347,5 @@ class Matcher:
         return True
 
 
+# Has no rules, for the items of containers
 DEFAULT_MATCHER: Matcher = Matcher()

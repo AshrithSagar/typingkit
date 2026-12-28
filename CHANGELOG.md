@@ -8,6 +8,9 @@ Changes that may break code are marked with **Breaking**.
 - Fix `TypedNDArray` annotations in functions under `@beartype`, which raised an error, even for a bare `TypedNDArray`.
   beartype only checks that the value is a `TypedNDArray`, not its shape or dtype.
 - Add the extras `typingkit[beartype]` and `typingkit[typeguard]`.
+- Fix items of type `TypedDict`, `LiteralString` or a `Protocol` without `@runtime_checkable`, which refused every value.
+  The keys and values of a `TypedDict` are checked, and what can't be told at runtime is accepted.
+- **Breaking:** items of type `type[int]` have to be `int` or a class that extends it, where any class was accepted before.
 
 ## 0.4.0
 

@@ -17,7 +17,7 @@ from typing import (
     get_origin,
 )
 
-from typing_extensions import NoDefault
+from typing_extensions import NoDefault, is_typeddict
 
 from typingkit._compat import is_union_origin
 from typingkit.core._matching import DEFAULT_MATCHER, is_instance
@@ -149,7 +149,10 @@ class ItemError(Exception):
 
 def _raise_item_error(what: str, item: Any, item_type: Any) -> NoReturn:
     expected = item_type.__name__ if isinstance(item_type, type) else item_type
-    origin = get_origin(unwrap_annotation(item_type))
+    unwrapped = unwrap_annotation(item_type)
+    origin = get_origin(unwrapped)
+    if is_typeddict(origin or unwrapped):
+        origin = dict
     # Show the item if its own type is right, so what is wrong is inside it
     inside = isinstance(origin, type) and is_instance(item, origin)
     got = reprlib.repr(item) if inside else repr(type(item).__name__)
