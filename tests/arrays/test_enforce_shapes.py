@@ -53,7 +53,7 @@ N = TypeVar("N", bound=int, default=int)
 A: Any = TypedNDArray
 
 # The warning has a test of its own
-pytestmark = pytest.mark.filterwarnings("ignore:Use enforce_types instead")
+pytestmark = pytest.mark.filterwarnings("ignore:enforce_shapes will be removed")
 
 
 def decorated(owner: Any) -> Iterator[tuple[Any, str, Any]]:
@@ -96,8 +96,10 @@ def test_is_deprecated() -> None:
         def f(a: TypedNDArray[tuple[N]]) -> None: ...
 
     (warning,) = caught
-    message = "Use enforce_types instead. It will be removed in 0.6.0."
-    assert str(warning.message) == message
+    assert str(warning.message) == (
+        "enforce_shapes will be removed in 0.6.0. Use enforce_types instead,"
+        " or enforce_types(checker=None) for the closest behaviour."
+    )
     function: Any = f
     line = function.__wrapped__.__code__.co_firstlineno  # That of the decorator
     assert (warning.filename, warning.lineno) == (__file__, line)

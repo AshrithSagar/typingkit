@@ -115,7 +115,10 @@ def read_array(annotation: Any) -> _Array | None:
 register_reader(read_array)
 
 
-@deprecated("Use enforce_types instead. It will be removed in 0.6.0.")
+# In one string, as Mypy doesn't read others
+@deprecated(
+    "enforce_shapes will be removed in 0.6.0. Use enforce_types instead, or enforce_types(checker=None) for the closest behaviour."
+)
 def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
     """
     Deprecated: use ``enforce_types``, which checks every annotation. With
