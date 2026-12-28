@@ -3,7 +3,7 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
-## Unreleased
+## 0.5.0
 
 - Add `enforce_types`, which [checks every annotation of a function](https://ashrithsagar.github.io/typingkit/checking-functions/), such as `str` and `list[int]`, along with sizes.
   `n: N` has to be the size `N`, and arrays inside a `list` or `dict` are checked too.
