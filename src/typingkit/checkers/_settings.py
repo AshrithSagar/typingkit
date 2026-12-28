@@ -8,7 +8,6 @@ Which checker and rules apply to a function: from arguments, ``configure`` and f
 import inspect
 import os
 import sys
-import tomllib
 import warnings
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import fields
@@ -124,6 +123,8 @@ def _subtable(table: dict[str, Any], name: str) -> dict[str, Any]:
 # Each file is read once. Errors aren't cached, so a file can be fixed in a notebook
 @cache
 def _read(file: Path) -> _Settings:
+    import tomllib  # Only here, as it takes time
+
     try:
         with file.open("rb") as opened:
             document = tomllib.load(opened)

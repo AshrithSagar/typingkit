@@ -6,7 +6,6 @@ Makes each checker, following the rules it is given.
 # src/typingkit/checkers/_backends.py
 
 from collections.abc import Iterable
-from difflib import get_close_matches
 from functools import cache
 from importlib import import_module
 from typing import Annotated, Any, NamedTuple, TypeGuard
@@ -131,6 +130,8 @@ def _import_function(path: str) -> Any:
 
 def unknown(kind: str, name: str, names: Iterable[str], other: str = "") -> ConfigError:
     """The error for a name that isn't one of ``names``, nor what ``other`` says."""
+    from difflib import get_close_matches  # Only here, as it takes time
+
     close = get_close_matches(name, names, n=1)
     hint = (
         f"Did you mean {close[0]!r}?"

@@ -96,6 +96,10 @@ def test_core_needs_no_other_library() -> None:
     assert import_without("numpy torch jax rich", "core") == ""
 
 
+def test_core_leaves_slow_imports_for_later() -> None:
+    assert import_without("difflib tomllib", "core") == ""
+
+
 CHECKERS = ("checkers", "checkers._backends", "checkers._settings")
 
 
