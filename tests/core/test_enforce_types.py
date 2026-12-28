@@ -54,7 +54,6 @@ from typingkit import core
 from typingkit.checkers import ConfigError, Rules
 from typingkit.core import (
     AnnotationError,
-    AtMost,
     LengthError,
     RuntimeGeneric,
     RuntimeOptions,
@@ -64,7 +63,7 @@ from typingkit.core import (
     _enforce,
     enforce_types,
 )
-from typingkit.core._enforce import _Plain, plain_annotation
+from typingkit.core._plain import PlainTypes, plain_annotation
 from typingkit.numpy import DimensionError, RankError, TypedNDArray
 from typingkit.numpy._typed._arrays import ArrayCheck, _DTypeT_co, _ShapeT_co
 from typingkit.numpy.dims import Add
@@ -217,7 +216,7 @@ def test_many_aliases_take_little_work(
     names: dict[str, Any] = {"V": V[N]}
     exec(declared, names)
     calls = 0
-    replace = _Plain.replace
+    replace = PlainTypes.replace
 
     def counted(self: Any, *args: Any, **kwargs: Any) -> Any:
         nonlocal calls
@@ -226,7 +225,7 @@ def test_many_aliases_take_little_work(
             pytest.fail("too much work")
         return replace(self, *args, **kwargs)
 
-    monkeypatch.setattr(_Plain, "replace", counted)
+    monkeypatch.setattr(PlainTypes, "replace", counted)
     tp = eval(annotation, names)
     assert (plain_annotation(tp) is tp) is ("V" not in declared)
 
