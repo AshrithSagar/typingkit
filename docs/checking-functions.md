@@ -214,6 +214,9 @@ wait(True)  # Raises: AnnotationError
 - Your own function and `None` take no rules.
   Giving them some raises a `ConfigError` too.
 - The items of a `Sized` container are always checked by the builtin checker, without rules.
+- Inside `type[...]`, only the builtin checker follows `bool_as_int`.
+- There is no rule for the integers of NumPy.
+  The builtin checker accepts `np.int64(3)` for `int` and `n: N`, but beartype and typeguard refuse it.
 
 ## Settings for a project
 
@@ -230,6 +233,8 @@ bool-as-int = false
 
 They apply to the code of your project only.
 For each function, typingkit takes the nearest `pyproject.toml` in the folders above its file.
+That is the only file it reads, even if it has no `[tool.typingkit]`.
+So in a workspace, a member with a `pyproject.toml` of its own doesn't get the settings of the one in the root.
 In a notebook, it starts from the working directory.
 The file is read once, so restart Python after changing it.
 
@@ -288,5 +293,6 @@ It still checks a few things that `enforce_shapes` didn't:
 - Arrays and containers inside a `list`, `dict`, `set`, `frozenset` or `deque` are checked, not only those in a `tuple`.
 - `Vector[N] | Matrix[M, N]` is checked for sizes.
   On the other hand, `Vector[N] | np.ndarray` no longer is.
+- The bound or constraints of a TypeVar are checked, if they are types of typingkit.
 
-With a checker, a value of another kind is refused too, such as a list where an array is expected.
+The builtin checker, beartype and typeguard also refuse a value of another kind, such as a list where an array is expected.

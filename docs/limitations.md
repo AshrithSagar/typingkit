@@ -74,7 +74,8 @@ Calling the method of the builtin class goes around the checks, as in `list.appe
 Iterators, and classes other than the builtin containers, are only checked to be of the right class.
 What can't be told at runtime is accepted, such as whether an object fits a `Protocol` without `@runtime_checkable`.
 
-The same goes for an item type that isn't a type, as in `SizedList[int, "int"]`.
+The same goes for an item type that isn't a type, as in `SizedList[int, "int"](["a"])`.
+In the annotations of a function, `"int"` is evaluated, so items are checked there.
 
 ### Names that don't exist at runtime
 
@@ -103,6 +104,7 @@ It checks what a function is given and returns, but not:
 - Sizes in a tuple of varying length, as in `tuple[Vector[N], *tuple[int, ...]]`.
 - Whether an `int` is the size in `Add[N, Literal[1]]` or `AtMost[Literal[3]]`.
   A parameter with such an annotation takes any `int`.
+- `Self`, `P.args` and `P.kwargs`.
 - `SizedSequence` and `SizedMapping`, which are for type checkers.
 - The sizes of arrays and containers inside a `TypedDict`.
   A plain array is refused there, so make it a `TypedNDArray`.
