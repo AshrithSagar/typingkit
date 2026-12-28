@@ -10,13 +10,13 @@ Which shapes a ``TypedNDArray`` accepts when it is made, and the errors for othe
 # pyright: reportPrivateUsage = false
 
 from itertools import product
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import numpy as np
 import pytest
 from typing_extensions import TypeVar
 
-from typingkit.core import AtLeast, AtMost, Between, RuntimeGeneric
+from typingkit.core import AtLeast, AtMost, Between, RuntimeGeneric, get_runtime_args
 from typingkit.numpy import (
     DimensionError,
     DTypeError,
@@ -212,3 +212,19 @@ def test_quick_check_agrees() -> None:
                 assert str(info.value) == str(error)
             else:
                 quick.validate(shape)
+
+
+class Points(TypedNDArray[tuple[N], np.dtype[np.float64]]): ...
+
+
+@pytest.mark.parametrize(
+    ("tp", "expected"),
+    [
+        (A, (tuple[Any, ...], np.dtype)),
+        (A[tuple[Literal[3]]], (tuple[Literal[3]], np.dtype)),
+        (Points, (tuple[int], F64)),
+        (cast(Any, Points)[Literal[3]], (tuple[Literal[3]], F64)),
+    ],
+)
+def test_args_of_ndarray(tp: Any, expected: Any) -> None:
+    assert get_runtime_args(tp, upto=np.ndarray) == expected

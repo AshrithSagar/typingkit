@@ -202,7 +202,9 @@ def _collect_inherited_bindings(
     extra: dict[Any, Any] = {}
 
     for klass in cls.__mro__:
-        orig_bases = getattr(klass, "__orig_bases__", None)
+        orig_bases = vars(klass).get(
+            "__runtime_generic_bases__", getattr(klass, "__orig_bases__", None)
+        )
         if orig_bases is None:
             continue
         for base in orig_bases:
@@ -356,6 +358,14 @@ def _resolve_runtime_ctx(tp: Any) -> Any:
 # ── Graph traversal ───────────────────────────────────────────────────────────
 
 
+def _declared_bases(cls: type) -> tuple[Any, ...]:
+    """
+    ``get_original_bases``, but of a class that has changed its ``__orig_bases__`` for
+    another library, those it was declared with. Its subclasses have their own.
+    """
+    return vars(cls).get("__runtime_generic_bases__") or get_original_bases(cls)
+
+
 def _bfs_upto(
     origin: Any, mapping: dict[Any, Any], upto: type
 ) -> tuple[Any, ...] | None:
@@ -371,7 +381,7 @@ def _bfs_upto(
         if getattr(current, "__orig_bases__", None) is None:
             continue
 
-        for base in get_original_bases(current):  # type: ignore[arg-type]
+        for base in _declared_bases(current):
             base_origin = get_origin(base) or base
             resolved = _substitute(base, cur_mapping)
             resolved_origin = get_origin(resolved) or resolved
@@ -404,7 +414,7 @@ def _walk_to_generic_anchor(
     while True:
         if getattr(current, "__orig_bases__", None) is None:
             break
-        for base in get_original_bases(current):  # type: ignore[arg-type]
+        for base in _declared_bases(current):
             base_origin = get_origin(base) or base
             resolved = _substitute(base, mapping)
 

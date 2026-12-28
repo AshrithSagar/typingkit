@@ -822,4 +822,6 @@ class TypedNDArray(  # type: ignore[type-var]
 if not TYPE_CHECKING:
     # beartype can't read np.ndarray with TypeVars for its shape and dtype, and raises
     # on any function that names TypedNDArray. Plain np.ndarray says enough to it.
+    # typingkit needs those to find the shape and dtype, so it reads them from here.
+    TypedNDArray.__runtime_generic_bases__ = TypedNDArray.__orig_bases__
     TypedNDArray.__orig_bases__ = (TypedNDArray.__orig_bases__[0], np.ndarray)
