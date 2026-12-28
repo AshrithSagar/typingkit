@@ -434,9 +434,15 @@ class _Checked(Checked):
             self._read()
         if self.union is None:
             return self
-        fitting = [member for member in self.union if member.accepts(value)]
-        member = fitting[0].member_for(value) if len(fitting) == 1 else None
-        if member is None:
+        fitting = [
+            member.member_for(value) for member in self.union if member.accepts(value)
+        ]
+        if len(fitting) > 1:
+            # An array is Iterable too, but only its own type says what size it has
+            first = [m for m in fitting if m is None or m.parsed or m.items]
+            if len(first) == 1 and first[0] is not None and first[0].parsed:
+                fitting = first
+        if len(fitting) != 1 or (member := fitting[0]) is None:
             return None
         if member.parsed is None or isinstance(member.parsed, _Size):
             # Not only for this one, such as a number for N | float

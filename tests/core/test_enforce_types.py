@@ -8,7 +8,15 @@ What ``enforce_types`` checks, and what it gives to the checker.
 import asyncio
 import inspect
 from collections import deque
-from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Generator,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -52,7 +60,7 @@ from typingkit.core import (
     enforce_types,
 )
 from typingkit.core._enforce import plain_annotation
-from typingkit.numpy import DimensionError, TypedNDArray
+from typingkit.numpy import DimensionError, RankError, TypedNDArray
 from typingkit.numpy._typed._arrays import ArrayCheck, _DTypeT_co, _ShapeT_co
 from typingkit.numpy.dims import Add
 
@@ -716,6 +724,35 @@ class TestInside:
     def test_wrong_items(self) -> None:
         with pytest.raises(AnnotationError, match="`items`"):
             rows(["a"])  # type: ignore[list-item]
+
+    @pytest.mark.parametrize(
+        "annotation",
+        [
+            V[N] | Iterable[V[N]],
+            V[N] | Collection[C.SizedList[N, int]],
+            Iterable[V[N]] | V[N] | None,
+            V[N] | Iterator[V[N]] | Iterable[V[N]],
+        ],
+        ids=str,
+    )
+    def test_array_or_iterable_of_arrays(self, annotation: Any) -> None:
+        def f(a: Any, b: Vector[N]) -> None: ...
+
+        f.__annotations__["a"] = annotation
+        f = enforce_types(f)
+        f(zeros_of(2), zeros_of(2))
+        with pytest.raises(RankError):
+            f(zeros_of(2, 2), zeros_of(2))
+        with pytest.raises(DimensionError):
+            f(zeros_of(3), zeros_of(2))
+
+    def test_list_in_such_a_union(self) -> None:
+        @enforce_types
+        def f(a: Vector[N] | Iterable[Vector[N]]) -> None: ...
+
+        f([zeros_of(2), zeros_of(2)])
+        with pytest.raises(DimensionError, match="item 1"):
+            f([zeros_of(2), zeros_of(3)])
 
     def test_plain_values_of_another_type_in_a_union(self) -> None:
         @enforce_types
