@@ -54,6 +54,7 @@ from typingkit import core
 from typingkit.checkers import ConfigError, Rules
 from typingkit.core import (
     AnnotationError,
+    ItemError,
     LengthError,
     RuntimeGeneric,
     RuntimeOptions,
@@ -82,6 +83,7 @@ ARRAY: Any = np.ndarray | np.generic
 Vector = TypedNDArray[tuple[N]]
 V: Any = Vector
 L: Any = SizedList
+A: Any = TypedNDArray
 
 type Numbers = SizedList[N, int]  # type: ignore[valid-type]
 type Pair[X] = tuple[X, X]
@@ -723,6 +725,165 @@ class Batch(SizedDataclass[N]):
 
 
 B: Any = Batch
+
+
+L2: Any = SizedList[Literal[2], int]
+D2: Any = core.SizedDict[Literal[2], str, int]
+F2: Any = core.SizedFrozenDict[Literal[2], str, int]
+S2: Any = core.SizedSet[Literal[2], int]
+T2: Any = core.SizedTuple[Literal[2], int]
+type Words = list[str] | str
+type Floats = Iterable[float]
+Either = TypeVar("Either", bound=SizedList[Literal[2], int] | list[str])
+
+OK = None  # Accepted
+BY_CHECKER = AnnotationError  # Refused, but not without a checker
+
+K: Any = N
+J: Any = M
+
+# N is 2, from another array
+UNIONS: list[tuple[Any, Any, Any]] = [
+    # A container of typingkit, or a builtin without sizes in it
+    (L2 | list[str], ["a"], OK),
+    (L2 | list[str], [1, 2], OK),
+    (L2 | list[str], [], OK),
+    (L2 | list[str], [1], LengthError),
+    (L2 | list[str], [1, "a"], ItemError),
+    (L2 | list[str], SizedList([1]), LengthError),
+    (L2 | list[str], SizedList(["a"]), OK),  # A list[str] too
+    (L2 | list[str], ("a",), BY_CHECKER),
+    (L2 | list, ["a"], OK),
+    (L2 | Sequence[str], ["a"], OK),
+    (L2 | Sequence[str], ("a",), OK),
+    (L2 | Sequence[str], [1], LengthError),
+    (L2 | Iterable[str], ["a"], OK),
+    (L2 | Iterable[str], [1], LengthError),
+    (L2 | Any, [1], OK),
+    (L2 | None, [1], LengthError),
+    (L2 | Words | None, ["a"], OK),
+    (L2 | Words | None, "a", OK),
+    (L2 | Words | None, None, OK),
+    (L2 | Words | None, [1], LengthError),
+    (Either, ["a"], OK),
+    (Either, [1], LengthError),
+    (L[N, int] | list[str], ["a"], OK),
+    (L[N, int] | list[str], [1, 2], OK),
+    (L[N, int] | list[str], [1], SizeError),
+    (L[N, int] | list[int], [1], OK),
+    (D2 | dict[str, str], {"a": "b"}, OK),
+    (D2 | dict[str, str], {"a": 1}, LengthError),
+    (D2 | Mapping[str, str], {"a": "b"}, OK),
+    (D2 | Mapping[str, str], {"a": 1}, LengthError),
+    (F2 | Mapping[str, str], core.SizedFrozenDict({"a": "b"}), OK),
+    (F2 | dict[str, str], core.SizedFrozenDict({"a": 1}), LengthError),
+    (F2 | list[str], {"a": 1, "b": 2}, OK),
+    (F2 | list[str], {"a": 1}, LengthError),
+    (S2 | set[str], {"a"}, OK),
+    (S2 | set[str], {1}, LengthError),
+    (S2 | Collection[str], {"a"}, OK),
+    (T2 | tuple[str], ("a",), OK),
+    (T2 | tuple[str], (1,), LengthError),
+    (T2 | tuple[str, ...], ("a", "b", "c"), OK),
+    # Or one with sizes in it
+    (L2 | list[L[N, int]], [L([1, 2])], OK),
+    (L2 | list[L[N, int]], [L([1])], SizeError),
+    (L2 | list[L[N, int]], [1, 2], OK),
+    (L2 | list[L[N, int]], [1], LengthError),
+    (L2 | Iterable[V[N]], [zeros_of(2)], OK),
+    (L2 | Iterable[V[N]], [zeros_of(3)], DimensionError),
+    (L[N, int] | list[L[N, int]], [L([1, 2])], OK),
+    (L[N, int] | list[L[N, int]], [L([1])], SizeError),
+    (L[N, int] | list[L[N, int]], [1], SizeError),
+    (L[N, int] | list[L[N, int]], [], OK),
+    (list[V[N]] | list[V[M]], [zeros_of(3)], OK),
+    (list[V[N] | None] | list[int], [None, zeros_of(2)], OK),
+    (list[V[N] | None] | list[int], [None, zeros_of(3)], DimensionError),
+    (list[V[N]] | list[str], ["a"], OK),
+    (list[V[N]] | list[str], [zeros_of(3)], DimensionError),
+    (list[V[N]] | list[str], [1], BY_CHECKER),
+    (D2 | dict[str, L[N, int]], {"a": L([1, 2])}, OK),
+    (D2 | dict[str, L[N, int]], {"a": L([1])}, SizeError),
+    (D2 | dict[str, L[N, int]], {"a": 1}, LengthError),
+    (L2 | L[Literal[3], int], [1, 2, 3], OK),
+    (L2 | L[Literal[3], int], [1], LengthError),
+    # Tuples
+    (tuple[V[N], int] | tuple[str], ("a",), OK),
+    (tuple[V[N], int] | tuple[str], (zeros_of(2), 1), OK),
+    (tuple[V[N], int] | tuple[str], (zeros_of(3), 1), DimensionError),
+    (tuple[V[N], int] | tuple[str], (zeros_of(2),), LengthError),
+    (tuple[V[N], int] | tuple[V[M]], (zeros_of(3),), OK),
+    (tuple[V[N], int] | tuple[V[M]], (zeros_of(3), 1), DimensionError),
+    (tuple[V[N]] | Iterable[V[N]], (zeros_of(2), zeros_of(2)), OK),
+    (tuple[V[N]] | Iterable[V[N]], (zeros_of(3), zeros_of(3)), DimensionError),
+    (tuple[K, K] | tuple[int, int], (2, 3), OK),
+    (tuple[K, K] | tuple[str, str], (2, 3), SizeError),
+    # Arrays, whose own type decides if the other is about items
+    (V[N] | float, zeros_of(2), OK),
+    (V[N] | float, 1.5, OK),
+    (V[N] | float, zeros_of(3), DimensionError),
+    (V[N] | float, np.float64(1.5), OK),
+    (V[N] | list[float], np.float64(1.5), RankError),
+    (V[N] | list[float], [1.5], OK),
+    (V[N] | list[float], zeros_of(3), DimensionError),
+    (V[N] | Iterable[V[N]], zeros_of(2, 2), RankError),
+    (V[N] | Iterable[float], zeros_of(3), DimensionError),
+    (V[N] | Floats, zeros_of(3), DimensionError),
+    (V[N] | Floats, [1.5], OK),
+    (V[N] | Iterable[Any], zeros_of(3), OK),
+    (V[N] | np.ndarray, zeros_of(3), OK),
+    (V[N] | A[tuple[J, K]], zeros_of(2), OK),
+    (V[N] | A[tuple[J, K]], zeros_of(3, 2), OK),
+    (V[N] | A[tuple[J, K]], zeros_of(3, 3), DimensionError),
+    (V[N] | A[tuple[J, K]], zeros_of(1, 1, 2), RankError),
+    (V[N] | L2, zeros_of(3), DimensionError),
+    (V[N] | L2, [1], LengthError),
+    # Dataclasses
+    (B[N] | list[str], Batch(zeros_of(2)), OK),
+    (B[N] | list[str], Batch(zeros_of(3)), SizeError),
+    (B[N] | list[str], ["a"], OK),
+    (B[N] | Batch, Batch(zeros_of(3)), OK),
+    (B[N] | list[B[N]], [Batch(zeros_of(3))], SizeError),
+    # Numbers
+    (N | str, 2, OK),
+    (N | str, 3, SizeError),
+    (N | str, "a", OK),
+    (N | Literal[-1], -1, OK),
+    (N | Literal[-1], 3, SizeError),
+    (N | float, 3, OK),
+    (N | M, 3, OK),
+    (N | tuple[K, K], 3, SizeError),
+    (N | tuple[K, K], (2, 3), SizeError),
+    (N | list[K], [3, 4], OK),
+    (N | L2, [1], LengthError),
+]
+
+
+@pytest.mark.parametrize("checker", [None, "builtin"])
+@pytest.mark.parametrize(("annotation", "value", "error"), UNIONS, ids=str)
+def test_unions(checker: Any, annotation: Any, value: Any, error: Any) -> None:
+    """
+    A value that fits any type in a union is accepted, and sizes are checked if only one
+    can be meant.
+    """
+
+    def f(b: Vector[N], a: Any) -> None: ...
+
+    f.__annotations__["a"] = annotation
+    f = enforce_types(checker=checker)(f)
+    if error is OK or (error is BY_CHECKER and checker is None):
+        f(zeros_of(2), value)
+    else:
+        with pytest.raises(error):
+            f(zeros_of(2), value)
+
+
+def test_unions_do_not_use_up_iterators() -> None:
+    @enforce_types
+    def f(a: Iterable[Vector[N]] | Iterator[int] | SizedList[N, int]) -> Any:
+        return a
+
+    assert list(f(iter([1, 2]))) == [1, 2]
 
 
 @enforce_types

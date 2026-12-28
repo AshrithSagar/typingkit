@@ -61,6 +61,7 @@ from typingkit.core.generics import (
     _runtime_typevar_ctx,
     is_unpacked,
     read_annotations,
+    unwrap_annotation,
 )
 
 __all__ = [
@@ -147,6 +148,7 @@ class _Checked(Checked):
         "is_read",
         "inside",
         "others",
+        "others_of_items",
     )
 
     def __init__(self, annotation: Any, sizes: _Sizes, scope: Scope) -> None:
@@ -161,8 +163,10 @@ class _Checked(Checked):
         self.is_read: bool = False
         # The items of a container, or its keys and values
         self.inside: tuple[_Checked, ...] = ()
-        # The types in a union that aren't checked here, for the checker
+        # The types in a union that aren't checked here, for the checker. Apart are those
+        # about the items of something, such as Iterable[float]
         self.others: tuple[Any, ...] = ()
+        self.others_of_items: tuple[Any, ...] = ()
 
     @property
     @override
@@ -202,13 +206,32 @@ class _Checked(Checked):
         self.is_read = True
 
     def _read_union(self, members: tuple[Any, ...]) -> None:
-        checked = [_Checked(member, self.sizes, self.scope) for member in members]
+        checked = [
+            _Checked(member, self.sizes, self.scope)
+            for member in self._without_unions(members)
+        ]
         self.union: tuple[Checked, ...] | None = tuple(
             member for member in checked if member.is_checkable
         )
-        self.others = tuple(
-            member.plain for member in checked if not member.is_checkable
-        )
+        others = [member.plain for member in checked if not member.is_checkable]
+        self.others = tuple(tp for tp in others if not _is_about_items(tp))
+        self.others_of_items = tuple(tp for tp in others if _is_about_items(tp))
+
+    def _without_unions(self, members: Iterable[Any]) -> Iterable[Any]:
+        """``members``, with those of the unions that aliases and TypeVars stand for."""
+        todo, seen = deque(members), list[Any]()
+        while todo:
+            member = todo.popleft()
+            if member is NoneType or any(member is other for other in seen):
+                continue
+            seen.append(member)
+            tp = unwrap_quoted(member, self.scope)
+            if isinstance(tp, TypeVar) and tp not in self.sizes:
+                tp = unwrap_quoted(resolved_bound(tp, self.scope), self.scope)
+            if is_union_origin(get_origin(tp)):
+                todo.extendleft(reversed(get_args(tp)))
+            else:
+                yield member
 
     def _read_type(self, annotation: Any) -> None:
         args = get_args(annotation)
@@ -231,43 +254,103 @@ class _Checked(Checked):
     def accepts(self, value: Any) -> bool:
         if not self.is_read:
             self._read()
-        if self.union is not None:
-            return any(member.accepts(value) for member in self.union)
-        return super().accepts(value)
+        # The latter for what can be seen as one, such as a dict for a SizedFrozenDict
+        return super().accepts(value) or (
+            self.parsed is not None and DEFAULT_MATCHER.fits(value, self.plain)
+        )
 
     @override
     def member_for(self, value: Any) -> Checked | None:
+        """
+        What to check ``value`` against: the one type in a union that can be meant.
+
+        None if it fits several, or one without sizes. If it fits none, one that it was
+        likely meant for, to say what is wrong.
+        """
         if not self.is_read:
             self._read()
         if self.union is None:
             return self
-        fitting = [
-            member.member_for(value) for member in self.union if member.accepts(value)
-        ]
-        if len(fitting) > 1:
-            # An array is Iterable too, but only its own type says what size it has. Not
-            # so for a plain list, which may be for SizedList or for another member.
-            first = [m for m in fitting if m is None or m.parsed or m.items]
-            if (
-                len(first) == 1
-                and first[0] is not None
-                and _is_of_own_type(first[0], value)
-            ):
-                fitting = first
-        if len(fitting) != 1 or (member := fitting[0]) is None:
+        fitting: list[Any] = [member for member in self.union if member.accepts(value)]
+        if not fitting:
             return None
-        if member.parsed is None or isinstance(member.parsed, _Size):
-            # Not only for this one, such as a number for N | float
-            if any(DEFAULT_MATCHER.fits(value, other) for other in self.others):
-                return None
-        return member
+        others = self.others
+        if any(member.is_array for member in fitting):
+            # It can be iterated over too, but its own type says more about its shape
+            fitting = [member for member in fitting if not member.inside]
+        else:
+            others += self.others_of_items
+        if any(DEFAULT_MATCHER.fits(value, other) for other in others):
+            return None
+        if len(fitting) == 1:
+            return cast(Checked, fitting[0])
+        able = [member for member in fitting if member.may_fit(value)]
+        if able:
+            return cast(Checked, able[0]) if len(able) == 1 else None
+        return cast(Checked, max(fitting, key=lambda member: member.parsed is not None))
+
+    @property
+    def is_array(self) -> bool:
+        return self.parsed is not None and not isinstance(
+            self.parsed, (_Container, _Size)
+        )
+
+    def may_fit(self, value: Any) -> bool:
+        """
+        Whether ``value`` fits by itself, whatever the sizes of other values. True if
+        that can't be told.
+        """
+        if not self.is_checkable or value is None:
+            return DEFAULT_MATCHER.fits(value, self.plain)
+        if not self.is_read:
+            self._read()
+        if self.union is not None:
+            others = self.others + self.others_of_items
+            return any(cast(Any, m).may_fit(value) for m in self.union) or any(
+                DEFAULT_MATCHER.fits(value, other) for other in others
+            )
+        if self.parsed is not None:
+            if not self.accepts(value):
+                return False
+            try:
+                deque(self.parsed.check(value), 0)  # It may check while giving sizes
+            except Exception:  # Any that says what is wrong
+                return False
+            return True
+        items: tuple[Any, ...] = self.items
+        if items:
+            if not isinstance(value, tuple):
+                return False
+            values: tuple[Any, ...] = cast(Any, value)
+            if self.is_homogeneous:
+                return all(map(items[0].may_fit, values))
+            return len(values) == len(items) and all(
+                item.may_fit(each) for item, each in zip(items, values)
+            )
+        inside: Any = self.inside
+        if inside and isinstance(value, _BUILTIN_CONTAINERS):
+            if not isinstance(value, self.origin):
+                return False
+            contents: Any = cast(Any, value)
+            if self.origin not in _MAPPING_TYPES:
+                return all(map(inside[0].may_fit, contents))
+            keys, items_of_keys = inside
+            return all(map(keys.may_fit, contents)) and all(
+                map(items_of_keys.may_fit, contents.values())
+            )
+        return DEFAULT_MATCHER.fits(value, self.plain)
 
 
-def _is_of_own_type(member: Checked, value: Any) -> bool:
-    """Whether ``value`` is an array, or really a container of the type of ``member``."""
-    if isinstance(member.parsed, _Container):
-        return isinstance(value, member.origin)
-    return member.parsed is not None
+# Others may be lazy, or used up by iterating
+_BUILTIN_CONTAINERS = (list, tuple, set, frozenset, deque, dict)
+
+
+def _is_about_items(tp: Any) -> bool:
+    """Whether ``tp`` says of what type the items of a collection are."""
+    tp = unwrap_annotation(tp)
+    return (
+        get_origin(tp) in _COLLECTION_TYPES or get_origin(tp) in _MAPPING_TYPES
+    ) and any(arg is not Any and arg is not object for arg in get_args(tp))
 
 
 class _TypesCall(Call):
