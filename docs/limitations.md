@@ -7,10 +7,15 @@ from typing import Annotated, Any, Literal
 
 import numpy as np
 
-from typingkit.core import SizedList
+from typing_extensions import TypeVar
+
+from typingkit.core import SizedList, enforce_types
 from typingkit.numpy import TypedNDArray
 
+N = TypeVar("N", bound=int, default=int)
+
 Vector3 = TypedNDArray[tuple[Literal[3]]]
+Vector = TypedNDArray[tuple[N]]
 Pair = SizedList[Literal[2], int]
 ```
 
@@ -40,7 +45,7 @@ Point(np.ones(4))  # Raises: DimensionError
 Arrays are checked when they are made.
 Slices, views and the results of NumPy functions are not, and can have any shape.
 They may also be plain arrays.
-Wrap the result, or return it from a function with `@enforce_shapes`:
+Wrap the result, or return it from a function with `@enforce_types`:
 
 ```python
 v = Vector3(np.ones(3))
@@ -68,6 +73,53 @@ Calling the method of the builtin class goes around the checks, as in `list.appe
 `SizedList[int, list[int]]` checks every item of each list.
 Iterators, and classes other than the builtin containers, are only checked to be of the right class.
 What can't be told at runtime is accepted, such as whether an object fits a `Protocol` without `@runtime_checkable`.
+
+The same goes for an item type that isn't a type, as in `SizedList[int, "int"]`.
+
+### Names that don't exist at runtime
+
+`enforce_types` reads the annotations on the first call.
+It raises a `NameError` if one of them isn't there, such as a class that is imported under `if TYPE_CHECKING`.
+In a `TypedDict`, such a name turns off the checks of its keys and values instead.
+
+With `from __future__ import annotations`, or an annotation in quotes, the type parameters of the class around a method can't be found either:
+
+```python
+class Model[T: int]:
+    @enforce_types
+    def fit(self, x: "TypedNDArray[tuple[T]]") -> None: ...
+
+Model().fit(np.ones(3))  # Raises: NameError
+```
+
+Leave out the import and the quotes, or use a `TypeVar`.
+
+### What `enforce_types` doesn't check
+
+It checks what a function is given and returns, but not:
+
+- The items of iterators and generators, as looking at them would use them up.
+- The result of a function whose decorator returns something else, such as `@contextmanager`.
+- Sizes in a tuple of varying length, as in `tuple[Vector[N], *tuple[int, ...]]`.
+- Whether an `int` is the size in `Add[N, Literal[1]]` or `AtMost[Literal[3]]`.
+  A parameter with such an annotation takes any `int`.
+- `SizedSequence` and `SizedMapping`, which are for type checkers.
+- The sizes of arrays and containers inside a `TypedDict`.
+  A plain array is refused there, so make it a `TypedNDArray`.
+- A recursive type alias below its first level, if it is written as a string or has types of typingkit in it.
+  Sizes are still compared at any depth in the latter.
+
+```python
+@enforce_types
+def first(values: tuple[Vector[N], *tuple[int, ...]], other: Vector[N]) -> None: ...
+
+first((np.ones(2), 1), np.ones(3))  # Passes, though N is 2 and 3
+```
+
+### `@beartype` doesn't check shapes
+
+`@beartype` by itself only checks that a value is a `TypedNDArray`, and not its shape or dtype.
+Use [`enforce_types(checker="beartype")`](checking-functions.md#choosing-a-checker) for both.
 
 ## In type checkers
 

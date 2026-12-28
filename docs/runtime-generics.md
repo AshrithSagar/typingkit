@@ -147,3 +147,4 @@ From strongest to weakest, options come from:
 
 - [Limitations](limitations.md) lists what isn't checked.
 - [Arrays](arrays.md) and [Containers](containers.md) cover what is built on this.
+- [Checking functions](checking-functions.md#in-methods) shows how the methods of such a class are checked.

@@ -10,7 +10,7 @@ import numpy as np
 import torch
 from typing_extensions import TypeVar
 
-from typingkit.torch import TypedTensor, enforce_shapes
+from typingkit.torch import TypedTensor, enforce_types
 
 M = TypeVar("M", bound=int, default=int)
 N = TypeVar("N", bound=int, default=int)
@@ -41,11 +41,11 @@ Use `torch.Tensor` for that.
 
 ## Functions and dataclasses
 
-`enforce_shapes` and `SizedDataclass` work as they do for NumPy, and can mix all of these:
+[`enforce_types`](checking-functions.md) and `SizedDataclass` work as they do for NumPy, and can mix all of these:
 
 ```python
 class Linear(torch.nn.Module):
-    @enforce_shapes
+    @enforce_types
     def forward(
         self, x: TypedTensor[tuple[N]], weights: TypedTensor[tuple[M, N]]
     ) -> TypedTensor[tuple[M]]:
@@ -113,7 +113,23 @@ Under `jax.jit`, the check runs while JAX traces the function, which is once for
 The compiled function has no trace of it.
 Under `jax.vmap`, it sees the shape of one example.
 
+`jax.jit` also traces plain numbers, so a function inside of it doesn't get a `float`:
+
+```python
+from typingkit.jax import enforce_types
+
+@jax.jit
+@enforce_types
+def scale(x: TypedArray[tuple[N]], by: float) -> TypedArray[tuple[N]]:
+    return x * by
+
+scale(jnp.ones(3), 2.0)  # Raises: AnnotationError
+```
+
+Put `@enforce_types` above `@jax.jit` instead, which checks each call.
+Or annotate the number as a `jax.Array`, or use `checker=None`.
+
 ## What doesn't work
 
 - `torch.compile` runs the check, but outside of the compiled code, so `fullgraph=True` raises an error.
-  Check the tensors around the compiled function instead, as in `enforce_shapes(torch.compile(f, fullgraph=True))`.
+  Check the tensors around the compiled function instead, as in `enforce_types(torch.compile(f, fullgraph=True))`.

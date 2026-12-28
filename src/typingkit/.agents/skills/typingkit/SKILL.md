@@ -1,6 +1,6 @@
 ---
 name: typingkit
-description: Write Python code with typingkit, which checks NumPy array shapes and dtypes, and container lengths and item types, at runtime from type hints. Use when code imports typingkit, or when adding shape-typed arrays or fixed-length containers to a project that has it.
+description: Write Python code with typingkit, which checks NumPy array shapes and dtypes, container lengths and item types, and the arguments of functions, at runtime from type hints. Use when code imports typingkit, or when adding shape-typed arrays or fixed-length containers to a project that has it.
 ---
 
 # Using typingkit
@@ -15,7 +15,7 @@ import numpy as np
 from typing_extensions import TypeVar
 
 from typingkit.core import AtLeast, SizedDataclass, SizedList, SizedTuple
-from typingkit.numpy import TypedNDArray, enforce_shapes
+from typingkit.numpy import TypedNDArray, enforce_types
 
 # Sizes are TypeVars, always with this bound and default
 N = TypeVar("N", bound=int, default=int)
@@ -28,7 +28,7 @@ M = TypeVar("M", bound=int, default=int)
 | --------------------------------------------- | ------------------------------------------------------- |
 | An array with a known shape                   | `TypedNDArray[tuple[N, Literal[3]]]`                    |
 | Its dtype too                                 | `TypedNDArray[tuple[N], np.dtype[np.float64]]`          |
-| Arguments of a function that share a size     | `@enforce_shapes`                                       |
+| Arguments and results of a function           | `@enforce_types`                                        |
 | Fields of a dataclass that share a size       | `SizedDataclass[N]`                                     |
 | A list, dict, set or deque with checks        | `SizedList`, `SizedDict`, `SizedSet`, `SizedDeque`      |
 | The same, but immutable                       | `SizedTuple`, `SizedFrozenDict`, `SizedFrozenSet`       |
@@ -45,7 +45,7 @@ points = Points(np.zeros((5, 2)))  # Passes
 Points(np.zeros((5, 3)))  # Raises: ShapeError
 
 
-@enforce_shapes
+@enforce_types
 def matvec(
     a: TypedNDArray[tuple[M, N]], x: TypedNDArray[tuple[N]]
 ) -> TypedNDArray[tuple[M]]:
@@ -57,13 +57,35 @@ matvec(a, TypedNDArray(np.ones(3)))  # Passes
 matvec(a, TypedNDArray(np.ones(4)))  # Raises: DimensionError
 ```
 
-`@enforce_shapes` also checks dtypes, `Sized` containers, dataclasses, tuples of these, and `X | None`, in parameters and return values.
 Use `np.dtype[np.floating]` or `np.dtype[np.integer]` to accept any float or integer.
 
 For PyTorch and JAX, use `TypedTensor` from `typingkit.torch` and `TypedArray` from `typingkit.jax` in the same way.
 They check a tensor and return that same object.
 Type checkers follow shapes through operations on them, as they do for `TypedNDArray`.
 Dtypes are NumPy's: `np.dtype[np.float32]` for `torch.float32`.
+
+## Functions
+
+`@enforce_types` checks every annotation, of parameters and the result:
+
+```python
+@enforce_types
+def zeros(n: N, name: str) -> TypedNDArray[tuple[N]]:
+    return TypedNDArray(np.zeros(n))
+
+
+zeros(3, "a")  # Passes
+zeros(3, 4)  # Raises: AnnotationError
+```
+
+- Sizes with the same TypeVar have to agree, in arrays, `Sized` containers and dataclasses, also inside a `list`, `tuple` or `dict`.
+  `n: N` has to be the size `N` too.
+- In a method, the TypeVars of the class keep their sizes for the instance.
+- To check a class, decorate its methods.
+- `checker` says what checks the types that aren't typingkit's: `"builtin"`, `"beartype"`, `"typeguard"`, a function, or `None` for nothing.
+  `rules=Rules(bool_as_int=False)`, from `typingkit.checkers`, says what it accepts.
+- For a whole project, set these under `[tool.typingkit]` in `pyproject.toml`.
+  A published library has to call `typingkit.checkers.configure(__name__, checker=...)` in its `__init__.py` instead.
 
 ## Containers
 
@@ -99,7 +121,7 @@ Batch(TypedNDArray(np.zeros((4, 2))), TypedNDArray(np.zeros(5)))  # Raises: Size
 - Sizes are types, not numbers: write `tuple[Literal[3]]`, not `tuple[3]`.
 - Type checkers know the shape after operators, `T`, `@` and reductions such as `sum(axis=0)`.
   They don't after functions such as `np.exp`, or `reshape`, so wrap those results in the type you expect.
-- Results of NumPy operations aren't checked at runtime, unless wrapped or returned from an `@enforce_shapes` function.
+- Results of NumPy operations aren't checked at runtime, unless wrapped or returned from an `@enforce_types` function.
 - A class of your own that extends `RuntimeGeneric` is checked when subscripted, as in `Curve[int](...)`.
   A bare `Curve2D(...)` is checked only if it fixes a type argument, as in `class Curve2D(Curve[Literal[2]])`.
 - `SizedDataclass` needs the `@dataclass` decorator.
@@ -110,9 +132,12 @@ Batch(TypedNDArray(np.zeros((4, 2))), TypedNDArray(np.zeros(5)))  # Raises: Size
 - `TypedList` and `TypedDict` were the names of `SizedList` and `SizedDict` before 0.3.0.
   They are gone now.
   Don't use them.
+- `enforce_shapes` is deprecated.
+  Use `enforce_types`, or `enforce_types(checker=None)` to check only arrays, `Sized` containers and sizes.
+- Under `jax.jit`, numbers are tracers, so put `@enforce_types` above `@jax.jit`.
 - Checks cost time.
   In a hot loop, use plain arrays, or `with RuntimeOptions.scoped(validate=False):`.
 
-Errors come from `typingkit.core` (`LengthError`, `ItemError`, `SizeError`) and `typingkit.numpy` (`ShapeError`, `RankError`, `DimensionError`, `DTypeError`).
+Errors come from `typingkit.core` (`LengthError`, `ItemError`, `SizeError`, `AnnotationError`) and `typingkit.numpy` (`ShapeError`, `RankError`, `DimensionError`, `DTypeError`).
 
 See the [full guide](https://ashrithsagar.github.io/typingkit/) for more.

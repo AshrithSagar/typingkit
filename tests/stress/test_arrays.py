@@ -18,7 +18,7 @@ from hypothesis.extra import numpy as hnp
 from typing_extensions import TypeVar
 
 from typingkit.core import AtLeast, AtMost, Between, SizedDataclass, SizeError
-from typingkit.numpy import DimensionError, RankError, TypedNDArray, enforce_shapes
+from typingkit.numpy import DimensionError, RankError, TypedNDArray, enforce_types
 from typingkit.numpy.dims import Add, Mul, Sub
 
 A: Any = TypedNDArray
@@ -115,7 +115,7 @@ def test_arrays_that_share_sizes(
     namespace: dict[str, Any] = {}
     exec(f"def f({names}): pass", namespace)
     namespace["f"].__annotations__.update(annotations)
-    f = enforce_shapes(namespace["f"])
+    f = enforce_types(namespace["f"])
     assert passes(lambda: f(*arrays)) == fits
 
     # As the fields of a dataclass
@@ -134,7 +134,7 @@ def test_arrays_that_share_sizes(
         return tuple(arrays)
 
     g.__annotations__["return"] = tuple[tuple(annotations.values())]
-    assert passes(enforce_shapes(g)) == fits
+    assert passes(enforce_types(g)) == fits
 
 
 UNARY: list[Callable[[Any], Any]] = [

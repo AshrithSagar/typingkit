@@ -24,7 +24,7 @@ from typingkit.core import (
     _binding,
 )
 from typingkit.core._binding import Checked, Function, with_checks
-from typingkit.numpy import DimensionError, TypedNDArray, enforce_shapes
+from typingkit.numpy import DimensionError, TypedNDArray, enforce_types
 from typingkit.numpy._typed import context
 from typingkit.numpy.dims import Add
 
@@ -148,7 +148,7 @@ def test_reader_is_registered_once() -> None:
     importlib.reload(context)
     assert len(_binding._readers) == before
 
-    @enforce_shapes
+    @enforce_types
     def f(a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]]) -> None: ...
 
     f(A(np.ones(2)), A(np.ones(2)))

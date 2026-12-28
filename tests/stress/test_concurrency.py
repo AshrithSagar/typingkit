@@ -17,7 +17,7 @@ import pytest
 from typing_extensions import TypeVar
 
 from typingkit.core import LengthError, RuntimeGeneric, RuntimeOptions, SizedList
-from typingkit.numpy import DimensionError, TypedNDArray, enforce_shapes
+from typingkit.numpy import DimensionError, TypedNDArray, enforce_types
 
 N = TypeVar("N", bound=int, default=int)
 THREADS = 16
@@ -72,7 +72,7 @@ def test_first_use_of_an_alias_and_a_function() -> None:
     for size in range(1, 51):
         alias = A[tuple[Literal[size]]]
 
-        @enforce_shapes
+        @enforce_types
         def f(a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]]) -> None: ...
 
         def work(index: int, size: int = size, alias: Any = alias, f: Any = f) -> bool:
@@ -93,7 +93,7 @@ def test_first_use_of_an_alias_and_a_function() -> None:
         assert in_threads(work) == [i % 2 == 0 for i in range(THREADS)]
 
 
-@enforce_shapes
+@enforce_types
 def recurse(a: TypedNDArray[tuple[N]], depth: int) -> TypedNDArray[tuple[N]]:
     A[tuple[N]](np.empty(len(a)))
     if depth:
@@ -102,7 +102,7 @@ def recurse(a: TypedNDArray[tuple[N]], depth: int) -> TypedNDArray[tuple[N]]:
     return a
 
 
-@enforce_shapes
+@enforce_types
 def wrong_result(size: int) -> TypedNDArray[tuple[Literal[99]]]:
     return A(np.empty(size))
 
@@ -131,7 +131,7 @@ def test_options_in_threads() -> None:
 
 
 def test_async_tasks() -> None:
-    @enforce_shapes
+    @enforce_types
     async def f(a: TypedNDArray[tuple[N]], depth: int) -> TypedNDArray[tuple[N]]:
         await asyncio.sleep(0)
         A[tuple[N]](np.empty(len(a)))
@@ -160,7 +160,7 @@ def test_async_tasks() -> None:
 
 def test_an_instance_shared_by_threads_keeps_one_size() -> None:
     class Model(RuntimeGeneric[N]):
-        @enforce_shapes
+        @enforce_types
         def fit(self, a: TypedNDArray[tuple[N]]) -> int:
             return len(a)
 

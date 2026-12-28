@@ -58,7 +58,7 @@ SizedList[Triple, Name](["a"])  # Raises: LengthError
 TypedNDArray[tuple[Triple]](np.zeros(4))  # Raises: DimensionError
 ```
 
-A `type` alias of a whole class works as an annotation, such as in `enforce_shapes`, but can't be called.
+A `type` alias of a whole class works as an annotation, such as in a function under `enforce_types`, but can't be called.
 To call it, make it with a plain assignment, as in `Vector = TypedNDArray[tuple[N]]`.
 
 ## Changing a container
@@ -161,7 +161,7 @@ with RuntimeOptions.scoped(validate=False):  # For everything
 
 ## What checks cost
 
-A check adds a few microseconds to creating an array or a small container, or to calling a function under `enforce_shapes`.
+A check adds a few microseconds to creating an array or a small container, and about 5 to 15 to calling a function under `enforce_types`.
 For arrays it doesn't depend on their size.
 Containers take longer with more items, mostly for nested ones such as `list[int]`.
 

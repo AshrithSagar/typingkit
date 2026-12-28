@@ -3,7 +3,7 @@
 Instructions for coding agents that change this repository.
 To write code that uses typingkit, read the [skill](src/typingkit/.agents/skills/typingkit/SKILL.md) or the [docs](docs/index.md) instead.
 
-typingkit checks generic types at runtime: array shapes and dtypes, and the length and items of containers.
+typingkit checks generic types at runtime: array shapes and dtypes, the length and items of containers, and the annotations of functions.
 The same annotations also work in static type checkers.
 
 ## Commands
@@ -63,35 +63,38 @@ uv run --with torch --with jax basedpyright --warnings src tests/other_libraries
 
 ## Where things are
 
-| Path                                       | Contents                                                                    |
-| ------------------------------------------ | --------------------------------------------------------------------------- |
-| `src/typingkit/core/generics.py`           | `RuntimeGeneric`, which everything else builds on                           |
-| `src/typingkit/core/_options.py`           | `RuntimeOptions` and `scoped()`                                             |
-| `src/typingkit/core/_binding.py`           | Reads the annotations of functions, and binds the sizes in calls            |
-| `src/typingkit/core/_dimexpr.py`           | Dimension operators, and how they are evaluated                             |
-| `src/typingkit/core/_sizes.py`             | The sizes in effect while a checked function runs                           |
-| `src/typingkit/core/`                      | The `Sized` containers, one file each, and their shared `_` modules         |
-| `src/typingkit/checkers/`                  | The checkers that can check values, and the rules they follow               |
-| `src/typingkit/numpy/_typed/`              | `TypedNDArray`, `enforce_shapes`, and how arrays are read for `_binding.py` |
-| `src/typingkit/numpy/_typed/_static.pyi`   | What type checkers see for operations on arrays                             |
-| `src/typingkit/numpy/_typed/_static_*.pyi` | The same for PyTorch and JAX. Change the rules in all of them               |
-| `src/typingkit/torch.py`, `jax.py`         | Checks for tensors of other libraries. They share `numpy/_typed/_arrays.py` |
-| `src/typingkit/numpy/dims.py`              | The public dimension operators                                              |
-| `src/typingkit/_compat.py`                 | Differences between Python versions                                         |
-| `docs/`, `zensical.toml`                   | The docs site. `docs/reference/` lists each public name                     |
-| `src/typingkit/mypy_plugin.py`             | Experimental. Don't extend it, or make features depend on it                |
+| Path                                       | Contents                                                                                   |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| `src/typingkit/core/generics.py`           | `RuntimeGeneric`, which everything else builds on                                          |
+| `src/typingkit/core/_options.py`           | `RuntimeOptions` and `scoped()`                                                            |
+| `src/typingkit/core/_binding.py`           | Reads the annotations of functions, and binds the sizes in calls                           |
+| `src/typingkit/core/_enforce.py`           | `enforce_types`, and what it gives to the checker                                          |
+| `src/typingkit/core/_plain.py`             | Replaces typingkit's own types in an annotation, for the checker                           |
+| `src/typingkit/core/_matching.py`          | The builtin checker: whether a value fits a type                                           |
+| `src/typingkit/core/_dimexpr.py`           | Dimension operators, and how they are evaluated                                            |
+| `src/typingkit/core/_sizes.py`             | The sizes in effect while a checked function runs                                          |
+| `src/typingkit/core/`                      | The `Sized` containers, one file each, and their shared `_` modules                        |
+| `src/typingkit/checkers/`                  | The checkers that can check values, and the rules they follow                              |
+| `src/typingkit/numpy/_typed/`              | `TypedNDArray`, the deprecated `enforce_shapes`, and how arrays are read for `_binding.py` |
+| `src/typingkit/numpy/_typed/_static.pyi`   | What type checkers see for operations on arrays                                            |
+| `src/typingkit/numpy/_typed/_static_*.pyi` | The same for PyTorch and JAX. Change the rules in all of them                              |
+| `src/typingkit/torch.py`, `jax.py`         | Checks for tensors of other libraries. They share `numpy/_typed/_arrays.py`                |
+| `src/typingkit/numpy/dims.py`              | The public dimension operators                                                             |
+| `src/typingkit/_compat.py`                 | Differences between Python versions                                                        |
+| `docs/`, `zensical.toml`                   | The docs site. `docs/reference/` lists each public name                                    |
+| `src/typingkit/mypy_plugin.py`             | Experimental. Don't extend it, or make features depend on it                               |
 
 The tests have a folder for each part, and a file for each topic:
 
-| Path                     | Contents                                                          |
-| ------------------------ | ----------------------------------------------------------------- |
-| `tests/core/`            | `RuntimeGeneric`, options, annotations and the `Sized` containers |
-| `tests/arrays/`          | `TypedNDArray`, `enforce_shapes` and dimension operators          |
-| `tests/checkers/`        | The checkers and their rules                                      |
-| `tests/other_libraries/` | PyTorch and JAX                                                   |
-| `tests/stress/`          | Random operations, threads, memory and limits                     |
-| `tests/mypy_plugin/`     | The mypy plugin. Not part of pytest                               |
-| `tests/*.py`             | The package as a whole: examples in the docs, and public names    |
+| Path                     | Contents                                                                           |
+| ------------------------ | ---------------------------------------------------------------------------------- |
+| `tests/core/`            | `RuntimeGeneric`, options, annotations, `enforce_types` and the `Sized` containers |
+| `tests/arrays/`          | `TypedNDArray`, `enforce_shapes` and dimension operators                           |
+| `tests/checkers/`        | The checkers, their rules and settings                                             |
+| `tests/other_libraries/` | PyTorch and JAX                                                                    |
+| `tests/stress/`          | Random operations, threads, memory and limits                                      |
+| `tests/mypy_plugin/`     | The mypy plugin. Not part of pytest                                                |
+| `tests/*.py`             | The package as a whole: examples in the docs, and public names                     |
 
 Add a test to the file of its topic, or a case to a table there, rather than a new file for each change.
 
@@ -109,7 +112,7 @@ To add a check, override that method, not `__runtime_generic_post_init__`.
 - Arrays behave like NumPy arrays, and containers like the builtins they extend.
   A check may refuse a value when it is made, or a change to a container.
   Everything else has to give the same result as without typingkit, which `tests/arrays/test_numpy_compat.py` checks for arrays.
-- Export public names in `__all__` of `typingkit.core` or `typingkit.numpy`.
+- Export public names in `__all__` of `typingkit.core`, `typingkit.checkers` or `typingkit.numpy`.
   Everything else is private.
   Add them to `docs/reference/` too, which shows their docstrings as Markdown.
 - Checks must respect `RuntimeOptions`, including `scoped()`.

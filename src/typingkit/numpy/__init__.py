@@ -11,8 +11,9 @@ except ModuleNotFoundError as error:
     error.add_note('Install NumPy with: pip install "typingkit[numpy]"')
     raise
 
+from typingkit.core import enforce_types
 from typingkit.numpy import dims
-from typingkit.numpy._typed import TypedNDArray, enforce_shapes
+from typingkit.numpy._typed import TypedNDArray, enforce_shapes  # pyright: ignore[reportDeprecated]
 from typingkit.numpy._typed.factory import Shaped
 from typingkit.numpy._typed.ndarray import (
     DimensionError,
@@ -25,6 +26,7 @@ from typingkit.numpy._typed.ndarray import (
 __all__ = [
     "numpy",
     "TypedNDArray",
+    "enforce_types",
     "enforce_shapes",
     "Shaped",
     "dims",

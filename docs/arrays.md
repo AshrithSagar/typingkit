@@ -11,7 +11,7 @@ import numpy.typing as npt
 from typing_extensions import TypeVar  # or from typing, on Python 3.13+
 
 from typingkit.core import RuntimeGeneric
-from typingkit.numpy import TypedNDArray, enforce_shapes
+from typingkit.numpy import TypedNDArray, enforce_types
 ```
 
 ## Basic usage
@@ -86,10 +86,10 @@ To write checks of your own, see [Runtime generics](runtime-generics.md).
 
 ## Functions that check shapes
 
-`enforce_shapes` checks that sizes agree between the arguments and the result of a function.
+`enforce_types` checks that sizes agree between the arguments and the result of a function:
 
 ```python
-@enforce_shapes
+@enforce_types
 def multiply(matrix: Matrix[M, N], vector: Vector[N]) -> Vector[M]:
     return Vector[M](matrix @ vector)
 
@@ -99,51 +99,8 @@ multiply(matrix, Vector(np.ones(3)))  # Passes: M is 2, and N is 3
 multiply(matrix, Vector(np.ones(4)))  # Raises: DimensionError, as N is 3 already
 ```
 
-Inside the function, `M` and `N` stand for these sizes.
-A bare `Vector` has size `N` there, as that is how the alias is written, so the result needs `Vector[M]`.
-
-### What `enforce_shapes` checks
-
-It checks parameters and return values annotated with an array, a `Sized` container or a `SizedDataclass`, or with one of these or `None`.
-TypeVars have to be the same size in all of them, and dtypes and item types are checked too.
-
-```python
-from typingkit.core import SizedList
-
-@enforce_shapes
-def score(
-    points: TypedNDArray[tuple[N, Literal[2]], np.dtype[np.floating]],
-    names: SizedList[N, str],
-    weights: Vector[N] | None = None,
-) -> None: ...
-
-points = TypedNDArray(np.zeros((2, 2)))
-
-score(points, SizedList(["a", "b"]))  # Passes
-score(points, SizedList(["a"]))  # Raises: SizeError
-score(points, SizedList(["a", "b"]), Vector(np.zeros(3)))  # Raises: DimensionError
-score(TypedNDArray(np.zeros((2, 2), int)), SizedList(["a", "b"]))  # Raises: DTypeError
-```
-
-- In a method, the TypeVars of the class keep their sizes between calls on the same instance.
-  Other TypeVars, and those of a plain function, are bound anew in each call.
-- An `async` function is checked when it is awaited.
-- An annotation on `*args` or `**kwargs` describes each of those arguments.
-- A value in a union is checked against the type that it is of.
-  It isn't checked if several fit, such as in a union of two arrays.
-- A value of another type, such as a list where an array is expected, isn't checked.
-- Checking takes a few microseconds per call.
-  Turn it off with `RuntimeOptions.scoped(validate=False)`.
-
-Arrays and containers in a tuple are checked too, such as when a function returns several:
-
-```python
-@enforce_shapes
-def split(matrix: Matrix[M, N]) -> tuple[Vector[M], Vector[N]]:
-    return Vector[M](matrix[:, 0]), TypedNDArray(matrix[:, 0])  # The second should be a row
-
-split(Matrix(np.zeros((2, 3))))  # Raises: DimensionError
-```
+It checks every other annotation too.
+See [Checking functions](checking-functions.md).
 
 ## Abstract dtypes
 
@@ -174,7 +131,7 @@ Padded(np.zeros(3))  # Fails: expected 5
 With a TypeVar, they are checked once its size is known:
 
 ```python
-@enforce_shapes
+@enforce_types
 def edges(centres: Vector[N]) -> TypedNDArray[tuple[Add[N, Literal[1]]]]:
     return TypedNDArray(np.zeros(len(centres) + 2))  # One too many
 

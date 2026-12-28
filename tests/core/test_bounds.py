@@ -22,7 +22,7 @@ from typingkit.core import (
     SizedList,
 )
 from typingkit.core.generics import satisfies_bound
-from typingkit.numpy import DimensionError, DTypeError, TypedNDArray, enforce_shapes
+from typingkit.numpy import DimensionError, DTypeError, TypedNDArray, enforce_types
 from typingkit.numpy.dims import Add
 
 # Type checkers report these too, which is not what is tested
@@ -156,10 +156,10 @@ class TestUnboundTypeVars:
             with pytest.raises(DTypeError):
                 A[tuple[int], dtype](np.ones(3, bool))
 
-    def test_dtype_in_enforce_shapes(self) -> None:
+    def test_dtype_in_enforce_types(self) -> None:
         def f[F: np.floating](a: TypedNDArray[tuple[int], np.dtype[F]]) -> None: ...
 
-        f = enforce_shapes(f)
+        f = enforce_types(f)
         f(A(np.ones(3)))
         with pytest.raises(DTypeError):
             f(A(np.ones(3, int)))

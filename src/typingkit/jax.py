@@ -36,7 +36,8 @@ from typingkit.numpy import (
     NDArrayOptions,
     RankError,
     ShapeError,
-    enforce_shapes,
+    enforce_shapes,  # pyright: ignore[reportDeprecated]
+    enforce_types,
 )
 from typingkit.numpy._typed._arrays import (
     ArrayCheck,
@@ -47,6 +48,7 @@ from typingkit.numpy._typed._arrays import (
 
 __all__ = [
     "TypedArray",
+    "enforce_types",
     "enforce_shapes",
     "NDArrayOptions",
     "ShapeError",

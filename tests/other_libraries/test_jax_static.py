@@ -37,7 +37,7 @@ else:
         return value
 
 
-from typingkit.jax import TypedArray, enforce_shapes
+from typingkit.jax import TypedArray, enforce_types
 
 F32: TypeAlias = np.dtype[np.float32]
 F16: TypeAlias = np.dtype[np.float16]
@@ -272,7 +272,7 @@ def test_dtypes() -> None:
 
 
 def test_typevars() -> None:
-    @enforce_shapes
+    @enforce_types
     def attention[Q: int, K: int, D: int, V: int](
         queries: TypedArray[tuple[Q, D], F32],
         keys: TypedArray[tuple[K, D], F32],

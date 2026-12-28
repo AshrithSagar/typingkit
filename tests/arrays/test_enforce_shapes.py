@@ -2,7 +2,7 @@
 Enforce shapes tests
 =======
 What ``enforce_shapes`` checks, and when. ``enforce_types`` has to check the same, so
-each test runs with both.
+each test is written for that one, and runs with both.
 """
 # tests/arrays/test_enforce_shapes.py
 
@@ -52,12 +52,17 @@ M = TypeVar("M", bound=int, default=int)
 N = TypeVar("N", bound=int, default=int)
 A: Any = TypedNDArray
 
+# The warning has a test of its own
+pytestmark = pytest.mark.filterwarnings("ignore:Use enforce_types instead")
+
 
 def decorated(owner: Any) -> Iterator[tuple[Any, str, Any]]:
-    """The functions under ``enforce_shapes`` in this module, and in its classes."""
+    """The functions under ``enforce_types`` in this module, and in its classes."""
     for name, value in list(vars(owner).items()):
         function = getattr(value, "__func__", value)  # That of a staticmethod
-        if isinstance(value, type) and value.__module__ == __name__:
+        if getattr(value, "__module__", None) != __name__:
+            continue  # Imported
+        if isinstance(value, type):
             yield from decorated(value)
         elif isinstance(function, FunctionType) and hasattr(function, "__wrapped__"):
             yield owner, name, value
@@ -65,35 +70,49 @@ def decorated(owner: Any) -> Iterator[tuple[Any, str, Any]]:
 
 @pytest.fixture(autouse=True, params=["enforce_shapes", "enforce_types"])
 def decorator(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Runs each test again with ``enforce_types`` in place of ``enforce_shapes``."""
-    if request.param == "enforce_shapes":
+    """Runs each test again with ``enforce_shapes`` in place of ``enforce_types``."""
+    if request.param == "enforce_types":
+        stricter = request.node.get_closest_marker("stricter")
+        if stricter is not None:
+            (reason,) = stricter.args
+            request.node.add_marker(
+                pytest.mark.xfail(raises=AnnotationError, strict=True, reason=reason)
+            )
         return
     module = sys.modules[__name__]
     for owner, name, value in decorated(module):
         function = getattr(value, "__func__", value)
-        replaced: Any = enforce_types(function.__wrapped__)
+        replaced: Any = enforce_shapes(function.__wrapped__)
         if isinstance(value, staticmethod):
             replaced = staticmethod(replaced)
         monkeypatch.setattr(owner, name, replaced)
-    monkeypatch.setattr(module, "enforce_shapes", enforce_types)
-    stricter = request.node.get_closest_marker("stricter")
-    if stricter is not None:
-        (reason,) = stricter.args
-        request.node.add_marker(
-            pytest.mark.xfail(raises=AnnotationError, strict=True, reason=reason)
-        )
+    monkeypatch.setattr(module, "enforce_types", enforce_shapes)
+
+
+def test_is_deprecated() -> None:
+    with pytest.warns(DeprecationWarning) as caught:
+
+        @enforce_shapes
+        def f(a: TypedNDArray[tuple[N]]) -> None: ...
+
+    (warning,) = caught
+    message = "Use enforce_types instead. It will be removed in 0.6.0."
+    assert str(warning.message) == message
+    function: Any = f
+    line = function.__wrapped__.__code__.co_firstlineno  # That of the decorator
+    assert (warning.filename, warning.lineno) == (__file__, line)
 
 
 def zeros(*shape: int) -> TypedNDArray[Any, Any]:
     return TypedNDArray(np.zeros(shape))
 
 
-@enforce_shapes
+@enforce_types
 def add(a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]]) -> str:
     return "called"
 
 
-@enforce_shapes
+@enforce_types
 def grow(a: TypedNDArray[tuple[N]]) -> TypedNDArray[tuple[N]]:
     return zeros(a.shape[0] + 1)
 
@@ -114,7 +133,7 @@ class TestArrays:
             return zeros(returned)
 
         f.__annotations__["a"] = f.__annotations__["return"] = A[tuple[size]]
-        f = enforce_shapes(f)
+        f = enforce_types(f)
         assert f(zeros(good), good).shape == (good,)
         with pytest.raises(DimensionError, match="parameter `a`"):
             f(zeros(bad), good)
@@ -137,7 +156,7 @@ class TestArrays:
 
     @pytest.mark.parametrize("size", [0, 3])
     def test_arrays_made_in_the_function(self, size: int) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(a: TypedNDArray[tuple[N]], size: int) -> None:
             TypedNDArray[tuple[N]](np.zeros(size))
 
@@ -173,11 +192,11 @@ class TestNestedCalls:
     """Each call has sizes of its own, even if it uses the same TypeVar."""
 
     def test_return_value_of_inner_call(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def inner(a: TypedNDArray[tuple[N]]) -> TypedNDArray[tuple[N]]:
             return a
 
-        @enforce_shapes
+        @enforce_types
         def outer(a: TypedNDArray[tuple[N]]) -> TypedNDArray[tuple[N]]:
             assert inner(zeros(5)).shape == (5,)
             return a
@@ -185,7 +204,7 @@ class TestNestedCalls:
         assert outer(zeros(3)).shape == (3,)
 
     def test_outer_sizes_hold_after_inner_call(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def outer(a: TypedNDArray[tuple[N]]) -> TypedNDArray[tuple[N]]:
             add(zeros(5), zeros(5))
             return zeros(5)
@@ -196,7 +215,7 @@ class TestNestedCalls:
 
 class TestDType:
     @staticmethod
-    @enforce_shapes
+    @enforce_types
     def halve(
         a: TypedNDArray[tuple[N], np.dtype[np.floating]],
     ) -> TypedNDArray[tuple[N], np.dtype[np.float64]]:
@@ -214,7 +233,7 @@ class TestDType:
         assert info.value.__notes__ == ["In halve(...), return value"]
 
     def test_plain_numpy_annotation(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(a: np.ndarray[tuple[N], np.dtype[np.int64]]) -> None: ...
 
         f(np.ones(3, np.int64))
@@ -222,7 +241,7 @@ class TestDType:
             f(np.ones(3))  # type: ignore[arg-type]
 
     def test_any_shape(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(a: TypedNDArray[Any, np.dtype[np.float64]]) -> None: ...
 
         f(zeros(2, 3))
@@ -238,7 +257,7 @@ class TestDType:
 
 class TestUnions:
     def test_optional_parameter(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(
             a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]] | None = None
         ) -> None: ...
@@ -252,7 +271,7 @@ class TestUnions:
             f(zeros(3), b=zeros(4))
 
     def test_typing_optional(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(a: Optional[np.ndarray[tuple[Literal[3]]]]) -> None: ...
 
         f(None)
@@ -260,7 +279,7 @@ class TestUnions:
             f(zeros(4))
 
     def test_optional_return_value(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(
             a: TypedNDArray[tuple[N]], size: int | None
         ) -> TypedNDArray[tuple[N]] | None:
@@ -272,7 +291,7 @@ class TestUnions:
             f(zeros(3), 4)
 
     def test_union_with_another_type(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]] | float) -> None: ...
 
         f(zeros(3), 1.0)
@@ -283,7 +302,7 @@ class TestUnions:
             f(zeros(3), np.zeros(4))  # type: ignore[arg-type]
 
     def test_union_of_arrays_is_not_checked(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(a: TypedNDArray[tuple[N]] | TypedNDArray[tuple[M, N]]) -> None: ...
 
         f(zeros(3))
@@ -291,10 +310,10 @@ class TestUnions:
 
 
 class Model(RuntimeGeneric[N]):
-    @enforce_shapes
+    @enforce_types
     def add(self, a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]]) -> None: ...
 
-    @enforce_shapes
+    @enforce_types
     def make(self, shape: tuple[int, ...]) -> TypedNDArray[tuple[N, N]]:
         return zeros(*shape)
 
@@ -328,7 +347,7 @@ C: Any = core  # Type checkers don't allow TypeVars in the values below
 
 class TestContainers:
     @staticmethod
-    @enforce_shapes
+    @enforce_types
     def label(a: TypedNDArray[tuple[N]], names: SizedList[N, str]) -> None: ...
 
     def test_shares_a_size_with_an_array(self) -> None:
@@ -370,13 +389,13 @@ class TestContainers:
         def f(a: TypedNDArray[tuple[N]], b: Any) -> None: ...
 
         f.__annotations__["b"] = annotation
-        f = enforce_shapes(f)
+        f = enforce_types(f)
         f(zeros(2), good)
         with pytest.raises(SizeError):
             f(zeros(2), bad)
 
     def test_fixed_length(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(xs: SizedTuple[Literal[2], int]) -> None: ...
 
         f(SizedTuple((1, 2)))
@@ -384,7 +403,7 @@ class TestContainers:
             f(SizedTuple((1,)))
 
     def test_dataclass(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(batch: Batch[N], weights: TypedNDArray[tuple[N]]) -> None: ...
 
         batch = Batch(zeros(4, 2), zeros(4))
@@ -393,7 +412,7 @@ class TestContainers:
             f(batch, zeros(5))
 
     def test_return_value(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(a: TypedNDArray[tuple[N]], size: int) -> SizedList[N, int]:
             return SizedList(range(size))
 
@@ -412,7 +431,7 @@ class TestContainers:
             def __runtime_generic_validate__(self, alias: Any) -> None:
                 raise AssertionError
 
-        @enforce_shapes
+        @enforce_types
         def f(box: Box[N]) -> None: ...
 
         f(Box())
@@ -422,10 +441,10 @@ class TestInstance:
     """Only the ``self`` of a method keeps sizes between calls, for its class TypeVars."""
 
     class Space(Generic[N]):
-        @enforce_shapes
+        @enforce_types
         def add(self, a: TypedNDArray[tuple[N]]) -> None: ...
 
-        @enforce_shapes
+        @enforce_types
         def other(self, a: TypedNDArray[tuple[M]]) -> None: ...
 
     def test_keeps_sizes(self) -> None:
@@ -444,7 +463,7 @@ class TestInstance:
         class Slotted(Generic[N]):
             __slots__ = ()
 
-            @enforce_shapes
+            @enforce_types
             def add(
                 self, a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]]
             ) -> None: ...
@@ -456,7 +475,7 @@ class TestInstance:
             slotted.add(zeros(3), zeros(4))
 
     def test_first_argument_of_a_function(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(batch: Batch[M], other: TypedNDArray[tuple[N]]) -> None: ...
 
         batch = Batch(zeros(4, 2), zeros(4))
@@ -465,7 +484,7 @@ class TestInstance:
 
     def test_annotated_self(self) -> None:
         class Annotated(RuntimeGeneric[N]):
-            @enforce_shapes
+            @enforce_types
             def f(self: "Any", a: TypedNDArray[tuple[N]]) -> None: ...
 
         instance = Annotated[int]()
@@ -478,7 +497,7 @@ class TestComputedSizes:
     """Sizes computed from TypeVars are checked once those are bound."""
 
     def test_return_value(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def pad(
             a: TypedNDArray[tuple[N]], size: int
         ) -> TypedNDArray[tuple[Add[N, Literal[1]]]]:
@@ -491,7 +510,7 @@ class TestComputedSizes:
             pad(zeros(3), 9)
 
     def test_parameters_in_any_order(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(
             edges: TypedNDArray[tuple[Add[N, Literal[1]]]],
             counts: TypedNDArray[tuple[N]],
@@ -502,7 +521,7 @@ class TestComputedSizes:
             f(zeros(3), zeros(3))
 
     def test_two_typevars(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def flatten(
             a: TypedNDArray[tuple[M, N]], size: int
         ) -> TypedNDArray[tuple[Mul[M, N]]]:
@@ -513,13 +532,13 @@ class TestComputedSizes:
             flatten(zeros(2, 3), 5)
 
     def test_unbound_typevar(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(a: TypedNDArray[tuple[Add[N, Literal[1]]]]) -> None: ...
 
         f(zeros(9))
 
     def test_limits(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def head(
             a: TypedNDArray[tuple[N]], size: int
         ) -> TypedNDArray[tuple[AtMost[N]]]:
@@ -530,7 +549,7 @@ class TestComputedSizes:
             head(zeros(3), 4)
 
     def test_container(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(
             a: TypedNDArray[tuple[N]], xs: SizedList[Add[N, Literal[1]], int]
         ) -> None: ...
@@ -541,10 +560,10 @@ class TestComputedSizes:
 
     def test_class_level_typevar(self) -> None:
         class Padder(RuntimeGeneric[N]):
-            @enforce_shapes
+            @enforce_types
             def fit(self, a: TypedNDArray[tuple[N]]) -> None: ...
 
-            @enforce_shapes
+            @enforce_types
             def pad(self, size: int) -> TypedNDArray[tuple[Add[N, Literal[1]]]]:
                 return zeros(size)
 
@@ -555,7 +574,7 @@ class TestComputedSizes:
             padder.pad(5)
 
     def test_array_made_in_the_function(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(a: TypedNDArray[tuple[N]], size: int) -> None:
             TypedNDArray[tuple[Add[N, Literal[1]]]](np.zeros(size))
 
@@ -572,7 +591,7 @@ class TestComputedSizes:
 
 class TestSignatures:
     def test_annotations_are_read_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]]) -> None: ...
 
         f(zeros(3), zeros(3))
@@ -588,8 +607,8 @@ class TestSignatures:
             f(zeros(3), zeros(4))
 
     def test_forward_reference_defined_later(self) -> None:
-        namespace: dict[str, Any] = {"enforce_shapes": enforce_shapes}
-        exec("@enforce_shapes\ndef f(a: 'Later'): ...", namespace)
+        namespace: dict[str, Any] = {"enforce_types": enforce_types}
+        exec("@enforce_types\ndef f(a: 'Later'): ...", namespace)
         with pytest.raises(NameError):
             namespace["f"](zeros(3))
         namespace["Later"] = TypedNDArray[tuple[Literal[3]]]
@@ -598,7 +617,7 @@ class TestSignatures:
             namespace["f"](zeros(4))
 
     def test_defaults_are_checked(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(
             a: TypedNDArray[tuple[N]], *, b: TypedNDArray[tuple[N]] = zeros(3)
         ) -> None: ...
@@ -608,7 +627,7 @@ class TestSignatures:
             f(zeros(4))
 
     def test_variadic_parameters_are_not_one_container(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(
             *args: SizedTuple[Literal[1], str], **kwargs: SizedTuple[Literal[1], str]
         ) -> tuple[int, int]:
@@ -631,7 +650,7 @@ def test_annotations_first_read_inside_a_constructor() -> None:
         def __init__(self, a: Any) -> None:
             self.fit(a)
 
-        @enforce_shapes
+        @enforce_types
         def fit(self, a: "TypedNDArray[tuple[N]]") -> None: ...
 
     curve: Any = Curve
@@ -644,7 +663,7 @@ class TestTuples:
     """Arrays and containers in a tuple are checked like single ones."""
 
     def test_return_value(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def split(
             a: TypedNDArray[tuple[M, N]], m: int, n: int
         ) -> tuple[TypedNDArray[tuple[M]], TypedNDArray[tuple[N]]]:
@@ -655,7 +674,7 @@ class TestTuples:
             split(zeros(2, 3), 2, 2)
 
     def test_items_share_new_sizes(self) -> None:
-        @enforce_shapes  # type: ignore[arg-type]
+        @enforce_types  # type: ignore[arg-type]
         def f(m: int, n: int) -> tuple[TypedNDArray[tuple[N]], SizedList[N, int]]:
             return zeros(m), SizedList(range(n))
 
@@ -664,7 +683,7 @@ class TestTuples:
             f(2, 3)
 
     def test_other_items_are_left_alone(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(size: int) -> tuple[str, TypedNDArray[tuple[Literal[2]]] | None]:
             return "a", zeros(size) if size else None
 
@@ -674,7 +693,7 @@ class TestTuples:
             f(3)
 
     def test_any_number_of_items(self) -> None:
-        @enforce_shapes  # type: ignore[arg-type]
+        @enforce_types  # type: ignore[arg-type]
         def f(*sizes: int) -> tuple[TypedNDArray[tuple[N]], ...]:
             return tuple(zeros(size) for size in sizes)
 
@@ -685,7 +704,7 @@ class TestTuples:
 
     @pytest.mark.stricter("The checker refuses a list for a tuple")
     def test_wrong_number_of_items(self) -> None:
-        @enforce_shapes  # type: ignore[arg-type]
+        @enforce_types  # type: ignore[arg-type]
         def f(values: Any) -> tuple[TypedNDArray[tuple[N]], int]:
             return values
 
@@ -696,7 +715,7 @@ class TestTuples:
     def test_nested_and_optional(self) -> None:
         type Pair = tuple[int, tuple[TypedNDArray[tuple[Literal[2]]], str]]
 
-        @enforce_shapes
+        @enforce_types
         def f(pair: Pair | None = None) -> None: ...
 
         f()
@@ -706,7 +725,7 @@ class TestTuples:
         assert info.value.__notes__ == ["In f(...), parameter `pair` item 1 item 0"]
 
     def test_array_or_tuple(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(
             a: TypedNDArray[tuple[N]] | tuple[TypedNDArray[tuple[N]], int],
             b: TypedNDArray[tuple[N]],
@@ -719,7 +738,7 @@ class TestTuples:
                 f(a, zeros(3))
 
     def test_tuples_of_varying_length_are_not_checked(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(
             a: tuple[TypedNDArray[tuple[Literal[2]]], *tuple[int, ...]],
         ) -> None: ...
@@ -729,7 +748,7 @@ class TestTuples:
 
 class TestVariadicParameters:
     def test_args(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(first: TypedNDArray[tuple[N]], *rest: TypedNDArray[tuple[N]]) -> None: ...
 
         f(zeros(2))
@@ -738,7 +757,7 @@ class TestVariadicParameters:
             f(zeros(2), zeros(2), zeros(3))
 
     def test_kwargs(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(
             first: TypedNDArray[tuple[N]],
             *,
@@ -751,7 +770,7 @@ class TestVariadicParameters:
             f(zeros(2), a=zeros(2), b=zeros(3))
 
     def test_kwargs_named_like_a_positional_parameter(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(a: str, /, **named: TypedNDArray[tuple[Literal[2]]]) -> None: ...
 
         f("a", a=zeros(2))
@@ -759,7 +778,7 @@ class TestVariadicParameters:
             f("a", a=zeros(3))
 
     def test_containers(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(*args: SizedTuple[Literal[1], str]) -> None: ...
 
         good: Any = SizedTuple(("a",))
@@ -769,7 +788,7 @@ class TestVariadicParameters:
             f(good, bad)
 
     def test_unpacked_annotation(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(*args: *tuple[TypedNDArray[tuple[N]], int]) -> None: ...
 
         f(zeros(2), 1)
@@ -777,7 +796,7 @@ class TestVariadicParameters:
 
 class TestAsync:
     @staticmethod
-    @enforce_shapes
+    @enforce_types
     async def grow(a: TypedNDArray[tuple[N]], by: int) -> TypedNDArray[tuple[N]]:
         await asyncio.sleep(0)
         TypedNDArray[tuple[N]](np.zeros(a.shape[0]))  # N is still bound here
@@ -789,7 +808,7 @@ class TestAsync:
             asyncio.run(self.grow(zeros(3), 1))
 
     def test_sizes_hold_in_the_function(self) -> None:
-        @enforce_shapes
+        @enforce_types
         async def f(a: TypedNDArray[tuple[N]]) -> None:
             await asyncio.sleep(0)
             TypedNDArray[tuple[N]](np.zeros(9))
@@ -807,7 +826,7 @@ class TestAsync:
         assert asyncio.run(main()) == [1, 2, 3, 4]
 
     def test_parameters(self) -> None:
-        @enforce_shapes
+        @enforce_types
         async def f(a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]]) -> None: ...
 
         with pytest.raises(DimensionError):

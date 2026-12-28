@@ -35,7 +35,7 @@ else:
         return value
 
 
-from typingkit.torch import TypedTensor, enforce_shapes
+from typingkit.torch import TypedTensor, enforce_types
 
 F32: TypeAlias = np.dtype[np.float32]
 F64: TypeAlias = np.dtype[np.float64]
@@ -309,7 +309,7 @@ def test_dtypes() -> None:
 
 
 def test_typevars() -> None:
-    @enforce_shapes
+    @enforce_types
     def attention[Q: int, K: int, D: int, V: int](
         queries: TypedTensor[tuple[Q, D], F32],
         keys: TypedTensor[tuple[K, D], F32],

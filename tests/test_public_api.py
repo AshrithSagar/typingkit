@@ -25,6 +25,15 @@ def test_all_names_exist(name: str) -> None:
         assert hasattr(module, public)
 
 
+@pytest.mark.parametrize("name", ["core", "numpy", "torch", "jax"])
+def test_enforce_types_is_in_every_part(name: str) -> None:
+    if name in ("torch", "jax"):
+        pytest.importorskip(name)
+    module = importlib.import_module(f"typingkit.{name}")
+    assert "enforce_types" in module.__all__
+    assert module.enforce_types is core.enforce_types
+
+
 def test_public_operators_are_evaluated() -> None:
     dim: Any = dims.Sub[Literal[5], Literal[2]]
     Array: Any = TypedNDArray[tuple[dim]]

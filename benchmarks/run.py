@@ -10,6 +10,7 @@ Times what checks cost, in microseconds, next to the same thing without them::
 
 import sys
 import timeit
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -24,7 +25,7 @@ from typingkit.core import (
     SizedDict,
     SizedList,
 )
-from typingkit.numpy import TypedNDArray, enforce_shapes
+from typingkit.numpy import TypedNDArray, enforce_shapes, enforce_types  # pyright: ignore[reportDeprecated]
 
 M = TypeVar("M", bound=int, default=int)
 N = TypeVar("N", bound=int, default=int)
@@ -49,11 +50,21 @@ Triple = L[Literal[3], int]
 growing = Numbers([])
 
 
-@enforce_shapes
-def add(a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]]) -> None: ...
+def plain_add(a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]]) -> None: ...
 
 
-@enforce_shapes
+add = enforce_types(plain_add)
+add_without_checker = enforce_types(checker=None)(plain_add)
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore", DeprecationWarning)
+    add_shapes_only = enforce_shapes(plain_add)  # pyright: ignore[reportDeprecated]
+
+
+@enforce_types
+def greet(times: int, name: str) -> None: ...
+
+
+@enforce_types
 def matvec(
     a: TypedNDArray[tuple[M, N]], x: TypedNDArray[tuple[N]]
 ) -> TypedNDArray[tuple[M]]:
@@ -61,7 +72,7 @@ def matvec(
 
 
 class Model(RuntimeGeneric[N]):
-    @enforce_shapes
+    @enforce_types
     def method(self, a: TypedNDArray[tuple[N]]) -> None: ...
 
 
@@ -92,9 +103,12 @@ BENCHMARKS: dict[str, Callable[[], object]] = {
     "array, Literal and dtype": lambda: Vector3(raw),
     "array, subscripted each time": lambda: A[tuple[Literal[3]]](raw),
     "array, checks off": unchecked,
-    "enforce_shapes, two arrays": lambda: add(vector, vector),
-    "enforce_shapes, matvec": lambda: matvec(matrix, vector),
-    "enforce_shapes, method": lambda: model.method(vector),
+    "enforce_shapes, two arrays": lambda: add_shapes_only(vector, vector),
+    "enforce_types, two arrays": lambda: add(vector, vector),
+    "enforce_types, checker=None": lambda: add_without_checker(vector, vector),
+    "enforce_types, matvec": lambda: matvec(matrix, vector),
+    "enforce_types, method": lambda: model.method(vector),
+    "enforce_types, int and str": lambda: greet(1, "a"),
     "dataclass, two arrays": lambda: B(vector, vector),
     "plain list, 1000 items": lambda: list(numbers),
     "list, 3 items": lambda: Triple([1, 2, 3]),

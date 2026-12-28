@@ -25,7 +25,7 @@ from typingkit.core import (
     SizedList,
     _binding,
 )
-from typingkit.numpy import DimensionError, TypedNDArray, enforce_shapes
+from typingkit.numpy import DimensionError, TypedNDArray, enforce_types
 from typingkit.numpy.dims import Add
 
 N = TypeVar("N", bound=int, default=int)
@@ -40,11 +40,11 @@ class Batch(SizedDataclass[N]):
 
 
 class Model(RuntimeGeneric[N]):
-    @enforce_shapes
+    @enforce_types
     def fit(self, a: TypedNDArray[tuple[N]]) -> None: ...
 
 
-@enforce_shapes
+@enforce_types
 def add(a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]]) -> None: ...
 
 
@@ -151,7 +151,7 @@ def test_deeply_nested_items() -> None:
 def test_long_expressions() -> None:
     size: Any = reduce(lambda dim, _: Add[dim, Literal[1]], range(50), N)
 
-    @enforce_shapes
+    @enforce_types
     def f(a: TypedNDArray[tuple[N]], b: Any) -> None: ...
 
     f.__wrapped__.__annotations__["b"] = A[tuple[size]]

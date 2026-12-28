@@ -5,6 +5,13 @@ Changes that may break code are marked with **Breaking**.
 
 ## Unreleased
 
+- Add `enforce_types`, which [checks every annotation of a function](https://ashrithsagar.github.io/typingkit/checking-functions/), such as `str` and `list[int]`, along with sizes.
+  `n: N` has to be the size `N`, and arrays inside a `list` or `dict` are checked too.
+- Add `typingkit.checkers`, to choose what checks the types that aren't typingkit's: its own checker, beartype, typeguard or your function.
+  `Rules` say what it accepts, such as an `int` for a `float`.
+- Add settings for these, in `[tool.typingkit]` in `pyproject.toml`, or with `configure` for a library.
+- Deprecate `enforce_shapes`, which will be removed in 0.6.0.
+  Use `enforce_types` instead, or `enforce_types(checker=None)`, which is the closest to it.
 - Fix `TypedNDArray` annotations in functions under `@beartype`, which raised an error, even for a bare `TypedNDArray`.
   beartype only checks that the value is a `TypedNDArray`, not its shape or dtype.
 - Add the extras `typingkit[beartype]` and `typingkit[typeguard]`.
@@ -12,6 +19,7 @@ Changes that may break code are marked with **Breaking**.
   The keys and values of a `TypedDict` are checked, and what can't be told at runtime is accepted.
 - Fix items of type `IO`, `TextIO` or `BinaryIO`, which refused every file.
   A file of text isn't a `BinaryIO`, nor the other way around, and other objects with a `read` or `write` are accepted.
+- Item types that aren't types, such as the string in `SizedList[int, "int"]`, accept every item now, where they refused every one before.
 - **Breaking:** items of type `type[int]` have to be `int` or a class that extends it, where any class was accepted before.
 
 ## 0.4.0

@@ -24,7 +24,7 @@ from typingkit.torch import (  # noqa: E402
     RankError,
     TypedTensor,
     bfloat16,
-    enforce_shapes,
+    enforce_types,
 )
 
 M = TypeVar("M", bound=int, default=int)
@@ -119,9 +119,9 @@ class TestDTypes:
             T[tuple[int], np.dtype[expected]](x)
 
 
-class TestEnforceShapes:
+class TestEnforceTypes:
     def test_function(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def linear(
             x: TypedTensor[tuple[N], F32],
             weights: TypedTensor[tuple[M, N], F32],
@@ -140,7 +140,7 @@ class TestEnforceShapes:
             call(torch.ones(3).double(), torch.ones(2, 3))
 
     def test_return_value(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def double(x: TypedTensor[tuple[N]]) -> TypedTensor[tuple[N]]:
             y: Any = torch.cat([x, x])
             return y
@@ -150,7 +150,7 @@ class TestEnforceShapes:
 
     def test_module(self) -> None:
         class Pad(torch.nn.Module):  # type: ignore[misc]
-            @enforce_shapes
+            @enforce_types
             def forward(
                 self, x: TypedTensor[tuple[N]]
             ) -> TypedTensor[tuple[Add[N, Literal[1]]]]:
@@ -160,7 +160,7 @@ class TestEnforceShapes:
         assert Pad()(torch.ones(3)).shape == (4,)
 
     def test_with_other_containers(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(x: TypedTensor[tuple[N]], names: SizedList[N, str]) -> None: ...
 
         f(torch.ones(1), SizedList(["a"]))
@@ -168,7 +168,7 @@ class TestEnforceShapes:
             f(torch.ones(2), SizedList(["a"]))
 
     def test_union(self) -> None:
-        @enforce_shapes
+        @enforce_types
         def f(x: TypedTensor[tuple[Literal[3]]] | float) -> None: ...
 
         f(1.0)
@@ -218,7 +218,7 @@ def test_compile_a_module() -> None:
             super().__init__()
             self.weights = torch.nn.Parameter(torch.ones(3, 4))
 
-        @enforce_shapes
+        @enforce_types
         def forward(self, x: TypedTensor[tuple[N, Literal[3]]]) -> Any:
             T[tuple[N, Literal[4]]](x @ self.weights)  # type: ignore[valid-type]
             return Matrix(x) @ self.weights
@@ -234,7 +234,7 @@ def test_checks_around_a_compiled_function() -> None:
     def f(x: TypedTensor[tuple[Literal[3]]]) -> Any:
         return x * 2
 
-    compiled = enforce_shapes(torch.compile(f, backend="eager", fullgraph=True))
+    compiled = enforce_types(torch.compile(f, backend="eager", fullgraph=True))
     assert compiled(torch.ones(3)).shape == (3,)
     with pytest.raises(DimensionError):
         compiled(torch.ones(4))

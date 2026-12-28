@@ -17,7 +17,7 @@ pytest.importorskip("beartype")
 from beartype import beartype  # noqa: E402
 from beartype.roar import BeartypeCallHintViolation  # noqa: E402
 
-from typingkit.numpy import DimensionError, TypedNDArray, enforce_shapes  # noqa: E402
+from typingkit.numpy import DimensionError, TypedNDArray, enforce_types  # noqa: E402
 
 N = TypeVar("N", bound=int, default=int)
 A = TypedNDArray
@@ -58,9 +58,9 @@ def test_list_of_arrays() -> None:
         f(["a"])  # type: ignore[list-item]
 
 
-def test_with_enforce_shapes() -> None:
+def test_with_enforce_types() -> None:
     @beartype
-    @enforce_shapes
+    @enforce_types
     def f(a: A[tuple[N]], b: A[tuple[N]]) -> None: ...
 
     f(TypedNDArray(np.zeros(3)), TypedNDArray(np.zeros(3)))

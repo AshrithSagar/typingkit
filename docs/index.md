@@ -8,7 +8,7 @@ from typing import Literal
 import numpy as np
 from typing_extensions import TypeVar
 
-from typingkit.numpy import TypedNDArray, enforce_shapes
+from typingkit.numpy import TypedNDArray, enforce_types
 
 M = TypeVar("M", bound=int, default=int)
 N = TypeVar("N", bound=int, default=int)
@@ -17,7 +17,7 @@ Vector = TypedNDArray[tuple[N]]
 Matrix = TypedNDArray[tuple[M, N]]
 
 
-@enforce_shapes
+@enforce_types
 def apply(matrix: Matrix[M, N], vector: Vector[N]) -> Vector[M]:
     return Vector[M](matrix @ vector)
 
@@ -50,12 +50,16 @@ uv add "typingkit[numpy]"
 
 Each part that needs another library has an extra, which installs a version that works:
 
-| Install            | For                                                                                     |
-| ------------------ | --------------------------------------------------------------------------------------- |
-| `typingkit[numpy]` | [Arrays](arrays.md): `typingkit.numpy`                                                  |
-| `typingkit[torch]` | [Tensors](pytorch-and-jax.md): `typingkit.torch`                                        |
-| `typingkit[jax]`   | [JAX arrays](pytorch-and-jax.md#jax): `typingkit.jax`                                   |
-| `typingkit`        | [Containers](containers.md), [your own generics](runtime-generics.md): `typingkit.core` |
+| Install                | For                                                                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `typingkit[numpy]`     | [Arrays](arrays.md): `typingkit.numpy`                                                                                               |
+| `typingkit[torch]`     | [Tensors](pytorch-and-jax.md): `typingkit.torch`                                                                                     |
+| `typingkit[jax]`       | [JAX arrays](pytorch-and-jax.md#jax): `typingkit.jax`                                                                                |
+| `typingkit[beartype]`  | [Checking functions](checking-functions.md#choosing-a-checker) with beartype                                                         |
+| `typingkit[typeguard]` | The same with typeguard                                                                                                              |
+| `typingkit`            | [Containers](containers.md), [checking functions](checking-functions.md), [your own generics](runtime-generics.md): `typingkit.core` |
+
+To use several, write them as `typingkit[numpy,beartype]`.
 
 ## Coding agents
 

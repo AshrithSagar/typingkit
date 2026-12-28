@@ -19,7 +19,7 @@ import pytest
 from typing_extensions import TypeVar
 
 from typingkit.core import SizedDataclass
-from typingkit.numpy import DTypeError, RankError, TypedNDArray, enforce_shapes
+from typingkit.numpy import DTypeError, RankError, TypedNDArray, enforce_types
 
 N = TypeVar("N", bound=int, default=int)
 
@@ -163,8 +163,8 @@ def test_subclasses() -> None:
 class TestScalars:
     """A NumPy scalar is fine where an array without dimensions is expected."""
 
-    def test_enforce_shapes(self) -> None:
-        @enforce_shapes
+    def test_enforce_types(self) -> None:
+        @enforce_types
         def total(
             a: TypedNDArray[tuple[N], Any],
         ) -> TypedNDArray[tuple[()], np.dtype[np.float64]]:

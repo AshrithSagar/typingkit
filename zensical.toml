@@ -9,6 +9,7 @@ nav = [
   { "Guide" = [
     { "Arrays" = "arrays.md" },
     { "Containers" = "containers.md" },
+    { "Checking functions" = "checking-functions.md" },
     { "Type checkers" = "type-checkers.md" },
     { "PyTorch and JAX" = "pytorch-and-jax.md" },
     { "Runtime generics" = "runtime-generics.md" },
@@ -19,6 +20,7 @@ nav = [
     { "typingkit.numpy" = "reference/numpy.md" },
     { "typingkit.torch" = "reference/torch.md" },
     { "typingkit.jax" = "reference/jax.md" },
+    { "typingkit.checkers" = "reference/checkers.md" },
   ] },
   { "Changelog" = "changelog.md" },
 ]

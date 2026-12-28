@@ -27,7 +27,7 @@ from typingkit.core import (
     SizeError,
 )
 from typingkit.core.generics import describes_generic, unwrap_annotation
-from typingkit.numpy import DimensionError, DTypeError, TypedNDArray, enforce_shapes
+from typingkit.numpy import DimensionError, DTypeError, TypedNDArray, enforce_types
 from typingkit.numpy.dims import Add
 
 # Type checkers don't follow what is only decided at runtime
@@ -213,8 +213,8 @@ class TestArrays:
         with pytest.raises(DTypeError):
             A[tuple[int], dtype](z(3, int))
 
-    def test_enforce_shapes(self) -> None:
-        @enforce_shapes
+    def test_enforce_types(self) -> None:
+        @enforce_types
         def f(
             a: Vector[N],
             b: Annotated[TypedNDArray[tuple[Annotated[N, "same"]]], "note"],
@@ -232,8 +232,8 @@ class TestArrays:
         with pytest.raises(DTypeError):
             call(A(z(3)), A(z(3)), None, z(4, int))
 
-    def test_enforce_shapes_on_containers(self) -> None:
-        @enforce_shapes
+    def test_enforce_types_on_containers(self) -> None:
+        @enforce_types
         def f(a: Vector[N], names: Annotated[SizedList[N, str], "note"]) -> None: ...
 
         f(A(z(1)), SizedList(["a"]))
@@ -358,8 +358,8 @@ class TestUnions:
         with pytest.raises(LengthError):
             S[int, item_type]([D({})])
 
-    def test_enforce_shapes(self) -> None:
-        @enforce_shapes
+    def test_enforce_types(self) -> None:
+        @enforce_types
         def f(a: Vector[N], b: Vector[N] | SizedList[N, int]) -> None: ...
 
         f(A(z(2)), A(z(2)))
@@ -373,7 +373,7 @@ class TestUnions:
         class Tensor:
             shape = (3,)
 
-        @enforce_shapes
+        @enforce_types
         def f(a: Vector[Literal[2]] | None) -> None: ...
 
         with pytest.raises(DimensionError):

@@ -1,7 +1,7 @@
 # typingkit.core
 
 Containers, and what everything else is built on.
-For an introduction, see [Containers](../containers.md) and [Runtime generics](../runtime-generics.md).
+For an introduction, see [Containers](../containers.md), [Checking functions](../checking-functions.md) and [Runtime generics](../runtime-generics.md).
 
 ## Containers
 

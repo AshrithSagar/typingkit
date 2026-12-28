@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable
 from typing import Any, ClassVar, ParamSpec, cast, get_args, get_origin, override
 
 import numpy as np
-from typing_extensions import TypeVar
+from typing_extensions import TypeVar, deprecated
 
 from typingkit.core._binding import Parsed, register_reader, with_checks
 from typingkit.core._dimexpr import DimExpr, _resolve_dim
@@ -115,8 +115,12 @@ def read_array(annotation: Any) -> _Array | None:
 register_reader(read_array)
 
 
+@deprecated("Use enforce_types instead. It will be removed in 0.6.0.")
 def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
     """
+    Deprecated: use ``enforce_types``, which checks every annotation. With
+    ``checker=None``, it is the closest to this one.
+
     Decorator to automatically validate TypeVar shape bindings.
 
     - Works on methods and on plain functions

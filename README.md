@@ -38,12 +38,14 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 Requires Python 3.12+.
 Each part that needs another library has an extra, which installs a version that works:
 
-| Install              | For                                                                          |
-| -------------------- | ---------------------------------------------------------------------------- |
-| `typingkit[numpy]`   | `typingkit.numpy`: `TypedNDArray`, `enforce_shapes`                          |
-| `typingkit[torch]`   | `typingkit.torch`: `TypedTensor`                                             |
-| `typingkit[jax]`     | `typingkit.jax`: `TypedArray`                                                |
-| `typingkit`          | `typingkit.core`: `SizedList` and other containers, and your own generics    |
+| Install                | For                                                                                        |
+| ---------------------- | ------------------------------------------------------------------------------------------ |
+| `typingkit[numpy]`     | `typingkit.numpy`: `TypedNDArray`                                                          |
+| `typingkit[torch]`     | `typingkit.torch`: `TypedTensor`                                                           |
+| `typingkit[jax]`       | `typingkit.jax`: `TypedArray`                                                              |
+| `typingkit[beartype]`  | `enforce_types(checker="beartype")`                                                        |
+| `typingkit[typeguard]` | `enforce_types(checker="typeguard")`                                                       |
+| `typingkit`            | `typingkit.core`: `SizedList` and other containers, `enforce_types`, and your own generics |
 
 ```shell
 # Using uv
@@ -92,10 +94,26 @@ v6 = Vector[Literal[3, 4]]([4, 5, 6, 7])  # Passes
 # Allowed shapes are either (3,) or (4,)
 ```
 
+`enforce_types` checks the arguments and the result of a function, and that their sizes agree:
+
+```python
+from typingkit.core import enforce_types
+
+@enforce_types
+def multiply(matrix: Matrix[M, N], vector: Vector[N], name: str = "") -> Vector[M]:
+    return Vector[M](matrix @ vector)
+
+matrix = Matrix([[1, 2, 3], [4, 5, 6]])
+
+multiply(matrix, v1)  # Passes
+multiply(matrix, v2)  # Fails, since the matrix has 3 columns but the vector 4 items
+multiply(matrix, v1, 5)  # Fails, since the name should be a str
+```
+
 Apart from the checks, a `TypedNDArray` is a drop-in replacement for a NumPy array.
 Operations on it give the same results, and it works in other libraries that take arrays.
 
-See the [documentation](https://ashrithsagar.github.io/typingkit/) for more, such as [containers](https://ashrithsagar.github.io/typingkit/containers/), [PyTorch and JAX](https://ashrithsagar.github.io/typingkit/pytorch-and-jax/), and [what isn't checked](https://ashrithsagar.github.io/typingkit/limitations/).
+See the [documentation](https://ashrithsagar.github.io/typingkit/) for more, such as [containers](https://ashrithsagar.github.io/typingkit/containers/), [checking functions](https://ashrithsagar.github.io/typingkit/checking-functions/), [PyTorch and JAX](https://ashrithsagar.github.io/typingkit/pytorch-and-jax/), and [what isn't checked](https://ashrithsagar.github.io/typingkit/limitations/).
 
 ### With coding agents
 

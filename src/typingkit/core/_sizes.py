@@ -1,7 +1,7 @@
 """
 Sizes in effect
 =======
-The sizes that TypeVars are bound to while a function under ``enforce_shapes`` runs.
+The sizes that TypeVars are bound to while a function under ``enforce_types`` runs.
 """
 # src/typingkit/core/_sizes.py
 

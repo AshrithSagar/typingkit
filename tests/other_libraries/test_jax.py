@@ -22,7 +22,7 @@ from typingkit.jax import (  # noqa: E402
     DTypeError,
     RankError,
     TypedArray,
-    enforce_shapes,
+    enforce_types,
 )
 
 M = TypeVar("M", bound=int, default=int)
@@ -87,8 +87,8 @@ class TestTransformations:
         assert gradient.tolist() == [[2.0] * 3] * 2
 
 
-def test_enforce_shapes_under_jit() -> None:
-    @enforce_shapes
+def test_enforce_types_under_jit() -> None:
+    @enforce_types
     def matvec(
         a: TypedArray[tuple[M, N], F32], x: TypedArray[tuple[N], F32]
     ) -> TypedArray[tuple[M], F32]:

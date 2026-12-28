@@ -27,7 +27,7 @@ from typingkit.numpy import (
     DTypeError,
     RankError,
     TypedNDArray,
-    enforce_shapes,
+    enforce_types,
 )
 from typingkit.numpy.dims import Add
 
@@ -249,8 +249,8 @@ def test_annotations_that_are_not_hashable() -> None:
         make(z(2), z(3))
 
 
-def test_enforce_shapes_with_the_same_typevar() -> None:
-    @enforce_shapes
+def test_enforce_types_with_the_same_typevar() -> None:
+    @enforce_types
     def f(a: TypedNDArray[tuple[N]]) -> Any:
         return B(z((4, 2)), z(4))  # Has an N of its own
 
