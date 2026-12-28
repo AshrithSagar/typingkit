@@ -54,7 +54,6 @@ from typingkit.core.sizes import SizeRange
 __all__ = [
     "PlainTypes",
     "Scope",
-    "plain_annotation",
     "by_name",
     "is_fixed_tuple",
     "packed",
@@ -270,14 +269,6 @@ class PlainTypes:
         if all(new is old for new, old in zip(plain, types)):
             return cast(Any, arg)
         return type(cast(Any, arg))(plain)
-
-
-def plain_annotation(annotation: Any) -> Any:
-    """
-    What a checker gets for ``annotation``: the same, but with the plain class of the
-    values for each of typingkit's own types, and the bound for each TypeVar.
-    """
-    return PlainTypes(Scope()).replace(annotation)
 
 
 def packed(tp: Any) -> Any:

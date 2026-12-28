@@ -28,6 +28,7 @@ __all__ = [
     "UNSET",
     "configure",
     "check_arguments",
+    "defined_function",
     "backend_for",
 ]
 
@@ -141,7 +142,7 @@ def _read(file: Path) -> _Settings:
         raise ConfigError(f"{file}: {error}") from error
 
 
-def _defined(func: Callable[..., Any]) -> Any:
+def defined_function(func: Callable[..., Any]) -> Any:
     """The function inside of any wrappers, partials and objects with ``__call__``."""
     found: Any = inspect.unwrap(func)
     while True:
@@ -212,7 +213,7 @@ def backend_for(
     """
     The checker for ``func``, given the arguments of its decorator. None for no checker.
     """
-    defined = _defined(func)
+    defined = defined_function(func)
     file = _from_file(defined)
     levels = [  # From strongest to weakest
         _Settings(checker, rules or Rules()),

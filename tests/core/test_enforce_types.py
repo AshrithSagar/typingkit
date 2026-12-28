@@ -65,7 +65,7 @@ from typingkit.core import (
     _enforce,
     enforce_types,
 )
-from typingkit.core._plain import PlainTypes, plain_annotation
+from typingkit.core._plain import PlainTypes, Scope
 from typingkit.numpy import DimensionError, RankError, TypedNDArray
 from typingkit.numpy._typed._arrays import ArrayCheck, _DTypeT_co, _ShapeT_co
 from typingkit.numpy.dims import Add
@@ -133,6 +133,14 @@ SAME: list[Any] = [
     Optional[int],
     Box,
 ]
+
+
+def plain_annotation(annotation: Any) -> Any:
+    """
+    What a checker gets for ``annotation``: the same, but with the plain class of the
+    values for each of typingkit's own types, and the bound for each TypeVar.
+    """
+    return PlainTypes(Scope()).replace(annotation)
 
 
 @pytest.mark.parametrize("annotation", SAME, ids=str)

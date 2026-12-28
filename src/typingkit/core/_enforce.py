@@ -35,9 +35,9 @@ from typingkit._compat import is_union_origin
 from typingkit.checkers._rules import Checker, Rules
 from typingkit.checkers._settings import (
     UNSET,
-    _defined,
     backend_for,
     check_arguments,
+    defined_function,
 )
 from typingkit.core._binding import (
     Call,
@@ -623,7 +623,7 @@ class _Types(Function):
     @override
     def _read(self, func: Callable[..., Any]) -> tuple[str, dict[str, Checked]]:
         # The same function that the settings are for
-        defined = _defined(func)
+        defined = defined_function(func)
         name: str = getattr(func, "__name__", None) or defined.__name__
         try:
             with _outside_constructors():

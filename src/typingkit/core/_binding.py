@@ -317,8 +317,8 @@ class Function:
             for p in parameters
             if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)
         )
-        # By name, with the default, and what to call it in errors. The default of a required one is None: the call itself
-        # raises the usual error if it is missing.
+        # By name, with the default, and what to call it in errors. The default of a
+        # required one is None: the call itself raises the usual error if it is missing.
         self.parameters: dict[str, tuple[Checked, Any, str]] = {}
         # Those of *args and **kwargs describe each of them
         self.extra_args: tuple[str, Checked] | None = None
