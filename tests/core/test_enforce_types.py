@@ -480,11 +480,51 @@ class TestNumbers:
             model.resize(4)
         Model[int]().resize(4)
 
-    def test_a_refused_call_binds_nothing(self) -> None:
+    def test_size_of_the_instance_from_a_container(self) -> None:
+        class Named(RuntimeGeneric[N]):
+            @enforce_types
+            def name(self, names: SizedList[N, str]) -> None: ...
+
+            @enforce_types
+            def pick(self, n: N) -> None: ...
+
+        named: Any = Named()
+        named.name(["a", "b", "c"])
+        named.pick(3)
+        with pytest.raises(SizeError, match="class-level"):
+            named.pick(4)
+
+    def test_class_without_arrays(self) -> None:
+        class Counter(Generic[N]):
+            @enforce_types
+            def add(self, x: N) -> N:
+                return x
+
+        counter: Any = Counter()
+        assert counter.add(1) == 1
+        assert counter.add(2) == 2
+
+    def test_number_does_not_fix_the_size_of_the_instance(self) -> None:
         model: Any = Model()
-        with pytest.raises(AnnotationError):
-            model.resize(3, 4)
+        model.resize(3)
         model.fit(zeros_of(4))
+        model.resize(4)
+        with pytest.raises(SizeError):
+            model.resize(3)
+
+    def test_number_next_to_an_array_of_the_class(self) -> None:
+        class Pool(RuntimeGeneric[N]):
+            @enforce_types
+            def fit(self, n: N, a: Vector[N], name: str = "") -> None: ...
+
+        pool: Any = Pool()
+        with pytest.raises(AnnotationError):
+            pool.fit(3, zeros_of(3), 4)  # Refused, so it binds nothing
+        with pytest.raises(DimensionError):
+            pool.fit(3, zeros_of(4))
+        pool.fit(4, zeros_of(4))
+        with pytest.raises(SizeError, match="class-level"):
+            pool.fit(3, zeros_of(3))
 
     def test_other_typevars_of_the_class(self) -> None:
         class Store(Generic[T]):

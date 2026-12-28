@@ -305,7 +305,7 @@ class _Size(Parsed):
 
     def __init__(self, typevar: TypeVar, in_signature: bool) -> None:
         super().__init__(typevar)
-        # Else it is one only if the class of the method has that TypeVar
+        # Else it is one only if the instance has that size already
         self.in_signature: bool = in_signature
 
     @property
@@ -322,7 +322,7 @@ class _Size(Parsed):
         return ((self.annotation, index(value), None),) if _is_number(value) else ()
 
 
-# The TypeVars that are a size, and whether the signature says so, or maybe the class
+# The TypeVars that may be a size, and whether the signature says so, or only an instance
 type _Sizes = dict[TypeVar, bool]
 
 
@@ -460,7 +460,8 @@ class _TypesCall(Call):
             if (
                 type(parsed) is not _Size
                 or parsed.in_signature
-                or parsed.annotation in self.class_typevars
+                # Only compared to what an array or container has bound, never bound here
+                or parsed.annotation in self.class_context
             ):
                 self._check_parsed(value, parsed, where)
         elif member.items:
@@ -657,7 +658,7 @@ def _own_signature(func: Any) -> inspect.Signature | None:
 def _find_sizes(found: Iterable[_Checked]) -> _Sizes:
     """
     The TypeVars of single numbers in a signature that are a size: of an array or
-    container in it, or maybe of the class, which is only known in a call.
+    container in it, or maybe of the instance, which is only known in a call.
     """
     numbers = {typevar for checked in found for typevar in checked.reads.numbers}
     if not numbers:
@@ -710,8 +711,8 @@ def enforce_types(
     - Sizes with the same TypeVar have to be equal, in arrays, ``Sized`` containers and
       dataclasses, also inside of a ``list``, ``tuple``, ``dict``, ``set``, ``frozenset``
       or ``deque``
-    - ``n: N`` has to be the size ``N``, if an array or container in the signature or the
-      class has that size
+    - ``n: N`` has to be the size ``N``, if an array or container in the signature has
+      that size, or one has set it for the instance before
     - Sizes of the TypeVars of a class are kept for each instance
     - Everything else is given to a checker, except defaults
     - Checks nothing while ``RuntimeOptions`` has ``validate=False``
