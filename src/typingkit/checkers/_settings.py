@@ -110,38 +110,48 @@ def _read(file: Path) -> _Settings:
         raise ConfigError(f"{file}: {error}") from error
 
 
-def _defined(func: Callable[..., Any]) -> Callable[..., Any]:
-    """The function inside of any wrappers and partials."""
-    found: Callable[..., Any] = inspect.unwrap(func)
-    while isinstance(found, partial):
-        found = inspect.unwrap(found.func)
-    return found
+def _defined(func: Callable[..., Any]) -> Any:
+    """The function inside of any wrappers, partials and objects with ``__call__``."""
+    found: Any = inspect.unwrap(func)
+    while True:
+        if isinstance(found, partial):
+            found = found.func
+        elif not hasattr(found, "__globals__") and hasattr(
+            getattr(found, "__call__", None), "__globals__"
+        ):
+            found = found.__call__
+        else:
+            return found
+        found = inspect.unwrap(found)
 
 
-def _folder_of(func: Callable[..., Any], module: str) -> Path | None:
-    """Where to look for the file of settings. None for code that gets none."""
-    path = getattr(sys.modules.get(module), "__file__", None)
-    if not path:
-        code = getattr(func, "__code__", None) or getattr(
-            getattr(func, "__call__", None), "__code__", None
-        )
-        if code is None:  # Written in C
-            return None
-        if not os.path.isfile(code.co_filename):  # Such as in a notebook, or exec
-            return Path.cwd()
-        path = code.co_filename
-    # Links aren't followed, as a file in site-packages may be one
-    return Path(os.path.abspath(path)).parent
+def _path_of(func: Any) -> Path | None:
+    """The file of ``func``, or the working directory. None for code that uses neither."""
+    # Not from sys.modules if avoidable, as another module may have taken the name
+    if hasattr(func, "__globals__"):
+        file = func.__globals__.get("__file__")
+        if not file:
+            file = func.__code__.co_filename
+            if not os.path.isfile(file):  # Such as in a notebook, or exec
+                return Path.cwd()
+    else:  # Written in C
+        module = sys.modules.get(getattr(func, "__module__", None) or "")
+        file = getattr(module, "__file__", None)
+    return Path(os.path.abspath(file)) if file else None
 
 
-def _from_file(func: Callable[..., Any], module: str) -> _Settings:
+def _is_installed(path: Path) -> bool:
+    return not {"site-packages", "dist-packages"}.isdisjoint(path.parts)
+
+
+def _from_file(func: Any) -> _Settings:
     """What the nearest ``pyproject.toml`` says for a function."""
-    folder = _folder_of(func, module)
-    if (
-        folder is None
-        or not {"site-packages", "dist-packages"}.isdisjoint(folder.parts)
-        or not folder.is_dir()  # Inside a zip
-    ):
+    path = _path_of(func)
+    # Links may lead into site-packages, or out of it to a cache
+    if path is None or _is_installed(path) or _is_installed(path.resolve()):
+        return _Settings()
+    folder = path if path.is_dir() else path.parent
+    if not folder.is_dir():  # Inside a zip
         return _Settings()
     for parent in (folder, *folder.parents):
         file = parent / "pyproject.toml"
@@ -150,13 +160,15 @@ def _from_file(func: Callable[..., Any], module: str) -> _Settings:
     return _Settings()
 
 
-def _package_name(module: str) -> str:
-    """The name that ``configure`` knows a module by."""
+def _names_of(func: Any) -> Iterator[str]:
+    """The names that ``configure`` may know the module of ``func`` by."""
+    module = getattr(func, "__module__", None) or ""
+    yield module
     # With `python -m a.b`, and in the workers that multiprocessing starts from it
     if module in ("__main__", "__mp_main__"):
-        spec = getattr(sys.modules.get(module), "__spec__", None)
-        return getattr(spec, "name", module)
-    return module
+        spec = getattr(func, "__globals__", {}).get("__spec__")
+        if spec is not None:
+            yield spec.name
 
 
 def backend_for(
@@ -167,12 +179,11 @@ def backend_for(
     """
     The checker for ``func``, given the arguments of its decorator. None for no checker.
     """
-    func = _defined(func)
-    module = getattr(func, "__module__", None) or ""
-    file = _from_file(func, module)
+    defined = _defined(func)
+    file = _from_file(defined)
     levels = [  # From strongest to weakest
         _Settings(checker, rules or Rules()),
-        *_configured_for(_package_name(module)),
+        *(level for name in _names_of(defined) for level in _configured_for(name)),
         file,
         _Settings("builtin"),
     ]
@@ -197,5 +208,5 @@ def backend_for(
         return make_backend(checker, Rules(**merged))
     except Exception as error:
         if used:
-            error.add_note(f"From {file.path}: {', '.join(used)}")
+            error.add_note(f"Also used from {file.path}: {', '.join(used)}")
         raise

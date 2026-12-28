@@ -191,6 +191,62 @@ def test_linked_site_packages(tmp_path: Path, load: Load) -> None:
     assert settings_of(load(packages / "b.py")) == backend("builtin")
 
 
+def test_link_to_site_packages(tmp_path: Path, load: Load) -> None:
+    write(tmp_path, CHECKER.format("beartype"))
+    packages = tmp_path / ".venv" / "lib" / "site-packages"
+    load(packages / "b.py")
+    try:
+        (tmp_path / "deps").symlink_to(packages, target_is_directory=True)
+        (tmp_path / "linked.py").symlink_to(packages / "b.py")
+    except OSError:
+        pytest.skip("Can't make links here")
+    assert settings_of(load(tmp_path / "deps" / "b.py")) == backend("builtin")
+    assert settings_of(load(tmp_path / "linked.py")) == backend("builtin")
+
+
+def test_linked_file_uses_the_folder_of_the_link(tmp_path: Path, load: Load) -> None:
+    write(tmp_path / "one", CHECKER.format("beartype"))
+    write(tmp_path / "other", CHECKER.format("typeguard"))
+    load(tmp_path / "other" / "b.py")
+    try:
+        (tmp_path / "one" / "b.py").symlink_to(tmp_path / "other" / "b.py")
+    except OSError:
+        pytest.skip("Can't make links here")
+    assert settings_of(load(tmp_path / "one" / "b.py")) == backend("beartype")
+
+
+@pytest.mark.parametrize("installed_first", [True, False])
+def test_modules_of_the_same_name(
+    installed_first: bool, tmp_path: Path, load: Load
+) -> None:
+    write(tmp_path, CHECKER.format("beartype"))
+    paths = [tmp_path / "utils.py", tmp_path / "site-packages" / "utils.py"]
+    # The second replaces the first in sys.modules
+    funcs = {
+        path: load(path, "utils") for path in sorted(paths, reverse=installed_first)
+    }
+    assert len(funcs) == 2
+    assert settings_of(funcs[paths[0]]) == backend("beartype")
+    assert settings_of(funcs[paths[1]]) == backend("builtin")
+
+
+def test_callables_use_the_file_of_their_code(tmp_path: Path, load: Load) -> None:
+    write(tmp_path, CHECKER.format("beartype"))
+    func = load(tmp_path / "b.py")
+
+    class Call:
+        method = func
+        __call__ = func
+
+    class Wrapped:
+        @wraps(func)
+        def __call__(self) -> None: ...
+
+    callables: list[Function] = [Call().method, Call(), partial(Call()), Wrapped()]
+    for each in callables:
+        assert settings_of(each) == backend("beartype")
+
+
 def test_path_with_dots(tmp_path: Path, load: Load) -> None:
     write(tmp_path, CHECKER.format("beartype"))
     write(tmp_path / "tests", CHECKER.format("typeguard"))
@@ -207,6 +263,10 @@ def test_zip_gets_no_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.syspath_prepend(archive)
     module: Any = importlib.import_module("typingkit_zipped")
     monkeypatch.setitem(sys.modules, module.__name__, sys.modules.pop(module.__name__))
+    assert settings_of(module.func) == backend("builtin")
+    # Nor those of the working directory, if its module can't be found
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delitem(sys.modules, module.__name__)
     assert settings_of(module.func) == backend("builtin")
 
 
@@ -267,19 +327,20 @@ def test_configure_covers_subpackages(tmp_path: Path, load: Load) -> None:
     )
 
 
-def test_configure_covers_a_module_that_is_run(tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", ["'a'", "__name__"])
+def test_configure_covers_a_module_that_is_run(name: str, tmp_path: Path) -> None:
     package = tmp_path / "a"
     package.mkdir()
-    (package / "__init__.py").write_text(
-        "from typingkit.checkers import configure\nconfigure('a', checker=None)\n"
-    )
-    code = """
+    (package / "__init__.py").touch()
+    code = f"""
+from typingkit.checkers import configure
 from typingkit.checkers._settings import UNSET, backend_for
+configure({name}, checker=None)
 def func(): ...
 print(__name__, func.__module__, backend_for(func, UNSET, None))
 """
-    for name in ("b", "__main__"):
-        (package / f"{name}.py").write_text(code)
+    for file in ("b.py", "__main__.py"):
+        (package / file).write_text(code)
     for module in ("a.b", "a"):
         result = subprocess.run(
             [sys.executable, "-m", module],
@@ -336,7 +397,7 @@ def test_rule_that_checker_cannot_follow(tmp_path: Path, load: Load) -> None:
     func = load(tmp_path / "b.py")
     with pytest.raises(ConfigError, match="items") as info:
         backend_for(func, "beartype", None)
-    assert info.value.__notes__ == [f"From {file}: items"]
+    assert info.value.__notes__ == [f"Also used from {file}: items"]
 
 
 def test_unknown_checker_in_file(tmp_path: Path, load: Load) -> None:
@@ -344,7 +405,7 @@ def test_unknown_checker_in_file(tmp_path: Path, load: Load) -> None:
     func = load(tmp_path / "b.py")
     with pytest.raises(ConfigError, match="Did you mean 'beartype'") as info:
         settings_of(func)
-    assert info.value.__notes__ == [f"From {file}: checker"]
+    assert info.value.__notes__ == [f"Also used from {file}: checker"]
     # The file has no part in this one
     with pytest.raises(ConfigError) as info:
         backend_for(func, "typegard", None)
