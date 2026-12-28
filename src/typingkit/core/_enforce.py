@@ -38,6 +38,7 @@ from typingkit.core._binding import (
     Checked,
     Function,
     Parsed,
+    _Container,
     _parse,
     with_checks,
 )
@@ -244,9 +245,14 @@ class _Checked(Checked):
             member.member_for(value) for member in self.union if member.accepts(value)
         ]
         if len(fitting) > 1:
-            # An array is Iterable too, but only its own type says what size it has
+            # An array is Iterable too, but only its own type says what size it has. Not
+            # so for a plain list, which may be for SizedList or for another member.
             first = [m for m in fitting if m is None or m.parsed or m.items]
-            if len(first) == 1 and first[0] is not None and first[0].parsed:
+            if (
+                len(first) == 1
+                and first[0] is not None
+                and _is_of_own_type(first[0], value)
+            ):
                 fitting = first
         if len(fitting) != 1 or (member := fitting[0]) is None:
             return None
@@ -255,6 +261,13 @@ class _Checked(Checked):
             if any(DEFAULT_MATCHER.fits(value, other) for other in self.others):
                 return None
         return member
+
+
+def _is_of_own_type(member: Checked, value: Any) -> bool:
+    """Whether ``value`` is an array, or really a container of the type of ``member``."""
+    if isinstance(member.parsed, _Container):
+        return isinstance(value, member.origin)
+    return member.parsed is not None
 
 
 class _TypesCall(Call):

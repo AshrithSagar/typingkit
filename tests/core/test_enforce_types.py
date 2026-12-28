@@ -81,6 +81,7 @@ ARRAY: Any = np.ndarray | np.generic
 
 Vector = TypedNDArray[tuple[N]]
 V: Any = Vector
+L: Any = SizedList
 
 type Numbers = SizedList[N, int]  # type: ignore[valid-type]
 type Pair[X] = tuple[X, X]
@@ -822,6 +823,44 @@ class TestInside:
             f(zeros_of(2, 2), zeros_of(2))
         with pytest.raises(DimensionError):
             f(zeros_of(3), zeros_of(2))
+
+    @pytest.mark.parametrize(
+        ("annotation", "value"),
+        [
+            (L[N, int] | list[L[N, int]], [L([1]), L([2])]),
+            (L[N, int] | list[V[N]], [np.zeros(1), np.zeros(1)]),
+            (L[N, int] | Iterable[L[N, int]], [L([1]), L([2])]),
+            (L[N, int] | Sequence[V[N]], [np.zeros(1), np.zeros(1)]),
+            (C.SizedDict[N, str, int] | dict[str, L[N, int]], {"a": L([1])}),
+            (L[Literal[2], int] | list[L[N, int]], [L([1])]),
+        ],
+        ids=str,
+    )
+    def test_builtin_for_another_member(self, annotation: Any, value: Any) -> None:
+        """A plain ``list`` may be for ``SizedList`` too, but isn't here."""
+
+        def f(a: Any) -> None: ...
+
+        f.__annotations__["a"] = annotation
+        enforce_types(f)(value)
+
+    def test_own_container_in_such_a_union(self) -> None:
+        @enforce_types
+        def f(
+            a: SizedList[N, int] | Iterable[SizedList[N, int]], b: Vector[N]
+        ) -> None: ...
+
+        f(SizedList([1, 2]), zeros_of(2))
+        with pytest.raises(DimensionError):
+            f(SizedList([1, 2]), zeros_of(3))
+
+    def test_plain_array_in_such_a_union(self) -> None:
+        @enforce_types
+        def f(a: Vector[N] | Iterable[Vector[N]]) -> None: ...
+
+        plain: Any = np.zeros((2, 2))
+        with pytest.raises(RankError):
+            f(plain)
 
     def test_list_in_such_a_union(self) -> None:
         @enforce_types
