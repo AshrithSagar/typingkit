@@ -57,10 +57,10 @@ def load(monkeypatch: pytest.MonkeyPatch) -> Load:
     return load
 
 
-def write(folder: Path, text: str) -> Path:
-    """Write the ``pyproject.toml`` of a project."""
+def write(folder: Path, text: str, name: str = "pyproject.toml") -> Path:
+    """Write the ``pyproject.toml`` of a project, or its ``typingkit.toml``."""
     folder.mkdir(parents=True, exist_ok=True)
-    file = folder / "pyproject.toml"
+    file = folder / name
     file.write_text(text)
     return file
 
@@ -91,8 +91,53 @@ def test_nearest_file_wins(tmp_path: Path, load: Load) -> None:
     write(tmp_path / "inner", CHECKER.format("typeguard"))
     assert settings_of(load(tmp_path / "inner" / "b.py")) == backend("typeguard")
 
-    write(tmp_path / "bare", '[project]\nname = "bare"\n')
-    assert settings_of(load(tmp_path / "bare" / "b.py")) == backend("builtin")
+
+@pytest.mark.parametrize(
+    "text", ["", '[project]\nname = "bare"\n', "[tool.other]\nx = 1\n"]
+)
+def test_file_without_settings_is_skipped(
+    text: str, tmp_path: Path, load: Load
+) -> None:
+    write(tmp_path, CHECKER.format("beartype"))
+    write(tmp_path / "member", text)
+    func = load(tmp_path / "member" / "src" / "b.py")
+    assert settings_of(func) == backend("beartype")
+
+
+@pytest.mark.parametrize("name", ["pyproject.toml", "typingkit.toml"])
+def test_files_are_not_merged(name: str, tmp_path: Path, load: Load) -> None:
+    write(tmp_path, CHECKER.format("beartype"))
+    # Even if it is empty, so a project can go back to the defaults
+    text = "[tool.typingkit]\n" if name == "pyproject.toml" else ""
+    write(tmp_path / "member", text, name)
+    func = load(tmp_path / "member" / "b.py")
+    assert settings_of(func) == backend("builtin")
+
+
+def test_own_file(tmp_path: Path, load: Load) -> None:
+    write(tmp_path, 'checker = "beartype"\n', "typingkit.toml")
+    assert settings_of(load(tmp_path / "a" / "b.py")) == backend("beartype")
+
+    # Wins in the same folder, without looking at the other
+    write(tmp_path, CHECKER.format("nonsense"))
+    assert settings_of(load(tmp_path / "a" / "b.py")) == backend("beartype")
+
+    # But the nearest folder comes first
+    write(tmp_path / "near", CHECKER.format("typeguard"))
+    assert settings_of(load(tmp_path / "near" / "b.py")) == backend("typeguard")
+
+
+def test_rules_in_own_file(tmp_path: Path, load: Load) -> None:
+    write(tmp_path, "[rules]\nbool-as-int = false\n", "typingkit.toml")
+    expected = make_backend("builtin", Rules(bool_as_int=False))
+    assert settings_of(load(tmp_path / "b.py")) == expected
+
+
+def test_own_file_has_no_prefix(tmp_path: Path, load: Load) -> None:
+    file = write(tmp_path, CHECKER.format("beartype"), "typingkit.toml")
+    with pytest.raises(ConfigError, match="without") as info:
+        settings_of(load(tmp_path / "b.py"))
+    assert str(file) in str(info.value)
 
 
 def test_working_directory_is_ignored(

@@ -231,19 +231,34 @@ int-as-float = true
 bool-as-int = false
 ```
 
+Or in a `typingkit.toml`, without `tool.typingkit`:
+
+```toml
+checker = "beartype"
+
+[rules]
+bool-as-int = false
+```
+
 They apply to the code of your project only.
-For each function, typingkit takes the nearest `pyproject.toml` in the folders above its file.
-That is the only file it reads, even if it has no `[tool.typingkit]`.
-So in a workspace, a member with a `pyproject.toml` of its own doesn't get the settings of the one in the root.
+For each function, typingkit looks for these files in the folders above its file, and uses the nearest one with settings:
+
+- A `pyproject.toml` without `[tool.typingkit]` is skipped.
+  So in a workspace, a member without settings gets those of the root.
+  So does a copy of another project in one of your folders.
+- A member with settings gets only its own, as files aren't merged.
+  An empty `[tool.typingkit]` is enough to go back to the defaults.
+- If a folder has both files, only `typingkit.toml` is used, even if it is empty.
+
 In a notebook, it starts from the working directory.
-The file is read once, so restart Python after changing it.
+A file is read once, so restart Python after changing it.
 
 Packages in `site-packages` don't get these settings.
 Those that you install into a folder of your project do, such as with `pip install --target vendor/`, as they count as your code.
 
 ### In a library
 
-An installed package has no `pyproject.toml`, so these settings are gone for those who install yours.
+An installed package has neither file, so these settings are gone for those who install yours.
 A published library has to call `configure` in its `__init__.py` instead:
 
 ```python
@@ -261,7 +276,7 @@ From strongest to weakest:
 
 1. The arguments of `enforce_types`.
 2. `configure`.
-3. `pyproject.toml`.
+3. `typingkit.toml` or `pyproject.toml`.
 4. The builtin checker, with no rules set.
 
 Each rule is looked up by itself, so an argument can change one and keep the others.

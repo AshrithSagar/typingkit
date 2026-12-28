@@ -813,7 +813,8 @@ def enforce_types(
     ``checker`` is ``"builtin"``, ``"beartype"``, ``"typeguard"``, a function that takes
     a value and a type, its name as ``"package.module:function"``, or None to check only
     typingkit's own types. ``rules`` say what the checker accepts. What isn't given comes
-    from ``typingkit.checkers.configure``, or from ``pyproject.toml``.
+    from ``typingkit.checkers.configure``, or from
+    ``typingkit.toml`` or ``pyproject.toml``.
     """
 
     def decorate(func: Callable[P, R], /) -> Callable[P, R]:

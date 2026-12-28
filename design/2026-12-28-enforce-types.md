@@ -101,12 +101,12 @@ From strongest to weakest:
 1. `RuntimeOptions.scoped(validate=False)`, which turns everything off, as now.
 2. The arguments of `enforce_types`.
 3. `configure("my_package", checker=..., rules=...)`, in code.
-4. `[tool.typingkit]` in `pyproject.toml`.
+4. `typingkit.toml`, or `[tool.typingkit]` in `pyproject.toml`.
 5. The builtin checker, with no rules set.
 
 Each rule is looked up by itself, so an argument can change one and keep the others.
 
-The file is found from the file of the decorated function, which its globals name, and not from the working directory: the nearest `pyproject.toml` in a folder above it, without going past `site-packages`.
+The file is found from the file of the decorated function, which its globals name, and not from the working directory: the nearest of these with settings in a folder above it, without going past `site-packages`.
 So settings apply to a project's own code only, even with its `.venv` inside of it.
 Code without a file, such as in a notebook, uses the working directory.
 Settings are read once, on the first call.

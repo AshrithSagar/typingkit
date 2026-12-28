@@ -53,6 +53,9 @@ class _Settings(NamedTuple):
     path: Path | None = None  # Of the file
 
 
+_OWN_FILE = "typingkit.toml"
+_FILES = (_OWN_FILE, "pyproject.toml")  # The first of them in a folder is used
+
 _configured: dict[str, _Settings] = {}  # By the name of the package
 _used = set[str]()  # The names of the modules with functions that have their settings
 
@@ -76,9 +79,9 @@ def configure(
 
     - Call it when the package is imported, before its functions are first called, as
       they keep the settings of that call. It warns if that has happened
-    - A published library needs it, as its ``pyproject.toml`` isn't installed
+    - A published library needs it, as its settings files aren't installed
     - Covers subpackages too, whose own ``configure`` wins, setting by setting
-    - Wins over ``pyproject.toml``, but not over the arguments of a decorator
+    - Wins over settings files, but not over the arguments of a decorator
     - Replaces what an earlier call set for the same ``package``
 
     ``checker`` is ``"builtin"``, ``"beartype"``, ``"typeguard"``, a function that takes
@@ -123,13 +126,22 @@ def _subtable(table: dict[str, Any], name: str) -> dict[str, Any]:
 
 # Each file is read once. Errors aren't cached, so a file can be fixed in a notebook
 @cache
-def _read(file: Path) -> _Settings:
+def _read(file: Path) -> _Settings | None:
+    """What a file says. None if it has no settings of typingkit."""
     import tomllib  # Only here, as it takes time
 
     try:
         with file.open("rb") as opened:
             document = tomllib.load(opened)
-        table = _subtable(_subtable(document, "tool"), "typingkit")
+        if file.name == _OWN_FILE:
+            table = document
+            if "tool" in table:
+                raise ConfigError("write the settings without [tool.typingkit] here")
+        else:
+            tool = _subtable(document, "tool")
+            if "typingkit" not in tool:
+                return None
+            table = _subtable(tool, "typingkit")
         _check_names("setting", table, ("checker", "rules"))
         checker = table.get("checker", UNSET)
         if checker is not UNSET and not isinstance(checker, str):
@@ -179,7 +191,7 @@ def _is_installed(path: Path) -> bool:
 
 
 def _from_file(func: Any) -> _Settings:
-    """What the nearest ``pyproject.toml`` says for a function."""
+    """What the nearest file with settings says for a function."""
     path = _path_of(func)
     # Links may lead into site-packages, or out of it to a cache
     if path is None or _is_installed(path) or _is_installed(path.resolve()):
@@ -188,9 +200,10 @@ def _from_file(func: Any) -> _Settings:
     if not folder.is_dir():  # Inside a zip
         return _Settings()
     for parent in (folder, *folder.parents):
-        file = parent / "pyproject.toml"
-        if file.is_file():
-            return _read(file)
+        for name in _FILES:
+            file = parent / name
+            if file.is_file() and (settings := _read(file)) is not None:
+                return settings
     return _Settings()
 
 

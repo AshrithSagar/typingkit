@@ -8,6 +8,9 @@ Changes that may break code are marked with **Breaking**.
 - **Breaking:** a container whose item type isn't a type raises a `TypeError`, such as `SizedList[int, "int"]` or `SizedList[int, 3]`.
   0.5.0 accepted every item for these, and versions before it none.
   Types in quotes still work in the annotations of a function with `enforce_types`.
+- **Breaking:** a `pyproject.toml` without `[tool.typingkit]` is skipped when looking for settings.
+  So a member of a workspace gets those of the root, unless it has its own.
+- Add `typingkit.toml` for settings, which is used instead of the `pyproject.toml` in the same folder.
 
 ## 0.5.0
 

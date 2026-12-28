@@ -84,7 +84,7 @@ zeros(3, 4)  # Raises: AnnotationError
 - To check a class, decorate its methods.
 - `checker` says what checks the types that aren't typingkit's: `"builtin"`, `"beartype"`, `"typeguard"`, a function, or `None` for nothing.
   `rules=Rules(bool_as_int=False)`, from `typingkit.checkers`, says what it accepts.
-- For a whole project, set these under `[tool.typingkit]` in `pyproject.toml`.
+- For a whole project, set these under `[tool.typingkit]` in `pyproject.toml`, or in a `typingkit.toml`.
   A published library has to call `typingkit.checkers.configure(__name__, checker=...)` in its `__init__.py` instead.
 
 ## Containers
