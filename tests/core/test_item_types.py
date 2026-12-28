@@ -17,7 +17,8 @@ import pytest
 from typing_extensions import TypeVar
 
 from typingkit.core import ItemError
-from typingkit.core._validators import _is_assignable, validate_items, validate_mapping
+from typingkit.core._matching import DEFAULT_MATCHER
+from typingkit.core._validators import validate_items, validate_mapping
 
 
 class Meta(type):
@@ -120,7 +121,9 @@ def test_agrees_with_checking_one_by_one(item_type: Any) -> None:
     for value in VALUES:
         for items in ([value], [value] * 3, [*VALUES, value]):
             wrong = [
-                i for i, item in enumerate(items) if not _is_assignable(item, item_type)
+                i
+                for i, item in enumerate(items)
+                if not DEFAULT_MATCHER.fits(item, item_type)
             ]
             if not wrong:
                 validate_items(items, item_type)
