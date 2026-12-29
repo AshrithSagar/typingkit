@@ -546,9 +546,7 @@ def _with_checks(
         assert checks is not None and checks.result is not None
         owner = args[0] if checks.is_method else None
         call = Call(checks.name, owner, checks.defined_in)
-        call.method_context.update(
-            {typevar: size for typevar, size in sizes.items() if size is not None}
-        )
+        call.start_with(sizes)
         call.run(checks.check_result, call, result, checks.result)
         return result
 

@@ -488,6 +488,15 @@ class Call:
         self.running: Running | None = None
         self.running_token: Token[Running | None] | None = None
 
+    def start_with(self, sizes: Mapping[Any, Any]) -> None:
+        """Have those ``sizes``, as in the call that this goes on for. None is no size."""
+        for typevar, size in sizes.items():
+            if size is None:
+                continue
+            self.method_context[typevar] = size
+            if typevar in self.class_typevars and typevar not in self.class_context:
+                self.numbers[typevar] = size  # Which isn't a size of the instance
+
     def __enter__(self) -> None:
         """Put the sizes into effect, for arrays made while the function runs."""
         self.tokens = (
