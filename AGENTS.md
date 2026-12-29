@@ -73,7 +73,7 @@ uv run --with torch --with jax basedpyright --warnings src tests/other_libraries
 | `src/typingkit/core/_names.py`             | Finds the names around a function, for annotations that are strings                        |
 | `src/typingkit/core/_matching.py`          | The builtin checker: whether a value fits a type                                           |
 | `src/typingkit/core/_dimexpr.py`           | Dimension operators, and how they are evaluated                                            |
-| `src/typingkit/core/_sizes.py`             | The sizes in effect while a checked function runs                                          |
+| `src/typingkit/core/_sizes.py`             | The sizes in effect while a checked function runs, and those of inherited TypeVars         |
 | `src/typingkit/core/`                      | The `Sized` containers, one file each, and their shared `_` modules                        |
 | `src/typingkit/checkers/`                  | The checkers that can check values, and the rules they follow                              |
 | `src/typingkit/numpy/_typed/`              | `TypedNDArray`, the deprecated `enforce_shapes`, and how arrays are read for `_binding.py` |
@@ -106,6 +106,7 @@ To add a check, override that method, not `__runtime_generic_post_init__`.
 ## Rules
 
 - Support Python 3.12 to 3.15.
+  Say in `docs/limitations.md` what needs a newer version.
   Import `TypeVar` from `typing_extensions`, as its defaults need Python 3.13.
 - Names in NumPy that exist only in its stubs, such as `np._OrderKACF`, must stay out of code that runs.
 - Both `typing.Union[X, Y]` and `X | Y` must work.

@@ -434,8 +434,8 @@ class _TypesCall(Call):
 
     __slots__: tuple[str, ...] = ("numbers", "looks")
 
-    def __init__(self, func_name: str, owner: Any) -> None:
-        super().__init__(func_name, owner)
+    def __init__(self, func_name: str, owner: Any, defined_in: tuple[str, str]) -> None:
+        super().__init__(func_name, owner, defined_in)
         # Those for TypeVars of the class, while the instance has no such size
         self.numbers: dict[TypeVar, int] = {}
         # What values are for types, by the id of the value, which is kept with it so

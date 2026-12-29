@@ -9,7 +9,7 @@ import importlib
 import subprocess
 import sys
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Generic, Literal
 
 import numpy as np
 import pytest
@@ -193,3 +193,203 @@ def test_more_checks_after_the_sizes() -> None:
     assert model.fit([1, 2], 1) == 0  # The call that failed didn't bind N
     with pytest.raises(SizeError):
         model.fit([1], -1)
+
+
+# ── Sizes of inherited methods ────────────────────────────────────────────────
+
+K = TypeVar("K", bound=int, default=int)
+
+
+class Parent(Generic[N]):
+    @with_checks
+    def fit(self, x: SizedList[N, int]) -> None: ...
+
+
+class SameName(Parent[N], Generic[N]):
+    @with_checks
+    def own(self, x: SizedList[N, int]) -> None: ...
+
+
+class Renamed(Parent[K], Generic[K]):
+    @with_checks
+    def own(self, x: SizedList[K, int]) -> None: ...
+
+    @with_checks
+    def free(self, x: SizedList[N, int]) -> None: ...  # N isn't of this class
+
+
+class Bare(Parent): ...
+
+
+class AnySize(Parent[int]): ...
+
+
+class Two(Parent[Literal[2]]): ...
+
+
+class DeepTwo(Renamed[Literal[2]]): ...
+
+
+class Deep(Renamed[N], Generic[N]):
+    @with_checks
+    def deep(self, x: SizedList[N, int]) -> None: ...
+
+
+class BareMiddle(Renamed): ...
+
+
+class New[S: int](Parent[S]):
+    @with_checks
+    def own(self, x: SizedList[S, int]) -> None: ...
+
+
+class Runtime(RuntimeGeneric[N]):
+    @with_checks
+    def fit(self, x: SizedList[N, int]) -> None: ...
+
+
+class RuntimeChild(Runtime[K]):
+    @with_checks
+    def own(self, x: SizedList[K, int]) -> None: ...
+
+
+class Pair(Generic[N, K]):
+    @with_checks
+    def first(self, x: SizedList[N, int]) -> None: ...
+
+    @with_checks
+    def second(self, x: SizedList[K, int]) -> None: ...
+
+
+class Swapped(Pair[K, N], Generic[N, K]):
+    @with_checks
+    def own_first(self, x: SizedList[N, int]) -> None: ...
+
+
+class Left(Parent[N], Generic[N]): ...
+
+
+class Right(Parent[N], Generic[N]):
+    @with_checks
+    def right(self, x: SizedList[N, int]) -> None: ...
+
+
+class Diamond(Left[N], Right[N], Generic[N]): ...
+
+
+class Overrides(Renamed[N], Generic[N]):
+    @with_checks
+    def fit(self, x: SizedList[N, int]) -> None:
+        super().fit(x)
+
+
+@pytest.mark.parametrize(
+    ("cls", "first", "second"),
+    [
+        (Parent, "fit", "fit"),
+        (SameName, "fit", "own"),
+        (Renamed, "fit", "fit"),
+        (Renamed, "fit", "own"),
+        (Renamed, "own", "fit"),
+        (Bare, "fit", "fit"),
+        (AnySize, "fit", "fit"),
+        (Deep, "deep", "fit"),
+        (Deep, "own", "deep"),
+        (BareMiddle, "own", "fit"),
+        (New, "fit", "own"),
+        (Runtime, "fit", "fit"),
+        (RuntimeChild, "fit", "own"),
+        (Swapped, "own_first", "second"),
+        (Diamond, "fit", "right"),
+        (Overrides, "fit", "own"),
+    ],
+)
+def test_inherited_sizes_are_kept(cls: Any, first: str, second: str) -> None:
+    instance = cls()
+    getattr(instance, first)([1])
+    with pytest.raises(SizeError, match=r"expected 1 \(class-level"):
+        getattr(instance, second)([1, 2])
+    getattr(instance, second)([1])
+    getattr(cls(), second)([1, 2])  # Another instance has its own
+
+
+@pytest.mark.parametrize(
+    ("cls", "first", "second"),
+    [
+        (Swapped, "first", "own_first"),
+        (Swapped, "first", "second"),
+        (Renamed, "fit", "free"),
+        (Renamed, "free", "fit"),
+        (Renamed, "free", "free"),
+    ],
+)
+def test_other_sizes_are_apart(cls: Any, first: str, second: str) -> None:
+    instance = cls()
+    getattr(instance, first)([1])
+    getattr(instance, second)([1, 2])
+
+
+@pytest.mark.parametrize("cls", [Two, DeepTwo])
+def test_size_given_to_a_base(cls: Any) -> None:
+    for _ in range(2):
+        with pytest.raises(SizeError, match="expected 2"):
+            cls().fit([1])
+        cls().fit([1, 2])
+
+
+def test_inherited_sizes_without_a_module() -> None:
+    names: dict[str, Any] = {"with_checks": with_checks, "SizedList": SizedList}
+    source = """
+class Parent[T: int]:
+    @with_checks
+    def fit(self, x: SizedList[T, int]): ...
+class Child[S: int](Parent[S]): ...
+"""
+    exec(source, names)
+    child = names["Child"]()
+    child.fit([1])
+    with pytest.raises(SizeError):
+        child.fit([1, 2])
+
+
+def test_refused_call_binds_nothing_in_a_child() -> None:
+    class Both(Generic[N]):
+        @with_checks
+        def fit(self, x: SizedList[N, int], y: SizedList[N, int]) -> None: ...
+
+    class Child(Both[K], Generic[K]): ...
+
+    child: Any = Child()
+    with pytest.raises(SizeError):
+        child.fit([1], [1, 2])
+    child.fit([1, 2], [1, 2])
+
+
+def test_inherited_sizes_while_the_method_runs() -> None:
+    class Maker(Generic[N]):
+        @enforce_types
+        def fit(self, x: TypedNDArray[tuple[N]]) -> None: ...
+
+        @enforce_types
+        def make(self, size: int) -> None:
+            TypedNDArray[tuple[N]](np.zeros(size))
+
+        @enforce_types
+        def pad(self, size: int) -> TypedNDArray[tuple[Add[N, Literal[1]]]]:
+            return TypedNDArray(np.zeros(size))
+
+        @enforce_types
+        def number(self, size: N) -> None: ...
+
+    class Child(Maker[K], Generic[K]): ...
+
+    child: Any = Child()
+    child.fit(np.ones(3))
+    child.make(3)
+    child.pad(4)
+    child.number(3)
+    for method in child.make, child.pad:
+        with pytest.raises(DimensionError):
+            method(5)
+    with pytest.raises(SizeError):
+        child.number(5)

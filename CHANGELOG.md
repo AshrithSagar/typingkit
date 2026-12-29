@@ -3,6 +3,13 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
+## Unreleased
+
+- **Breaking:** methods with `enforce_types` that a class inherits keep the sizes of the instance.
+  With `class Child(Parent[K])`, sizes that `Parent` calls `N` were forgotten after each call.
+  A size given to the parent, as in `Parent[Literal[3]]`, is checked too.
+- Fix a class that swaps the TypeVars of the one it extends, as in `class Swapped(Pair[K, N], Generic[N, K])`, whose methods refused correct sizes.
+
 ## 0.5.2
 
 - Fix `enforce_types` for annotations in quotes, or with `from __future__ import annotations`, that use the type parameters of a class or names inside of a function.

@@ -15,9 +15,9 @@ import inspect
 import sys
 import weakref
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Container, Iterable, Mapping, MutableMapping
 from contextvars import Token
-from functools import wraps
+from functools import lru_cache, wraps
 from threading import RLock
 from typing import Any, ClassVar, ParamSpec, cast, get_args, get_origin, override
 
@@ -26,7 +26,12 @@ from typing_extensions import TypeVar
 from typingkit._compat import is_union_origin
 from typingkit.core._dimexpr import computed_constraint, is_computed
 from typingkit.core._options import RuntimeOptions
-from typingkit.core._sizes import class_sizes, method_sizes
+from typingkit.core._sizes import (
+    SizesOfBase,
+    class_sizes,
+    method_sizes,
+    sizes_of_class,
+)
 from typingkit.core._validators import (
     LengthError,
     SizeError,
@@ -47,7 +52,7 @@ from typingkit.core.generics import (
 )
 
 # Class-level bindings by ``id`` of the instance, since instances may be unhashable
-_instance_bindings: dict[int, tuple[weakref.ref[Any], dict[TypeVar, int], RLock]] = {}
+_instance_bindings: dict[int, tuple[weakref.ref[Any], dict[Any, int], RLock]] = {}
 
 P = ParamSpec("P")  # ParamSpec for function parameters
 R = TypeVar("R")  # TypeVar for return type
@@ -288,6 +293,7 @@ class Function:
 
     __slots__: tuple[str, ...] = (
         "name",
+        "defined_in",
         "is_method",
         "positional",
         "keywords",
@@ -301,6 +307,13 @@ class Function:
         self.name: str
         hints: dict[str, Checked]
         self.name, hints = self._read(func)
+        # The module, and the name of the class there, if it is a method
+        path: str = getattr(func, "__qualname__", "")
+        self.defined_in: tuple[str, str] = (
+            # With exec, functions may have none, but classes say this
+            getattr(func, "__module__", None) or "builtins",
+            path.rpartition(".")[0],
+        )
         parameters = inspect.signature(func).parameters.values()
         self.positional: tuple[str, ...] = tuple(
             p.name
@@ -378,20 +391,29 @@ class Call:
         "func_name",
         "class_typevars",
         "class_context",
+        "instance_sizes",
         "lock",
         "method_context",
         "computed",
         "tokens",
     )
 
-    def __init__(self, func_name: str, owner: Any) -> None:
+    def __init__(self, func_name: str, owner: Any, defined_in: tuple[str, str]) -> None:
         self.func_name: str = func_name
-        self.class_typevars: tuple[Any, ...] = getattr(
-            cast(Any, type(owner)), "__parameters__", ()
+        cls = cast(Any, type(owner))
+        # Those of the class that the method is from, which ``owner`` may only extend
+        keys = _keys_of_class(cls, defined_in)
+        self.class_typevars: Container[Any] = keys
+        # What the instance keeps, and the same by those TypeVars
+        self.instance_sizes: dict[Any, int] = {}
+        self.lock: RLock | None = None
+        if keys:
+            self.instance_sizes, self.lock = _sizes_of_instance(owner)
+        self.class_context: MutableMapping[TypeVar, int] = (
+            self.instance_sizes
+            if keys is sizes_of_class(cls).keys[cls]
+            else SizesOfBase(self.instance_sizes, keys)
         )
-        self.class_context: dict[TypeVar, int]
-        self.lock: RLock | None
-        self.class_context, self.lock = _get_instance_class_context(owner)
         self.method_context: dict[TypeVar, int] = {}
         # Sizes to check when every TypeVar is bound: where they are, the index of the
         # dimension, the annotated size, the actual one, and the error to raise
@@ -418,12 +440,12 @@ class Call:
         # Another thread that uses the instance must not see sizes that are undone, nor
         # lose its own by that
         with self.lock:
-            before = self.class_context.copy()
+            before = self.instance_sizes.copy()
             try:
                 check(*args)
             except BaseException:
-                self.class_context.clear()
-                self.class_context.update(before)
+                self.instance_sizes.clear()
+                self.instance_sizes.update(before)
                 raise
 
     def check(self, value: Any, checked: Checked, where: str) -> None:
@@ -478,7 +500,7 @@ class Call:
     def check_computed(self) -> None:
         """Check the sizes that are computed from others, once those are bound."""
         for where, index, dim, actual, size_error in self.computed:
-            sizes = self.class_context | self.method_context
+            sizes = {**self.class_context, **self.method_context}
             constraint = computed_constraint(dim, sizes)
             if constraint is not None and not is_length_allowed(actual, constraint):
                 raise size_error(
@@ -492,9 +514,21 @@ def _describe(where: str, index: int | None) -> str:
     return where if index is None else f"{where} dimension {index}"
 
 
-def _get_instance_class_context(
-    instance: Any,
-) -> "tuple[dict[TypeVar, int], RLock | None]":
+@lru_cache(maxsize=1024)
+def _keys_of_class(cls: type, defined_in: tuple[str, str]) -> Mapping[TypeVar, Any]:
+    """
+    The TypeVars of the class that a method is defined in, with their keys in the sizes of
+    an instance of ``cls``. Those of ``cls`` if it isn't known, as for a function that was
+    made into a method later.
+    """
+    keys = sizes_of_class(cls).keys
+    for base in cls.__mro__:
+        if (base.__module__, base.__qualname__) == defined_in:
+            return keys.get(base, {})
+    return keys[cls]
+
+
+def _sizes_of_instance(instance: Any) -> "tuple[dict[Any, int], RLock | None]":
     """
     Get or create the class-level TypeVar bindings of an instance, and their lock.
 
@@ -503,9 +537,6 @@ def _get_instance_class_context(
     list ``__weakref__``), bindings can't be tracked and last for one call only. That
     needs no lock.
     """
-    if not getattr(cast(Any, type(instance)), "__parameters__", ()):
-        return {}, None  # Not generic, so nothing binds at class level
-
     key = id(instance)
     if (entry := _instance_bindings.get(key)) is not None:
         return entry[1:]
@@ -514,7 +545,8 @@ def _get_instance_class_context(
         if (entry := _instance_bindings.get(key)) is not None and entry[0] is ref:
             _instance_bindings.pop(key)
 
-    bindings = dict[TypeVar, int]()
+    cls = cast(Any, type(instance))
+    bindings = dict(sizes_of_class(cls).given)
     try:
         ref = weakref.ref(instance, release)
     except TypeError:
@@ -540,7 +572,8 @@ def with_checks(
         nonlocal checks
         if checks is None:
             checks = Function(func) if read is None else read(func, args)
-        call = call_type(checks.name, args[0] if checks.is_method and args else None)
+        owner = args[0] if checks.is_method and args else None
+        call = call_type(checks.name, owner, checks.defined_in)
         call.run(checks.check_arguments, call, args, kwargs)
         return call, checks
 

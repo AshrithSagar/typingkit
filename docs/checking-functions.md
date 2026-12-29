@@ -130,6 +130,22 @@ model.pick(4)  # Raises: SizeError
 A number alone doesn't set the size of an instance.
 Before the first `fit`, `pick` takes any `int`.
 
+This also works for a class that extends another one, whatever its TypeVars are called:
+
+```python
+class Named(Model[M]):
+    @enforce_types
+    def name(self, names: SizedList[M, str]) -> None: ...
+
+class Model3(Model[Literal[3]]): ...
+
+named = Named[int]()
+named.fit(np.ones(2))  # Passes, and M is 2 from now on
+named.name(["a"])  # Raises: SizeError
+
+Model3().fit(np.ones(4))  # Raises: DimensionError
+```
+
 ## Other rules
 
 - A value in a union may be of any of its types.
