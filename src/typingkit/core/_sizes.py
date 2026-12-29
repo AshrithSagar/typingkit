@@ -121,8 +121,8 @@ def sizes_of_class(cls: type) -> ClassSizes:
         known = keys[current]
         for base in _declared_bases(current):
             origin: Any = get_origin(base) or base
-            if origin in keys:
-                continue
+            if origin in keys or not isinstance(origin, type):
+                continue  # Such as NamedTuple, which is a function
             keys[origin] = found = dict[Any, Any]()
             todo.append(origin)
             parameters: tuple[Any, ...] = getattr(origin, "__parameters__", ())

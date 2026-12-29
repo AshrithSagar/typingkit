@@ -33,6 +33,7 @@ from typing import (
     Generic,
     Literal,
     LiteralString,
+    NamedTuple,
     NewType,
     Optional,
     ParamSpec,
@@ -1526,3 +1527,17 @@ class TestReading:
 type Quoted = "list[Vector[N]]"  # type: ignore[valid-type]
 type QuotedJSON = "dict[str, QuotedJSON] | str"
 type Points[X] = TypedNDArray[tuple[X]]  # type: ignore[type-var]
+
+
+def test_methods_of_a_named_tuple() -> None:
+    class Row(NamedTuple):
+        x: int
+
+        @enforce_types
+        def plus(self, other: int) -> int:
+            return self.x + other
+
+    row: Any = Row(1)
+    assert row.plus(2) == 3
+    with pytest.raises(AnnotationError):
+        row.plus("a")
