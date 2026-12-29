@@ -8,6 +8,7 @@ Changes that may break code are marked with **Breaking**.
 - Add `TypedDataclass`, a base for dataclasses that [checks every field](https://ashrithsagar.github.io/typingkit/containers/#dataclasses), such as `rate: float`, or `left: T` in `Pair[int](1, 2)`.
   Fields that are set later are checked too, though sizes aren't compared to other fields then.
 - Functions with `enforce_types` are checked about 5 times faster for ordinary types and short lists, and nearly 2 times for arrays.
+- Add a page about [performance](https://ashrithsagar.github.io/typingkit/performance/), with a comparison to other libraries.
 - Deprecate `SizedDataclass`, which will be removed in 0.6.0.
   Use `TypedDataclass` instead, or with `checker=None`, which is the closest to it.
 - Fix a `SizedDataclass` that uses a TypeVar of the one it extends for something else, as in `class Swapped(Parent[N, M])`, which refused correct sizes.

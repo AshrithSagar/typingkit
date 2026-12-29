@@ -215,3 +215,5 @@ Two things help in a hot loop:
 - Make an alias once, outside of the loop, as in `Vector3 = TypedNDArray[tuple[Literal[3]]]`.
   Subscripting the type each time makes it about 1.5 times slower.
 - Enter `scoped(validate=False)` once, around the loop.
+
+[Performance](performance.md) has numbers, also for functions and dataclasses.

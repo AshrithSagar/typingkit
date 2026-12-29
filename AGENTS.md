@@ -15,6 +15,7 @@ uv run ruff check --select I --fix src tests benchmarks        # Sort imports
 uv run ruff format src tests benchmarks                        # Format
 uv run rumdl fmt .                                             # Format Markdown
 uv run python benchmarks/run.py                                # Time the checks
+uv run --with pydantic --with jaxtyping python benchmarks/compare.py  # Next to other libraries, for docs/performance.md
 uv run zensical serve                                          # Preview the docs site
 ```
 

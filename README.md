@@ -115,6 +115,11 @@ Operations on it give the same results, and it works in other libraries that tak
 
 See the [documentation](https://ashrithsagar.github.io/typingkit/) for more, such as [containers](https://ashrithsagar.github.io/typingkit/containers/), [checking functions](https://ashrithsagar.github.io/typingkit/checking-functions/), [PyTorch and JAX](https://ashrithsagar.github.io/typingkit/pytorch-and-jax/), and [what isn't checked](https://ashrithsagar.github.io/typingkit/limitations/).
 
+### Speed
+
+Checking an array takes the same time for ten numbers as for a billion, about 3 µs, and nothing is skipped.
+That is less than half of what jaxtyping takes, and under 1% of a function that takes 10 ms. See [performance](https://ashrithsagar.github.io/typingkit/performance/) for a comparison, and for when checks aren't worth it.
+
 ### With coding agents
 
 The package includes a [skill](https://github.com/AshrithSagar/typingkit/blob/main/src/typingkit/.agents/skills/typingkit/SKILL.md) that teaches coding agents to use it.

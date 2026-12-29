@@ -13,6 +13,7 @@ nav = [
     { "Type checkers" = "type-checkers.md" },
     { "PyTorch and JAX" = "pytorch-and-jax.md" },
     { "Runtime generics" = "runtime-generics.md" },
+    { "Performance" = "performance.md" },
     { "Limitations" = "limitations.md" },
   ] },
   { "Reference" = [
