@@ -7,6 +7,9 @@ Changes that may break code are marked with **Breaking**.
 
 - Add shapes with [any number of dimensions](https://ashrithsagar.github.io/typingkit/arrays/#any-number-of-dimensions): `tuple[*Batch, N]`, where all sizes of `Batch` have to be the same in a call, and `tuple[*tuple[int, ...], N]`.
   They work for arrays of NumPy, PyTorch and JAX, in functions, classes and dataclasses.
+- Add [broadcasting](https://ashrithsagar.github.io/typingkit/arrays/#broadcasting): `*Broadcast[*Batch]` from `typingkit.numpy.dims` for any number of dimensions, and `N | Literal[1]` for one.
+- **Breaking:** `N | Literal[1]` in a shape is the size `N` or 1, as above.
+  It accepted any size before.
 - Functions with `enforce_types` are checked about 6 times faster for arrays, 4 times for methods of generic classes, and twice for ordinary types, once they have been called 16 times.
   A `TypedDataclass` with arrays is made 10 times faster, and a checked array such as `Vector(x)` 3 times.
   See [performance](https://ashrithsagar.github.io/typingkit/performance/#the-first-calls) for what isn't faster.

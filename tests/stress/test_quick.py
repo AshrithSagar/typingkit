@@ -29,7 +29,7 @@ from typingkit.core import (
 )
 from typingkit.core._sizes import class_sizes, method_sizes
 from typingkit.numpy import DimensionError, NDArrayOptions, TypedNDArray, enforce_types
-from typingkit.numpy.dims import Add
+from typingkit.numpy.dims import Add, Broadcast
 
 M = TypeVar("M", bound=int)
 N = TypeVar("N", bound=int)
@@ -84,6 +84,12 @@ KINDS: list[tuple[Any, Make]] = [
     (A[tuple[*Batch], F64], array(Batch)),
     (A[tuple[Unpack[tuple[int, ...]], N]], array(1, 2, N)),
     (A[tuple[Unpack[tuple[N, ...]]]], array(N, N)),
+    (A[tuple[*Broadcast[*Batch], N]], array(Batch, N)),
+    (A[tuple[*Broadcast[*Batch, N], M | Literal[1]], F64], array(Batch, N, M)),
+    (A[tuple[N | Literal[1]]], array(N)),
+    (A[tuple[*Broadcast[*Batch], N]], array(1, N)),
+    (A[tuple[*Broadcast[*Batch]]], array()),
+    (A[tuple[M | Literal[1], N]], array(1, N)),
     (A[tuple[Literal[2], N]], array(2, N)),
     (A[tuple[Literal[1, 2], int]], array(2, 5)),
     (A[tuple[Add[N, Literal[1]]]], array(2)),

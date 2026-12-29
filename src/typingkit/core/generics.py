@@ -280,10 +280,16 @@ def _substitute(tp: Any, mapping: dict[Any, Any]) -> Any:
     if not changed:
         return tp
 
+    return _with_args(tp, tuple(resolved))
+
+
+def _with_args(tp: Any, args: tuple[Any, ...]) -> Any:
+    """``tp`` with other type arguments. As it is if it doesn't allow them."""
     try:
-        return subscript_origin(origin, tuple(resolved))
+        changed: Any = subscript_origin(get_origin(tp), args)
     except TypeError:
         return tp
+    return cast(Any, Unpack)[changed] if is_unpacked(tp) else changed
 
 
 # typing_extensions has its own TypeAliasType on some Python versions
@@ -362,10 +368,7 @@ def _resolve_runtime_ctx(tp: Any) -> Any:
     if resolved_args == args:
         return tp
 
-    try:
-        return subscript_origin(origin, resolved_args)
-    except TypeError:
-        return tp
+    return _with_args(tp, resolved_args)
 
 
 def _resolve_each(args: tuple[Any, ...], ctx: dict[Any, Any]) -> tuple[Any, ...]:

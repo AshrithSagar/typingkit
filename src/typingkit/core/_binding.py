@@ -29,7 +29,14 @@ from typing_extensions import TypeVar
 
 from typingkit._compat import is_union_origin
 from typingkit.core._dimexpr import computed_constraint, is_computed
-from typingkit.core._dims import Found, Size, is_variable
+from typingkit.core._dims import (
+    Broadcasting,
+    CantBroadcast,
+    Found,
+    Size,
+    broadcast_all,
+    is_variable,
+)
 from typingkit.core._instances import keys_of_class, sizes_of_instance
 from typingkit.core._matching import (
     _COLLECTION_TYPES,
@@ -432,6 +439,7 @@ class Call:
         "lock",
         "method_context",
         "computed",
+        "broadcast",
         "tokens",
         "numbers",
         "looks",
@@ -464,6 +472,8 @@ class Call:
         # Sizes to check when every TypeVar is bound: where they are, the index of the
         # dimension, the annotated size, the actual one, and the error to raise
         self.computed: list[tuple[str, int | None, Any, int, type[Exception]]] = []
+        # The same for sizes that are broadcast, by TypeVar
+        self.broadcast: dict[Any, list[_Broadcast]] = {}
         self.tokens: tuple[Token[Any], Token[Any]] | None = None
         # Those for TypeVars of the class, while the instance has no such size
         self.numbers: dict[TypeVar, int] = {}
@@ -621,6 +631,11 @@ class Call:
                         f"In {self.func_name}(...), {_describe(where, index)} [{dim}] "
                         + f"expected {expected} ({level}-level binding), got {size}"
                     )
+            elif isinstance(dim, Broadcasting):
+                where_it_is = _describe(where, index)
+                self.broadcast.setdefault(dim.variable, []).append(
+                    (where_it_is, size, parsed.size_error)
+                )
             elif is_computed(dim):
                 self.computed.append(
                     (where, index, dim, cast(int, size), parsed.size_error)
@@ -687,6 +702,24 @@ class Call:
         # An array or container says more about what is wrong
         return max(refusing, key=lambda m: m.parsed is not None) if refusing else None
 
+    def _check_broadcast(self, variable: Any, found: "list[_Broadcast]") -> None:
+        """Bind ``variable`` to what the sizes are broadcast to, or compare them to it."""
+        is_class_level = variable in self.class_typevars
+        context = self.class_context if is_class_level else self.method_context
+        # The latter for a number, which isn't a size of the instance
+        known = context.get(variable, self.method_context.get(variable))
+        try:
+            total = broadcast_all([size for _, size, _ in found], known)
+        except CantBroadcast as error:
+            where, size, size_error = found[error.index]
+            raise size_error(
+                f"In {self.func_name}(...), {where} [{variable}]: {size} {error}"
+            ) from None
+        if is_class_level and self.limits:
+            where, _, size_error = found[0]
+            self.check_limits(variable, total, where, size_error)
+        context.setdefault(variable, total)
+
     def check_limits(
         self, typevar: Any, size: Size, where: str, error: type[Exception]
     ) -> None:
@@ -703,7 +736,14 @@ class Call:
             )
 
     def check_computed(self) -> None:
-        """Check the sizes that are computed from others, once those are bound."""
+        """
+        Check the sizes that depend on others, once those are bound: what they are computed
+        from, or have to be broadcast to.
+        """
+        if self.broadcast:
+            for variable, found in self.broadcast.items():
+                self._check_broadcast(variable, found)
+            self.broadcast.clear()
         for where, index, dim, actual, size_error in self.computed:
             sizes = {**self.class_context, **self.method_context}
             constraint = computed_constraint(dim, sizes)
@@ -713,6 +753,10 @@ class Call:
                     + f"expected {describe_lengths(constraint)}, got {actual}"
                 )
         self.computed.clear()
+
+
+type _Broadcast = tuple[str, Size, type[Exception]]
+"""Where a size is, the size, and the error to raise if it doesn't fit."""
 
 
 def _describe(where: str, index: int | None) -> str:

@@ -16,7 +16,7 @@ from typingkit.core import RuntimeOptions, SizedList, SizeError, TypedDataclass
 
 torch: Any = pytest.importorskip("torch")
 
-from typingkit.numpy.dims import Add  # noqa: E402
+from typingkit.numpy.dims import Add, Broadcast  # noqa: E402
 from typingkit.torch import (  # noqa: E402
     DimensionError,
     DTypeError,
@@ -33,6 +33,19 @@ F32 = np.dtype[np.float32]
 
 T: Any = TypedTensor
 Matrix = T[tuple[Literal[2], Literal[3]], F32]
+
+
+def test_broadcasting() -> None:
+    @enforce_types
+    def add[*Batch](
+        x: T[tuple[*Broadcast[*Batch]]],  # type: ignore[valid-type]
+        y: T[tuple[*Broadcast[*Batch]]],  # type: ignore[valid-type]
+    ) -> T[tuple[*Batch]]:  # type: ignore[valid-type]
+        return x + y
+
+    assert add(torch.ones(8, 1, 3), torch.ones(5, 3)).shape == (8, 5, 3)
+    with pytest.raises(DimensionError, match=r"\(4, 3\) can't be broadcast with"):
+        add(torch.ones(8, 5, 3), torch.ones(4, 3))
 
 
 def test_batch_dimensions() -> None:

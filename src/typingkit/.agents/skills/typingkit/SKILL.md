@@ -81,6 +81,8 @@ def mean(x: TypedNDArray[tuple[*Batch, D]]) -> TypedNDArray[tuple[*Batch]]:
 mean(TypedNDArray(np.ones((8, 5, 3))))  # Passes
 ```
 
+For sizes that may be broadcast, write `D | Literal[1]`, and `*Broadcast[*Batch]` with `Broadcast` from `typingkit.numpy.dims`.
+
 Use `np.dtype[np.floating]` or `np.dtype[np.integer]` to accept any float or integer.
 
 For PyTorch and JAX, use `TypedTensor` from `typingkit.torch` and `TypedArray` from `typingkit.jax` in the same way.

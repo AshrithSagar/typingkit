@@ -24,7 +24,14 @@ from typing import (
     override,
 )
 
-from typingkit.core._dims import Size, is_variable, sizes_by_argument
+from typingkit.core._dims import (
+    Broadcasting,
+    CantBroadcast,
+    Size,
+    broadcast_all,
+    is_variable,
+    sizes_by_argument,
+)
 from typingkit.core._names import NamesAroundClass
 from typingkit.core._validators import SizeError
 from typingkit.core.generics import (
@@ -126,8 +133,12 @@ class CheckedDataclass(RuntimeGeneric[Unpack[Ts]]):
     ) -> dict[Any, Size]:
         """The size of each TypeVar, which has to be the same in every field."""
         bound = dict[Any, tuple[Size, str]]()
+        broadcast = dict[Any, list[tuple[Size, str]]]()
         for name, view, annotation in checked:
             for dim, size in view.__runtime_generic_sizes__(annotation):
+                if isinstance(dim, Broadcasting):
+                    broadcast.setdefault(dim.variable, []).append((size, name))
+                    continue
                 if not is_variable(dim):
                     continue
                 first, first_name = bound.setdefault(dim, (size, name))
@@ -136,7 +147,18 @@ class CheckedDataclass(RuntimeGeneric[Unpack[Ts]]):
                         f"{type(self).__name__}: {dim.__name__} is {first} in"
                         + f" {first_name!r}, but {size} in {name!r}"
                     )
-        return {typevar: size for typevar, (size, _) in bound.items()}
+        sizes = {typevar: size for typevar, (size, _) in bound.items()}
+        for variable, found in broadcast.items():
+            try:
+                sizes[variable] = broadcast_all(
+                    [size for size, _ in found], sizes.get(variable)
+                )
+            except CantBroadcast as error:
+                raise SizeError(
+                    f"{type(self).__name__}: {variable.__name__} is {error.size} in"
+                    + f" {found[error.index][1]!r}, which {error}"
+                ) from None
+        return sizes
 
     @override
     def __runtime_generic_sizes__(

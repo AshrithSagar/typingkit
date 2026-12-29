@@ -39,7 +39,8 @@ from typingkit.core._binding import (
     Sizes,
     outside_constructors,
 )
-from typingkit.core._dims import Repeated
+from typingkit.core._dimexpr import is_computed
+from typingkit.core._dims import variables_in
 from typingkit.core._instances import keys_of_class
 from typingkit.core._names import NamesAround
 from typingkit.core._options import RuntimeOptions
@@ -456,12 +457,9 @@ def _find_sizes(found: Iterable[Checked], scope: Scope) -> Sizes:
         for parsed in checked.reads.parsed:
             if parsed.is_certain:
                 for dim in parsed.dims:
-                    dim = dim.dim if isinstance(dim, Repeated) else dim
-                    in_signature.update(
-                        (dim,)
-                        if isinstance(dim, TypeVar)
-                        else getattr(dim, "__parameters__", ())
-                    )
+                    in_signature.update(variables_in((dim,)))
+                    if is_computed(dim):
+                        in_signature.update(dim.__parameters__)
     return {
         typevar: typevar in in_signature
         for typevar in numbers

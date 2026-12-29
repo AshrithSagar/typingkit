@@ -76,9 +76,15 @@ from typingkit.core._dimexpr import (
     is_computed,
 )
 from typingkit.core._dims import (
+    Broadcasting,
+    BroadcastTo,
+    CantBroadcast,
     Found,
     Repeated,
     Size,
+    broadcast_all,
+    broadcasts_to,
+    exact_dims,
     flat_dims,
     is_variable,
     is_variadic,
@@ -273,17 +279,31 @@ def _validate_shape(expected: _AnyShape, actual: _Shape) -> None:
 
     dims = match_dims(expected, actual)
     if dims is None:
-        least = sum(not is_variadic(dim) for dim in expected)
-        at_least = "" if least == len(expected) else "at least "
-        raise RankError(f"Expected {at_least}{least} dimensions, got {len(actual)}")
+        count = sum(not is_variadic(dim) for dim in expected)
+        limit = "" if count == len(expected) else "at least "
+        if limit and len(actual) >= count:  # Too many to be broadcast
+            count, limit = len(exact_dims(expected)), "at most "
+        raise RankError(f"Expected {limit}{count} dimensions, got {len(actual)}")
 
     bindings = dict[TypeVar, tuple[int, int]]()
     # store: TypeVar -> (first_index, first_value)
+
+    broadcast = dict[Any, list[tuple[int, int]]]()
 
     for exp, act, idx in dims:
         if not isinstance(act, int) or idx is None:
             continue  # Any sizes of a TypeVarTuple
         origin: Any = get_origin(exp)
+
+        # TypeVar | Literal[1]
+        if isinstance(exp, Broadcasting):
+            broadcast.setdefault(exp.variable, []).append((idx, act))
+            constraint = length_constraint(typevar_bound(exp.variable))
+            if constraint is None or act == 1 or is_length_allowed(act, constraint):
+                continue
+            raise DimensionError(
+                f"Dimension {idx}: expected 1 or {describe_lengths(constraint)}, got {act}"
+            )
 
         # Literal
         if origin is Literal:
@@ -329,6 +349,17 @@ def _validate_shape(expected: _AnyShape, actual: _Shape) -> None:
 
         # Anything else is a relaxed dimension, such as int or Any
 
+    for variable, found in broadcast.items():
+        known = bindings.get(variable)
+        try:
+            broadcast_all(
+                [act for _, act in found], None if known is None else known[1]
+            )
+        except CantBroadcast as error:
+            raise DimensionError(
+                f"Dimension {found[error.index][0]} [{variable}]: {error.size} {error}"
+            ) from None
+
 
 class ShapeSpec:
     """
@@ -340,7 +371,7 @@ class ShapeSpec:
         "dims",
         "least",
         "is_variadic",
-        "is_repeated",
+        "is_matched",
         "fixed",
         "repeated",
         "is_simple",
@@ -354,8 +385,8 @@ class ShapeSpec:
         # How many dimensions there have to be, and whether there may be more
         self.is_variadic: bool = position < len(dims)
         self.least: int = len(dims) - self.is_variadic
-        # Whether the additional ones have to be something
-        self.is_repeated: bool = False
+        # Whether only ``match_dims`` knows what each dimension has to be
+        self.is_matched: bool = False
         # Indices with the sizes they allow, and pairs of indices with equal sizes. After
         # a part with any number of dimensions, they count from the end.
         self.fixed: list[tuple[int, frozenset[Any]]] = []
@@ -373,7 +404,9 @@ class ShapeSpec:
                 self.typevars.append((slice(index, index - self.least or None), dim))
             elif isinstance(dim, Repeated):
                 if dim.dim is not int and dim.dim is not Any:
-                    self.is_repeated, self.is_simple = True, False
+                    self.is_matched, self.is_simple = True, False
+            elif isinstance(dim, (Broadcasting, BroadcastTo)):
+                self.is_matched, self.is_simple = True, False
             elif isinstance(dim, TypeVar):
                 if length_constraint(typevar_bound(dim)) is not None:
                     self.is_simple = False
@@ -412,11 +445,13 @@ class ShapeSpec:
         The sizes to compare to those of other shapes, and those that are computed from
         them, in a ``shape`` that fits.
         """
-        if self.is_repeated:
+        if self.is_matched:
             return [
                 found
                 for found in match_dims(self.dims, shape) or ()
-                if is_variable(found[0]) or is_computed(found[0])
+                if is_variable(found[0])
+                or is_computed(found[0])
+                or isinstance(found[0], Broadcasting)
             ]
         found: list[Found] = []
         for i, dim in self.typevars:
@@ -437,7 +472,7 @@ class ShapeSpec:
         """Compare the sizes of TypeVars to those in effect, and check computed ones."""
         if (
             self.computed
-            or self.is_repeated
+            or self.is_matched
             or (self.typevars and (method_sizes.get() or class_sizes.get()))
         ):
             _validate_in_contexts(self.sizes_in(shape))
@@ -494,6 +529,13 @@ def _validate_in_contexts(found: list[Found]) -> None:
     class_context = class_sizes.get()
     own = dict[Any, Size]()
     for dim, size, idx in found:
+        if isinstance(dim, Broadcasting):
+            variable = dim.variable
+            known = method_context.get(variable, class_context.get(variable))
+            if known is not None and not broadcasts_to(size, known):
+                raise DimensionError(
+                    f"[{variable}] {size} can't be broadcast to {known}"
+                )
         if not is_variable(dim):
             continue
         own[dim] = size
@@ -508,7 +550,7 @@ def _validate_in_contexts(found: list[Found]) -> None:
 
     # Dimensions computed from those, such as Add[N, Literal[1]]
     for dim, size, idx in found:
-        if is_variable(dim):
+        if not is_computed(dim):
             continue
         sizes = {**class_context, **method_context, **own}
         constraint = computed_constraint(dim, sizes)

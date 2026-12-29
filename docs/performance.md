@@ -39,7 +39,7 @@ That code only accepts what is right for sure, and everything else goes through 
 
 These still take a few microseconds in each call:
 
-- Functions with `Sized` containers, arrays inside of a `list`, computed sizes such as `Add[N, Literal[1]]`, or a union of several arrays.
+- Functions with `Sized` containers, arrays inside of a `list`, computed sizes such as `Add[N, Literal[1]]`, sizes that have to be broadcast, or a union of several arrays.
 - `async` functions, and those with an annotation on `*args` or `**kwargs`.
 - Any other checker than the builtin one.
 

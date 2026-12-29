@@ -22,6 +22,7 @@ import pytest
 from typingkit.checkers import Rules
 from typingkit.core import enforce_types
 from typingkit.numpy import TypedNDArray
+from typingkit.numpy.dims import Broadcast
 
 if TYPE_CHECKING:
     from typing import assert_type
@@ -405,6 +406,29 @@ def test_batch_dimensions() -> None:
     assert len(batches) == 2
     if TYPE_CHECKING:
         wrong: AnyBatch = column  # type: ignore
+
+
+# As above, for ty
+def scaled_by[*Batch, N: int](
+    a: TypedNDArray[tuple[*Batch, N], F64],
+    scale: TypedNDArray[tuple[*Broadcast[*Batch], N | Literal[1]], F64],
+) -> TypedNDArray[tuple[*Batch, N], F64]:
+    result: TypedNDArray[tuple[*Batch, N], F64] = TypedNDArray(np.multiply(a, scale))
+    return result
+
+
+def pick[N: int](
+    a: TypedNDArray[tuple[N | Literal[1]], F64],
+    b: TypedNDArray[tuple[N], F64],
+) -> TypedNDArray[tuple[N], F64]:
+    return b if a.size == 1 else b
+
+
+def test_broadcast_annotations() -> None:
+    assert_type(scaled_by(matrix, column), Matrix)
+    assert_type(scaled_by(matrix, vector), Matrix)
+    single = TypedNDArray[tuple[Literal[1]], F64](np.ones(1))
+    assert_type(pick(single, vector), TypedNDArray[tuple[Literal[3]], F64])
 
 
 class Scaler:

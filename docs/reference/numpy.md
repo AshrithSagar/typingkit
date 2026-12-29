@@ -33,6 +33,13 @@ Shaped[2, 3](np.zeros((3, 2)))  # Raises: DimensionError
 | `Log[A, B]`, `Log2[A]`, `Log10[A]`    | The logarithm of `A`, which has to be a whole number |
 | `Neg[A]`, `PlusOne[A]`, `MinusOne[A]` | `-A`, `A + 1`, `A - 1`                               |
 
+It also has `Broadcast`, for [broadcasting](../arrays.md#broadcasting):
+
+| In a shape             | Allows                                                                    |
+| ---------------------- | ------------------------------------------------------------------------- |
+| `*Broadcast[*Batch]`   | Any number of dimensions that can be broadcast to those of `Batch`        |
+| `*Broadcast[M, N]`     | Up to two dimensions that can be broadcast to `M` and `N`                 |
+
 To define an operator, subclass `UnaryOp` or `BinaryOp` and implement `expr`:
 
 ```python

@@ -20,12 +20,14 @@ To define an operator, subclass ``UnaryOp`` or ``BinaryOp`` and implement ``expr
 from typing import TYPE_CHECKING, Any
 
 from typingkit.core._dimexpr import Arg1, Arg2, BinaryOp, DimExpr, UnaryOp
+from typingkit.core._dims import Broadcast
 
 __all__ = [
     "Add",
     "Arg1",
     "Arg2",
     "BinaryOp",
+    "Broadcast",
     "Cubed",
     "DimExpr",
     "Log",

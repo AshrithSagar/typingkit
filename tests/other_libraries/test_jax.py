@@ -24,6 +24,7 @@ from typingkit.jax import (  # noqa: E402
     TypedArray,
     enforce_types,
 )
+from typingkit.numpy.dims import Broadcast  # noqa: E402
 
 M = TypeVar("M", bound=int, default=int)
 N = TypeVar("N", bound=int, default=int)
@@ -37,6 +38,19 @@ def test_returns_the_same_array() -> None:
     x = jnp.zeros((2, 3))
     assert Matrix(x) is x
     assert TypedArray(x) is x
+
+
+def test_broadcasting() -> None:
+    @enforce_types
+    def add[*Batch](
+        x: A[tuple[*Broadcast[*Batch]]],  # type: ignore[valid-type]
+        y: A[tuple[*Broadcast[*Batch]]],  # type: ignore[valid-type]
+    ) -> A[tuple[*Batch]]:  # type: ignore[valid-type]
+        return x + y
+
+    assert add(jnp.ones((8, 1, 3)), jnp.ones((5, 3))).shape == (8, 5, 3)
+    with pytest.raises(DimensionError, match=r"\(4, 3\) can't be broadcast with"):
+        add(jnp.ones((8, 5, 3)), jnp.ones((4, 3)))
 
 
 def test_batch_dimensions() -> None:

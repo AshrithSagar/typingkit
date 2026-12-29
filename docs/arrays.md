@@ -129,7 +129,7 @@ dot(images, TypedNDArray(np.ones((5, 3))))  # Raises: DimensionError
 ```
 
 As with a TypeVar, all of its sizes have to be the same everywhere in a call.
-So `*Batch` doesn't allow for broadcasting, as in the last line.
+So `*Batch` doesn't allow for [broadcasting](#broadcasting), as in the last line.
 
 If the sizes don't matter, use `*tuple[int, ...]`:
 
@@ -150,6 +150,46 @@ Colours(np.ones((8, 5, 4)))  # Raises: DimensionError
 
 Type checkers know the shape of the result, such as `tuple[Literal[8], Literal[5]]` for `dot`.
 See [Limitations](limitations.md#type-checkers-differ) for those that can't in some cases.
+
+## Broadcasting
+
+NumPy stretches dimensions of size 1, and adds missing ones at the front.
+To allow for that, write `N | Literal[1]` for one dimension, and `*Broadcast[*Batch]` for any number of them:
+
+```python
+from typingkit.numpy.dims import Broadcast
+
+@enforce_types
+def scale(
+    images: TypedNDArray[tuple[*Batch, D]],
+    by: TypedNDArray[tuple[*Broadcast[*Batch], D | Literal[1]]],
+) -> TypedNDArray[tuple[*Batch, D]]:
+    return TypedNDArray(images * by)
+
+scale(images, TypedNDArray(np.ones((8, 1, 3))))  # Passes, as images are (8, 5, 3)
+scale(images, TypedNDArray(np.ones(1)))  # Passes
+scale(images, TypedNDArray(np.ones((4, 3))))  # Raises: DimensionError
+scale(TypedNDArray(np.ones(3)), images)  # Raises: DimensionError, as Batch is ()
+```
+
+`Batch` is always the shape after broadcasting, in whatever order the arguments are.
+If every argument may be broadcast, it is what NumPy makes of all of them:
+
+```python
+@enforce_types
+def add(
+    a: TypedNDArray[tuple[*Broadcast[*Batch]]], b: TypedNDArray[tuple[*Broadcast[*Batch]]]
+) -> TypedNDArray[tuple[*Batch]]:
+    return TypedNDArray(a + b)
+
+add(TypedNDArray(np.ones((8, 1))), TypedNDArray(np.ones(5)))  # Passes: Batch is (8, 5)
+add(TypedNDArray(np.ones(4)), TypedNDArray(np.ones(5)))  # Raises: DimensionError
+```
+
+`*Broadcast[M, N]` works too, for an array that can be broadcast to `(M, N)`.
+
+To type checkers, `*Broadcast[...]` is any shape, so they don't report one that can't be broadcast.
+They know the shape of the result if an argument has it without `Broadcast`, as for `scale`.
 
 ## Abstract dtypes
 
