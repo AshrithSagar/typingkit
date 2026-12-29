@@ -27,9 +27,16 @@ from typing import (
 from typing_extensions import NoDefault, TypeVar
 
 from typingkit._compat import is_union_origin
+from typingkit.core._container import (
+    KnownItems,
+    PairsContainer,
+    _binding,
+    checks_everything,
+)
+from typingkit.core._dimexpr import is_computed
 from typingkit.core._dims import Found, flat_dims, variables_in
 from typingkit.core._matching import _LOOKED_INTO, check_is_type
-from typingkit.core._validators import SizeError
+from typingkit.core._validators import LengthConstraint, SizeError
 from typingkit.core.dataclass import CheckedDataclass, _hints_of
 from typingkit.core.generics import (
     RuntimeGeneric,
@@ -51,6 +58,19 @@ class QuickShape(NamedTuple):
     dtype: Any
     """Has the dtype that was accepted before as ``seen``. None if it can be any."""
     dims: tuple[Any, ...]
+
+
+class QuickContainer(NamedTuple):
+    """What a container has to be, if that is all there is to it. See ``_quick``."""
+
+    types: Collection[type]
+    """The classes it is mostly of."""
+    length: Any
+    """What the annotation says, which may be a TypeVar."""
+    allowed: LengthConstraint
+    """The lengths that this can be."""
+    known: KnownItems
+    is_mapping: bool
 
 
 class Parsed(ABC):
@@ -81,6 +101,10 @@ class Parsed(ABC):
 
     def quick_shape(self) -> QuickShape | None:
         """What to check, if that can be done quickly."""
+        return None
+
+    def quick_container(self) -> QuickContainer | None:
+        """The same for a container."""
         return None
 
     @property
@@ -170,6 +194,32 @@ class _Container(Parsed):
         # names defined later
         return _container_dims(self.annotation)
 
+    known: KnownItems | None = None
+    """The items accepted before, for ``quick_container``."""
+
+    @override
+    def quick_container(self) -> QuickContainer | None:
+        # Others may do more when they are made, or have other options
+        origin = self.origin
+        if "__runtime_generic_quick_call__" not in vars(origin) or not (
+            checks_everything(origin)
+        ):
+            return None
+        (length,) = self.dims
+        if is_computed(length):
+            return None
+        binding = _binding(self._annotation_for_checks())
+        self.known = binding.known
+        is_mapping = issubclass(origin, PairsContainer)
+        builtin = dict if is_mapping else origin._runtime_view_of_
+        types = frozenset({origin, builtin})
+        return QuickContainer(types, length, binding.length, binding.known, is_mapping)
+
+    def _annotation_for_checks(self) -> Any:
+        if self.annotation_without_defaults is None:
+            self.annotation_without_defaults = _without_defaults(self.annotation)
+        return self.annotation_without_defaults
+
     @override
     def check(self, value: Any) -> Iterable[Found]:
         try:
@@ -179,9 +229,9 @@ class _Container(Parsed):
         options = view.__runtime_generic_options__()
         if not options.validate:
             return ()
-        if self.annotation_without_defaults is None:
-            self.annotation_without_defaults = _without_defaults(self.annotation)
-        view.__runtime_generic_validate__(self.annotation_without_defaults)
+        view.__runtime_generic_validate__(self._annotation_for_checks())
+        if self.known is not None and options.validate_item_type:
+            self.known.learn(view._columns())
         if not getattr(options, "validate_length", True):
             return ()
         sizes = view.__runtime_generic_sizes__(self.annotation)

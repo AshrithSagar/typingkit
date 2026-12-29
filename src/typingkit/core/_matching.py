@@ -13,6 +13,7 @@ from abc import ABCMeta
 from collections import OrderedDict, abc, defaultdict, deque
 from collections.abc import Callable, Collection, Iterable
 from functools import lru_cache
+from itertools import chain
 from types import EllipsisType, NoneType, get_original_bases
 from typing import (
     IO,
@@ -286,6 +287,10 @@ def _fields(tp: Any) -> _Fields | None:
 # ── Matcher ───────────────────────────────────────────────────────────────────
 
 
+# Whose items all have the same type, and can be gone over more than once
+_OF_ONE_TYPE: frozenset[Any] = frozenset({list, set, frozenset, deque})
+
+
 class Matcher:
     """
     Checks whether values fit types. What can't be told at runtime fits.
@@ -346,10 +351,16 @@ class Matcher:
     def all_fit(self, items: Collection[Any], expected: Any) -> bool:
         """Whether each of ``items`` fits the type ``expected``."""
         # Many items have few types, so try those first
-        if self._types_fit(set(map(_type_of, items)), expected):
+        types = set(map(_type_of, items))
+        if self._types_fit(types, expected):
             return True
         expected = _resolve(expected)
         origin = get_origin(expected)
+        if origin in _OF_ONE_TYPE and types == {origin}:
+            # All that is in those too, such as for list[int]
+            inside = set(map(_type_of, chain.from_iterable(items)))
+            if self._types_fit(inside, get_args(expected)[0]):
+                return True
         if origin in _LOOKED_INTO and expected is not _BARE_TUPLE:
             args = get_args(expected)
             contents_fit = self._contents_fit  # Looked up once, as this is a hot path

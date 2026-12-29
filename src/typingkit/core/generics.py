@@ -1091,7 +1091,7 @@ class _RuntimeGenericAlias(GenericAlias):
                 isinstance(obj, origin)
                 and RuntimeOptions.resolve(_get_class_options(origin)).validate
             ):
-                _remember_alias(obj, self)
+                remember_alias(obj, self)
                 obj.__runtime_generic_post_init__(self)
             return obj
 
@@ -1130,7 +1130,7 @@ class _RuntimeGenericAlias(GenericAlias):
         alias_token = _runtime_alias_ctx.set(self)  # type: ignore[arg-type]
         try:
             obj = cast(Any, super()).__call__(*args, **kwargs)
-            _remember_alias(obj, self)  # Python can't for frozen dataclasses
+            remember_alias(obj, self)  # Python can't for frozen dataclasses
             obj.__runtime_generic_post_init__(self)
         finally:
             _runtime_typevar_ctx.reset(typevar_token)
@@ -1162,7 +1162,7 @@ _set_info = _info_slot.__set__
 # ── Public API ────────────────────────────────────────────────────────────────
 
 
-def _remember_alias(obj: Any, alias: Any) -> None:
+def remember_alias(obj: Any, alias: Any) -> None:
     """Keep ``alias`` where Python does when one is called to make an object."""
     cast(Any, vars(obj)).setdefault("__orig_class__", alias)
 
@@ -1192,7 +1192,7 @@ def propagate_runtime(obj: Any, resolved_type: Any) -> None:
         return
     member = generic_member(resolved_type, obj)
     if member is not None and isinstance(obj, get_origin(member)):
-        _remember_alias(obj, member)
+        remember_alias(obj, member)
         obj.__runtime_generic_post_init__(member)
 
 

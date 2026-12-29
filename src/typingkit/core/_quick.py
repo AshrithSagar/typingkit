@@ -23,7 +23,9 @@ from typingkit.core._binding import Checked, _Size
 from typingkit.core._dims import Repeated, is_variable, is_variadic
 from typingkit.core._instances import known_sizes
 from typingkit.core._matching import DEFAULT_MATCHER
-from typingkit.core._sizes import class_sizes, method_sizes
+from typingkit.core._parsed import QuickContainer
+from typingkit.core._sizes import class_sizes, method_sizes, only_size
+from typingkit.core._validators import is_length_allowed
 
 CALLS_BEFORE: int = 16
 """
@@ -100,12 +102,20 @@ class _Code:
         parsed = checked.parsed
         if parsed is None or checked.union is not None:
             return False
+        container = parsed.quick_container()
         shape = None if isinstance(parsed, _Size) else parsed.quick_shape()
-        if shape is None and not (isinstance(parsed, _Size) and parsed.in_signature):
+        if (
+            shape is None
+            and container is None
+            and not (isinstance(parsed, _Size) and parsed.in_signature)
+        ):
             return False
         if DEFAULT_MATCHER.fits(None, checked.plain):
             self.add(indent, f"if {name} is not None:")
             indent, is_certain = indent + 1, False
+        if container is not None:
+            self._check_container(indent, name, container, refuse, is_certain)
+            return True
         if shape is None:
             # Not a bool, nor an integer of NumPy, which may be right too
             self.add(indent, f"if type({name}) is not int: {refuse}")
@@ -126,6 +136,37 @@ class _Code:
             )
         self._check_shape(indent, name, shape.dims, refuse, is_certain)
         return True
+
+    def _check_container(
+        self,
+        indent: int,
+        name: str,
+        container: QuickContainer,
+        refuse: str,
+        is_certain: bool,
+    ) -> None:
+        types = self.given(container.types)
+        self.add(indent, f"if type({name}) not in {types}: {refuse}")
+        only, allowed = only_size(container.allowed), container.allowed
+        if only is not None:
+            self.add(indent, f"if len({name}) != {only}: {refuse}")
+        elif allowed is not None:
+            is_allowed = f"{self.given(is_length_allowed)}(len({name}), "
+            self.add(indent, f"if not {is_allowed}{self.given(allowed)}): {refuse}")
+        if is_variable(container.length):
+            self._bind(indent, container.length, f"len({name})", refuse, is_certain)
+        # Read each time, as there are none until some items were accepted
+        self.add(
+            indent,
+            f"known = {self.given(container.known)}.types",
+            f"if known is None: {refuse}",
+        )
+        columns = (name, f"{name}.values()") if container.is_mapping else (name,)
+        for index, column in enumerate(columns):
+            self.add(
+                indent,
+                f"if not known[{index}].issuperset(map(type, {column})): {refuse}",
+            )
 
     def _check_type(self, indent: int, name: str, known: Known, refuse: str) -> None:
         condition = f"type({name}) not in {self.given(known.types)}"
@@ -320,6 +361,9 @@ def _variables(all_checked: Iterable[Checked | None]) -> Iterable[Any]:
         parsed = checked.parsed
         if isinstance(parsed, _Size):
             found[parsed.annotation] = None
+        elif parsed is not None and (own := parsed.quick_container()) is not None:
+            if is_variable(own.length):
+                found[own.length] = None
         elif parsed is not None and (shape := parsed.quick_shape()) is not None:
             found.update(dict.fromkeys(filter(is_variable, shape.dims)))
     return found

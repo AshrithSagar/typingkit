@@ -8,7 +8,7 @@ Set subclasses with runtime element-type and length enforcement.
 from collections.abc import Collection, Iterable
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
-from typing import Any, Self, cast, override
+from typing import TYPE_CHECKING, Any, Self, override
 
 from typing_extensions import TypeVar
 
@@ -17,6 +17,7 @@ from typingkit.core._container import (
     MutableSizedOptions,
     SizedContainer,
     SizedOptions,
+    quick_container,
 )
 from typingkit.core._validators import (
     ItemError,
@@ -74,10 +75,12 @@ class SizedSet(
 
     _runtime_view_of_: type | None = set
     _item_typevars_: tuple[Any, ...] = (Item,)  # type: ignore[misc]
+    __runtime_generic_quick_call__: Any = staticmethod(quick_container)
 
-    @override
-    def __len__(self) -> Length:
-        return cast(Length, super().__len__())
+    if TYPE_CHECKING:  # Else ``len`` would call Python code
+
+        @override
+        def __len__(self) -> Length: ...
 
     @property
     def length(self) -> Length:
@@ -185,10 +188,12 @@ class SizedFrozenSet(
 
     _runtime_view_of_: type | None = frozenset
     _item_typevars_: tuple[Any, ...] = (Item,)  # type: ignore[misc]
+    __runtime_generic_quick_call__: Any = staticmethod(quick_container)
 
-    @override
-    def __len__(self) -> Length:
-        return cast(Length, super().__len__())
+    if TYPE_CHECKING:  # Else ``len`` would call Python code
+
+        @override
+        def __len__(self) -> Length: ...
 
     @property
     def length(self) -> Length:

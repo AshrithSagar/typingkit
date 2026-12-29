@@ -21,7 +21,11 @@ from typing import (
 
 from typing_extensions import TypeVar
 
-from typingkit.core._container import MutableContainer, MutableSizedOptions
+from typingkit.core._container import (
+    MutableContainer,
+    MutableSizedOptions,
+    quick_container,
+)
 from typingkit.core._validators import (
     ItemError,
     LengthError,
@@ -44,6 +48,11 @@ Item = TypeVar("Item", default=Any)
 class SizedListOptions(MutableSizedOptions):
     """Options of ``SizedList``."""
 
+
+# Type checkers only allow these on a list whose length may change
+_LIST: Any = list
+_append: Any = _LIST.append
+_pop: Any = _LIST.pop
 
 _DEFAULT_LIST_OPTIONS = SizedListOptions()
 
@@ -82,10 +91,12 @@ class SizedList(
 
     _runtime_view_of_: type | None = list
     _item_typevars_: tuple[Any, ...] = (Item,)  # type: ignore[misc]
+    __runtime_generic_quick_call__: Any = staticmethod(quick_container)
 
-    @override
-    def __len__(self) -> Length:
-        return cast(Length, super().__len__())
+    if TYPE_CHECKING:  # Else ``len`` would call Python code
+
+        @override
+        def __len__(self) -> Length: ...
 
     # ── Changes ───────────────────────────────────────────────────────────────
 
@@ -94,7 +105,7 @@ class SizedList(
     @override
     def append(self: "_Resizable[Item]", object: Item, /) -> None:  # type: ignore[override]
         self._check_change(len(self) + 1, (object,), len(self))
-        list[Item].append(self, object)
+        _append(self, object)
 
     @override
     def extend(self: "_Resizable[Item]", iterable: Iterable[Item], /) -> None:  # type: ignore[override]
@@ -111,7 +122,8 @@ class SizedList(
     @override
     def pop(self: "_Resizable[Item]", index: SupportsIndex = -1, /) -> Item:  # type: ignore[override]
         self._check_change(len(self) - 1, call=("pop", index))
-        return list[Item].pop(self, index)
+        item: Item = _pop(self, index)
+        return item
 
     @override
     def remove(self: "_Resizable[Item]", value: Item, /) -> None:  # type: ignore[override]

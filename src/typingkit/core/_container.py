@@ -11,22 +11,28 @@ their type after they are created.
 import copy
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
+from functools import lru_cache
 from types import GenericAlias
 from typing import Any, NamedTuple, Self, cast, override
 
-from typingkit.core._matching import check_is_type
+from typingkit.core._matching import DEFAULT_MATCHER, _type_of, check_is_type
 from typingkit.core._options import RuntimeOptions
 from typingkit.core._validators import (
     LengthConstraint,
     check_length,
+    is_length_allowed,
     length_constraint,
     validate_items,
     validate_mapping,
 )
 from typingkit.core.generics import (
+    AliasInfo,
+    _get_class_options,
     alias_info,
     describes_generic,
     propagate_runtime,
+    remember_alias,
+    remember_checked,
 )
 
 __all__ = [
@@ -69,11 +75,45 @@ class MutableSizedOptions(SizedOptions):
     validate_mutation: bool = True
 
 
+class KnownItems:
+    """
+    The types of items that were accepted before, if all items of such a type are. Looking
+    them up is faster than checking the items, and still goes over each of them.
+    """
+
+    __slots__: tuple[str, ...] = ("item_types", "types", "tries")
+    _MOST: int = 16  # Few are common, and each is kept alive
+
+    def __init__(self, item_types: tuple[Any, ...]) -> None:
+        self.item_types: tuple[Any, ...] = item_types
+        # For the items, or the keys and the values. None until some are known
+        self.types: tuple[set[type], ...] | None = None
+        self.tries: int = 0
+
+    def learn(self, columns: tuple[Iterable[Any], ...]) -> None:
+        """Remember what can be of items that were accepted, by column."""
+        if self.tries >= self._MOST:
+            return  # Has seen most, or depends on more than the type
+        self.tries += 1
+        types = self.types
+        if types is None:
+            if any(map(describes_generic, self.item_types)):
+                self.tries = self._MOST  # What is in the items has to be checked too
+                return
+            types = tuple(set[type]() for _ in self.item_types)
+        for known, item_type, column in zip(types, self.item_types, columns):
+            for tp in set(map(_type_of, column)) - known:
+                if DEFAULT_MATCHER.fits_by_type(tp, item_type):
+                    known.add(tp)
+        self.types = types
+
+
 class Binding(NamedTuple):
     """What a container was specialised with."""
 
     length: LengthConstraint
     item_types: tuple[Any, ...]
+    known: KnownItems
 
 
 def _binding(alias: GenericAlias) -> Binding:
@@ -81,9 +121,42 @@ def _binding(alias: GenericAlias) -> Binding:
     binding = info.prepared.get("binding")
     if binding is None:
         length, *item_types = info.args
-        binding = Binding(length_constraint(length), tuple(item_types))
+        types = tuple(item_types)
+        binding = Binding(length_constraint(length), types, KnownItems(types))
         info.prepared["binding"] = binding
     return binding
+
+
+@lru_cache(maxsize=256)
+def checks_everything(cls: Any) -> bool:
+    """Whether the options of a container have every check turned on."""
+    options = _get_class_options(cls)
+    return options.validate and all(
+        getattr(options, name, True)
+        for name in ("validate_length", "validate_item_type", "validate_mutation")
+    )
+
+
+def quick_container(alias: Any, info: AliasInfo, value: Any) -> Any:
+    """What calling ``alias`` with only ``value`` does, if nothing else is going on."""
+    origin = info.origin
+    if not checks_everything(origin):
+        return None
+    container = origin(value)
+    binding: Binding = info.prepared.get("binding") or _binding(alias)
+    types = binding.known.types
+    if (
+        types is not None
+        and is_length_allowed(len(container), binding.length)
+        and container._has_only(types)
+    ):
+        remember_checked(container, alias)
+        container._bind(binding)
+    else:
+        remember_alias(container, alias)
+        container.__runtime_generic_post_init__(alias)
+        binding.known.learn(container._columns())
+    return container
 
 
 class SizedContainer:
@@ -103,6 +176,25 @@ class SizedContainer:
         """The items, or the pairs of keys and values."""
         contents: Collection[Any] = cast(Any, self)
         return contents
+
+    def _columns(self) -> tuple[Iterable[Any], ...]:
+        """The items, or the keys and the values."""
+        return (cast(Any, self),)
+
+    def _has_only(self, types: tuple[set[type], ...]) -> bool:
+        """Whether all items are of those types."""
+        return types[0].issuperset(map(_type_of, cast(Any, self)))
+
+    def _columns_of(self, items: Collection[Any]) -> tuple[Iterable[Any], ...]:
+        """``_columns`` for new items, or pairs of keys and values."""
+        return (items,)
+
+    def _are_only(self, items: Iterable[Any], types: tuple[set[type], ...]) -> bool:
+        """The same for new items, or pairs of keys and values."""
+        return types[0].issuperset(map(_type_of, items))
+
+    def _bind(self, binding: Binding) -> None:
+        """Remember what this was specialised with, if it can change."""
 
     def __runtime_generic_iter_children__(
         self, mapping: dict[Any, Any]
@@ -135,6 +227,27 @@ class SizedContainer:
 
 class PairsContainer(SizedContainer):
     """A ``SizedContainer`` of keys and values."""
+
+    @override
+    def _columns(self) -> tuple[Iterable[Any], ...]:
+        contents: Any = self
+        return contents, contents.values()
+
+    @override
+    def _has_only(self, types: tuple[set[type], ...]) -> bool:
+        keys, values = self._columns()
+        return types[0].issuperset(map(_type_of, keys)) and types[1].issuperset(
+            map(_type_of, values)
+        )
+
+    @override
+    def _columns_of(self, items: Collection[Any]) -> tuple[Iterable[Any], ...]:
+        return tuple(zip(*items))
+
+    @override
+    def _are_only(self, items: Iterable[Any], types: tuple[set[type], ...]) -> bool:
+        keys, values = types
+        return all(type(key) in keys and type(value) in values for key, value in items)
 
     @override
     def __runtime_generic_iter_children__(
@@ -171,6 +284,7 @@ class MutableContainer(SizedContainer):
         if not validated and self._options().validate:
             self._bind(_binding(alias))
 
+    @override
     def _bind(self, binding: Binding) -> None:
         self._binding = binding
 
@@ -192,8 +306,22 @@ class MutableContainer(SizedContainer):
         allow it either, such as ``pop`` with an index that is out of range. Its usual
         error is raised then.
         """
+        binding = self._binding
+        if binding is None:
+            return
+        types = binding.known.types
+        if (
+            types is not None
+            and (length is None or is_length_allowed(length, binding.length))
+            and self._are_only(items, types)
+            and not RuntimeOptions.is_overridden()
+            and checks_everything(cast(Any, type(self)))
+        ):
+            return
         try:
-            self._check_binding(length, items, start)
+            self._check_binding(binding, length, items, start)
+            if items:
+                binding.known.learn(self._columns_of(items))
             return
         except Exception as error:
             refusal = error
@@ -203,11 +331,8 @@ class MutableContainer(SizedContainer):
         raise refusal
 
     def _check_binding(
-        self, length: int | None, items: Collection[Any], start: int
+        self, binding: Binding, length: int | None, items: Collection[Any], start: int
     ) -> None:
-        binding = self._binding
-        if binding is None:
-            return
         opts = self._options()
         if not (opts.validate and getattr(opts, "validate_mutation", True)):
             return

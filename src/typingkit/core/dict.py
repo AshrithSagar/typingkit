@@ -8,7 +8,7 @@ A dict subclass with runtime length, key and value type enforcement.
 import copy
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
-from typing import Any, Self, cast, overload, override
+from typing import TYPE_CHECKING, Any, Self, cast, overload, override
 
 from typing_extensions import TypeVar
 
@@ -16,6 +16,7 @@ from typingkit.core._container import (
     MutableContainer,
     MutableSizedOptions,
     PairsContainer,
+    quick_container,
 )
 from typingkit.core._validators import (
     ItemError,
@@ -67,14 +68,16 @@ class SizedDict(
 
     _runtime_view_of_: type | None = dict
     _item_typevars_: tuple[Any, ...] = (Key, Value)  # type: ignore[misc]
+    __runtime_generic_quick_call__: Any = staticmethod(quick_container)
 
     @override
     def _contents(self) -> Collection[Any]:
         return self.items()
 
-    @override
-    def __len__(self) -> Length:
-        return cast(Length, super().__len__())
+    if TYPE_CHECKING:  # Else ``len`` would call Python code
+
+        @override
+        def __len__(self) -> Length: ...
 
     @property
     def length(self) -> Length:

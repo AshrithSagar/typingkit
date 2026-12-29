@@ -13,6 +13,9 @@ Changes that may break code are marked with **Breaking**.
 - Functions with `enforce_types` are checked about 6 times faster for arrays, 4 times for methods of generic classes, and twice for ordinary types, once they have been called 16 times.
   A `TypedDataclass` with arrays is made 10 times faster, and a checked array such as `Vector(x)` 3 times.
   See [performance](https://ashrithsagar.github.io/typingkit/performance/#the-first-calls) for what isn't faster.
+- `Sized` containers are made and changed 3 to 5 times faster, and 8 times for a list of lists.
+  `len` of one is as fast as for the builtin.
+  Functions with them are checked 14 times faster, and a `TypedDataclass` 10 times.
 - Subscripting a type again, as in `Vector[N]`, gives the same object, and takes 0.1 µs instead of 3 µs.
 
 ## 0.6.0

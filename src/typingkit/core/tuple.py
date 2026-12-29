@@ -8,11 +8,11 @@ A tuple subclass with runtime element-type and length enforcement.
 import copy
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Self, cast, override
+from typing import TYPE_CHECKING, Any, Self, override
 
 from typing_extensions import TypeVar
 
-from typingkit.core._container import SizedContainer, SizedOptions
+from typingkit.core._container import SizedContainer, SizedOptions, quick_container
 from typingkit.core._validators import (
     ItemError,
     LengthError,
@@ -55,10 +55,12 @@ class SizedTuple(
 
     _runtime_view_of_: type | None = tuple
     _item_typevars_: tuple[Any, ...] = (Item,)  # type: ignore[misc]
+    __runtime_generic_quick_call__: Any = staticmethod(quick_container)
 
-    @override
-    def __len__(self) -> Length:
-        return cast(Length, super().__len__())
+    if TYPE_CHECKING:  # Else ``len`` would call Python code
+
+        @override
+        def __len__(self) -> Length: ...
 
     @property
     def length(self) -> Length:

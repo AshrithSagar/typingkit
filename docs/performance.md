@@ -39,9 +39,24 @@ That code only accepts what is right for sure, and everything else goes through 
 
 These still take a few microseconds in each call:
 
-- Functions with `Sized` containers, arrays inside of a `list`, computed sizes such as `Add[N, Literal[1]]`, sizes that have to be broadcast, or a union of several arrays.
+- Functions with arrays or containers inside of a `list`, computed sizes such as `Add[N, Literal[1]]`, sizes that have to be broadcast, or a union of several arrays.
 - `async` functions, and those with an annotation on `*args` or `**kwargs`.
 - Any other checker than the builtin one.
+
+### Containers
+
+| Containers with 3 items                         | Time   |
+| ----------------------------------------------- | ------ |
+| Making one, as in `SizedList[int, int](x)`      | 0.9 µs |
+| `append` and `pop`                              | 0.8 µs |
+| Setting a key of a `SizedDict`                  | 0.7 µs |
+| A function with two that share a size           | 0.8 µs |
+| A `TypedDataclass` with two that share a size   | 1.7 µs |
+
+Making one with 1,000 numbers takes 12 µs, and a `SizedDict` with 1,000 keys 24 µs.
+Reading from a container takes as long as for the builtin one, as nothing is checked then.
+
+Items whose type doesn't say enough are checked one by one, such as `Literal["a", "b"]`, which takes longer.
 
 ## Larger data
 

@@ -209,7 +209,7 @@ with RuntimeOptions.scoped(validate=False):  # For everything
 
 ## What checks cost
 
-A check adds a few microseconds to creating a small container, and more with more items.
+A check adds about a microsecond to creating a small container, or changing one, and more with more items.
 Two things help in a hot loop:
 
 - Make an alias once, outside of the loop, as in `Vector3 = TypedNDArray[tuple[Literal[3]]]`.

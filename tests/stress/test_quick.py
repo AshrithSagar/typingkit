@@ -9,6 +9,7 @@ call random functions both ways, with arguments that are mostly right.
 # pyright: reportPrivateUsage = false
 # mypy: disable-error-code="misc, valid-type"
 
+from collections import UserDict, deque
 from collections.abc import Callable
 from dataclasses import make_dataclass
 from random import Random
@@ -21,18 +22,29 @@ from hypothesis import strategies as st
 from typing_extensions import TypeVar
 
 from typingkit.core import (
+    AtMost,
     RuntimeGeneric,
+    SizedDeque,
+    SizedDict,
+    SizedFrozenDict,
+    SizedFrozenSet,
     SizedList,
+    SizedSet,
+    SizedTuple,
     TypedDataclass,
+    _container,
     _instances,
     _quick,
 )
+from typingkit.core._matching import Matcher
 from typingkit.core._sizes import class_sizes, method_sizes
 from typingkit.numpy import DimensionError, NDArrayOptions, TypedNDArray, enforce_types
 from typingkit.numpy.dims import Add, Broadcast
 
 M = TypeVar("M", bound=int)
 N = TypeVar("N", bound=int)
+Few = TypeVar("Few", bound=Literal[1, 2])
+T = TypeVar("T", bound=float)
 Batch = TypeVarTuple("Batch")
 A: Any = TypedNDArray
 F64, FLOATS = np.dtype[np.float64], np.dtype[np.floating]
@@ -59,6 +71,31 @@ def array(*dims: Any) -> Make:
         if kind < 0.6:
             return A(made)
         return made.view(Special) if kind < 0.65 else made
+
+    return make
+
+
+def sized(dim: Any, item: Any, cls: Any) -> Make:
+    """Make a builtin container with that many items, or one that is ``Sized``."""
+
+    def make(rng: Random, sizes: dict[Any, Any]) -> Any:
+        length = sizes.get(dim, dim) + (rng.random() < 0.1)
+        items = [item] * length
+        if items and rng.random() < 0.1:
+            items[rng.randrange(length)] = rng.choice(["b", 2, True, None, 1.5])
+        builtin = cls._runtime_view_of_
+        return cls(items) if rng.random() < 0.3 else builtin(items)
+
+    return make
+
+
+def pairs(dim: Any, cls: Any) -> Make:
+    def make(rng: Random, sizes: dict[Any, Any]) -> Any:
+        made: dict[Any, Any] = {str(i): i for i in range(sizes[dim])}
+        if rng.random() < 0.15:
+            made[rng.choice(["z", 1])] = rng.choice([1, "a", True])
+        kind = rng.random()
+        return cls(made) if kind < 0.3 else UserDict(made) if kind < 0.35 else made
 
     return make
 
@@ -99,7 +136,18 @@ KINDS: list[tuple[Any, Make]] = [
     (A[tuple[N]] | None, array(N)),
     (A[tuple[N]] | A[tuple[M, N]], array(M, N)),
     (list[A[tuple[N]]], lambda rng, sizes: [array(N)(rng, sizes) for _ in "ab"]),
-    (SizedList[N, int], lambda _, sizes: [1] * sizes[N]),
+    (SizedList[N, int], sized(N, 1, SizedList)),
+    (SizedList[N, str] | None, sized(N, "a", SizedList)),
+    (SizedList[Literal[2], Any], sized(2, 1, SizedList)),
+    (SizedList[AtMost[Literal[2]], int | str], sized(M, 1, SizedList)),
+    (SizedList[AtMost[N], int], sized(N, 1, SizedList)),
+    (SizedList[Few, Literal[1]], sized(M, 1, SizedList)),
+    (SizedList[N, T], sized(N, 1, SizedList)),
+    (SizedList[N, list[int]], sized(N, [1], SizedList)),
+    (SizedList[N, SizedList[M, int]], sized(N, [1], SizedList)),
+    (SizedTuple[M, float], sized(M, 1, SizedTuple)),
+    (SizedDict[N, str, int], pairs(N, SizedDict)),
+    (SizedFrozenDict[M, str, int], pairs(M, SizedFrozenDict)),
     (N, number(N)),
     (N | None, number(N)),
     (int, one_of(1, 2, 3, True, np.int64(1))),
@@ -236,14 +284,142 @@ def test_dataclasses(seed: int) -> None:
         values = [value_for(make, rng, sizes) for _, make in kinds.values()]
         outcomes: list[Any] = []
         for before, cls in zip((1, 10**9), made):
-            alias: Any = cls if arguments is None else cast_to_any(cls)[arguments]
+            alias: Any = cls if arguments is None else as_any(cls)[arguments]
             found = outcome(before, lambda: alias(*values))
             outcomes.append(("result",) if found[0] == "result" else found)
         assert outcomes[0] == outcomes[1], (kinds, arguments, values)
 
 
-def cast_to_any(value: Any) -> Any:
+def as_any(value: Any) -> Any:
     return value
+
+
+CONTAINERS: list[tuple[Any, Any]] = [
+    (cls[(length, *([str] * (cls in (SizedDict, SizedFrozenDict))), item)], cls)
+    for cls in as_any(
+        (
+            SizedList,
+            SizedTuple,
+            SizedSet,
+            SizedFrozenSet,
+            SizedDeque,
+            SizedDict,
+            SizedFrozenDict,
+        )
+    )
+    for length in (int, Literal[2], Literal[1, 3], AtMost[Literal[2]])
+    for item in (int, float, Any, int | str, Literal[1, 2], tuple[int, ...], object)
+]
+CHANGES: list[tuple[str, int]] = [
+    ("append", 1),
+    ("appendleft", 1),
+    ("add", 1),
+    ("discard", 1),
+    ("remove", 1),
+    ("extend", 3),
+    ("extendleft", 3),
+    ("update", 3),
+    ("pop", 0),
+    ("popleft", 0),
+    ("popitem", 0),
+    ("clear", 0),
+    ("copy", 0),
+    ("reverse", 0),
+    ("__setitem__", 2),
+    ("setdefault", 2),
+    ("insert", 2),
+    ("__delitem__", 4),
+    ("__iadd__", 3),
+    ("__imul__", 4),
+    ("__ior__", 3),
+]
+
+
+@given(st.integers(0, 2**32))
+def test_containers(seed: int) -> None:
+    """Create and change containers, with items looked up by type and without."""
+    rng = Random(seed)
+    alias, cls = rng.choice(CONTAINERS)
+    is_mapping = cls in (SizedDict, SizedFrozenDict)
+
+    def item() -> Any:
+        return rng.choice([1, 1, 1, 2, 2, True, 1.5, "a", (1,), None])
+
+    def items() -> Any:
+        if is_mapping:
+            keys = rng.sample(["a", "b", "c", "d", 1], rng.randint(0, 3))
+            return {key: item() for key in keys}
+        first = item()
+        return [
+            first if rng.random() < 0.8 else item() for _ in range(rng.randint(0, 3))
+        ]
+
+    def state(container: Any) -> Any:
+        contents = container.items() if is_mapping else container
+        return (
+            repr(list(contents))
+            if not isinstance(container, (set, frozenset))
+            else set(container),
+            getattr(container, "maxlen", None),
+            getattr(container, "_binding", None),
+            vars(container).get("__orig_class__"),
+            vars(container).get("__runtime_validated__"),
+        )
+
+    def both(call: Callable[[Any], Any], targets: Any = (None, None)) -> list[Any]:
+        outcomes: list[Any] = []
+        for is_quick, target in zip((True, False), targets):
+            with pytest.MonkeyPatch.context() as patch:
+                if not is_quick:
+                    patch.setattr(_container, "checks_everything", lambda _: False)
+                outcomes.append(outcome(_quick.CALLS_BEFORE, lambda: call(target)))
+        return outcomes
+
+    for _ in range(6):
+        contents = items()
+        made = both(lambda _: alias(contents))
+        if made[0][0] != "result":
+            assert made[0] == made[1], (alias, contents)
+            continue
+        assert made[1][0] == "result", (alias, contents)
+        containers = [found[1] for found in made]
+        assert state(containers[0]) == state(containers[1])
+        for _ in range(8):
+            name, kind = rng.choice(CHANGES)
+            if not hasattr(cls, name):
+                continue
+            key = rng.choice(["a", "b", "z"]) if is_mapping else rng.randint(-1, 2)
+            args = {0: (), 1: (item(),), 2: (key, item()), 3: (items(),), 4: (key,)}[
+                kind
+            ]
+            changed = both(lambda c: getattr(c, name)(*args), containers)
+            results = [
+                (found[0], repr(found[1])) if found[0] == "result" else found
+                for found in changed
+            ]
+            if (
+                not isinstance(containers[0], (set, frozenset))
+                or changed[0][0] != "result"
+            ):
+                assert results[0] == results[1], (alias, name, args)
+            assert state(containers[0]) == state(containers[1]), (alias, name, args)
+
+
+@given(st.integers(0, 2**32))
+def test_items_together_or_one_by_one(seed: int) -> None:
+    rng = Random(seed)
+    item: Any = rng.choice([int, float, int | str, Literal[1, 2], Any, list[int]])
+    origin: Any = rng.choice([list, deque, tuple, set, frozenset])
+    inside = [1, 2, True, "a", 1.5] + ([[1], ["a"]] if origin in (list, deque) else [])
+    containers = [list, deque] if origin in (list, deque) else [tuple, set, frozenset]
+    values = [
+        rng.choice([origin] * 5 + containers)(rng.choices(inside, k=rng.randint(0, 2)))
+        for _ in range(rng.randint(0, 3))
+    ]
+    expected = tuple[item, ...] if origin is tuple else origin[item]
+    matcher = Matcher(rng.random() < 0.5, rng.random() < 0.5)
+    each = all(matcher.fits(value, expected) for value in values)
+    assert matcher.all_fit(values, expected) == each
 
 
 def test_code_is_used() -> None:

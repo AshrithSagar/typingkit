@@ -8,11 +8,16 @@ A deque subclass with runtime element-type and length enforcement.
 from collections import deque
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, Self, SupportsIndex, cast, override
+from typing import TYPE_CHECKING, Any, Self, SupportsIndex, override
 
 from typing_extensions import TypeVar
 
-from typingkit.core._container import Binding, MutableContainer, MutableSizedOptions
+from typingkit.core._container import (
+    Binding,
+    MutableContainer,
+    MutableSizedOptions,
+    quick_container,
+)
 from typingkit.core._validators import (
     ItemError,
     LengthError,
@@ -56,6 +61,7 @@ class SizedDeque(  # type: ignore[misc]
 
     _runtime_view_of_: type | None = deque
     _item_typevars_: tuple[Any, ...] = (Item,)  # type: ignore[misc]
+    __runtime_generic_quick_call__: Any = staticmethod(quick_container)
 
     @override
     def _bind(self, binding: Binding) -> None:
@@ -67,9 +73,10 @@ class SizedDeque(  # type: ignore[misc]
         if self.maxlen is None or self.maxlen > highest:
             super().__init__(list(self), highest)
 
-    @override
-    def __len__(self) -> Length:
-        return cast(Length, super().__len__())
+    if TYPE_CHECKING:  # Else ``len`` would call Python code
+
+        @override
+        def __len__(self) -> Length: ...
 
     @property
     def length(self) -> Length:

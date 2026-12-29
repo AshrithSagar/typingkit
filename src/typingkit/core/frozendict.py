@@ -11,7 +11,7 @@ from typing import Any, Self, cast, override
 
 from typing_extensions import TypeVar
 
-from typingkit.core._container import PairsContainer, SizedOptions
+from typingkit.core._container import PairsContainer, SizedOptions, quick_container
 from typingkit.core._validators import (
     ItemError,
     LengthError,
@@ -56,6 +56,7 @@ class SizedFrozenDict(
 
     _runtime_view_of_: type | None = Mapping
     _item_typevars_: tuple[Any, ...] = (Key, Value)  # type: ignore[misc]
+    __runtime_generic_quick_call__: Any = staticmethod(quick_container)
 
     _data: dict[Key, Value]
 
@@ -70,6 +71,10 @@ class SizedFrozenDict(
     def _contents(self) -> Collection[Any]:
         return self._data.items()
 
+    @override
+    def _columns(self) -> tuple[Iterable[Any], ...]:
+        return self._data, self._data.values()
+
     # ── Mapping ───────────────────────────────────────────────────────────────
 
     @override
@@ -82,7 +87,8 @@ class SizedFrozenDict(
 
     @override
     def __len__(self) -> Length:
-        return cast(Length, len(self._data))
+        length: Any = len(self._data)
+        return length  # type: ignore[no-any-return]
 
     @property
     def length(self) -> Length:
