@@ -3,7 +3,7 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
-## Unreleased
+## 0.6.0
 
 - **Breaking:** remove `enforce_shapes`, which was deprecated in 0.5.0.
   Use `enforce_types`, or [`enforce_types(checker=None)`](https://ashrithsagar.github.io/typingkit/checking-functions/#moving-from-enforce_shapes), which is the closest to it.
