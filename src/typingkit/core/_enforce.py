@@ -644,7 +644,10 @@ class _Types(Function):
             raise
 
     def _read_hints(self, func: Any, defined: Any) -> dict[str, Checked]:
-        hints = read_annotations(defined, include_extras=True, names=self.names)
+        # Its own type parameters hide other names, which the first ones of 3.12 forget
+        type_params = by_name(getattr(defined, "__type_params__", ()))
+        names = {**self.names, **type_params}
+        hints = read_annotations(defined, include_extras=True, names=names)
         if any(is_kind(func) != is_kind(defined) for is_kind in _KINDS):
             # Says what is awaited or yielded, which a wrapper such as contextmanager
             # returns in another way
@@ -653,7 +656,7 @@ class _Types(Function):
         annotations = _Annotations(
             Scope(
                 {**getattr(defined, "__globals__", {}), **self.names},
-                by_name(getattr(defined, "__type_params__", ())),
+                type_params,
             )
         )
         checked: dict[str, _Checked] = {}

@@ -12,6 +12,7 @@ Changes that may break code are marked with **Breaking**.
 - Fix `Sized` containers in the annotations of functions, whose TypeVars had to be their default.
   With a default of `Literal[2]`, a function refused lists of other sizes, and so did the methods of `Model[Literal[3]]()`.
 - Fix a class that swaps the TypeVars of the one it extends, as in `class Swapped(Pair[K, N], Generic[N, K])`, whose methods refused correct sizes.
+- Fix the type parameters of a function in its own annotations in quotes, on early versions of Python 3.12 such as 3.12.3.
 - Fix a class in quotes in its own methods, for code run by `exec` without a module name.
 
 ## 0.5.2
