@@ -159,6 +159,58 @@ named.name(["a"])  # Raises: SizeError
 Model3().fit(np.ones(4))  # Raises: DimensionError
 ```
 
+## Inside a function
+
+`check_type` checks a value where you call it, and returns it:
+
+```python
+from typingkit.core import check_type, fits_type
+
+K = TypeVar("K", bound=int)
+
+
+@enforce_types
+def project(x: TypedNDArray[tuple[N]], loaded: Any) -> TypedNDArray[tuple[K]]:
+    weights = check_type(loaded, TypedNDArray[tuple[N, K]])
+    return TypedNDArray(x @ weights)
+
+
+project(TypedNDArray(np.ones(3)), np.ones((3, 2)))  # Passes
+project(TypedNDArray(np.ones(3)), np.ones((4, 2)))  # Raises: DimensionError, as N is 3
+```
+
+`N` is the size of the argument.
+`K` is new, so it is kept for the rest of the call: later checks, arrays made with `K` and the result have to have that size.
+In a method, the sizes of the instance count too, and are set as by an argument.
+
+It takes any type, as in `check_type(data, dict[str, int])`, and type checkers know the type of the result.
+The checker is that of the function, but `checker=None` means the builtin one here.
+
+`fits_type` only says whether a value fits, as Python doesn't allow `isinstance` for such types:
+
+```python
+@enforce_types
+def total(x: TypedNDArray[tuple[N]], weights: Any) -> float:
+    if fits_type(weights, TypedNDArray[tuple[N]]):
+        return float(x @ weights)
+    return float(x.sum())
+
+
+total(TypedNDArray(np.ones(3)), np.ones(3))  # 3.0, with weights
+total(TypedNDArray(np.ones(3)), np.ones(4))  # 3.0, without
+```
+
+It keeps sizes only if the value fits.
+
+- Sizes belong to the function that `check_type` is written in, including functions inside of it.
+  A function without `enforce_types` keeps none, so there they only have to agree within one value.
+- If a function uses one of these, `n: N` is always a size when `N` has `bound=int`, as an array of that size may be inside.
+- While [checks are turned off](#turning-checks-off), `check_type` checks nothing.
+  `fits_type` still looks at the value, but knows no sizes of the arguments then.
+  So don't let a result depend on whether those agree, if you turn checks off.
+- Each takes about 4 µs, the same as making an array.
+  Functions that don't use them aren't slower.
+
 ## Other rules
 
 - A value in a union may be of any of its types.

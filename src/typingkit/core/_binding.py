@@ -51,6 +51,7 @@ from typingkit.core._plain import (
     resolved_bound,
     unwrap_quoted,
 )
+from typingkit.core._running import Running, running
 from typingkit.core._sizes import (
     SizeConstraint,
     SizesOfBase,
@@ -443,6 +444,8 @@ class Call:
         "tokens",
         "numbers",
         "looks",
+        "running",
+        "running_token",
     )
 
     def __init__(self, func_name: str, owner: Any, defined_in: tuple[str, str]) -> None:
@@ -481,6 +484,9 @@ class Call:
         # that no other gets the same. Else types that contain themselves would look at
         # the same contents again and again
         self.looks: dict[tuple[Checked, int], tuple[Any, _Look | None]] = {}
+        # If the function uses ``check_type``
+        self.running: Running | None = None
+        self.running_token: Token[Running | None] | None = None
 
     def __enter__(self) -> None:
         """Put the sizes into effect, for arrays made while the function runs."""
@@ -488,11 +494,15 @@ class Call:
             method_sizes.set(self.method_context),
             class_sizes.set(self.class_context),
         )
+        if self.running is not None:
+            self.running_token = running.set(self.running)
 
     def __exit__(self, *_: object) -> None:
         if self.tokens is not None:
             method_sizes.reset(self.tokens[0])
             class_sizes.reset(self.tokens[1])
+        if self.running_token is not None:
+            running.reset(self.running_token)
 
     def run(self, check: Callable[..., None], *args: Any) -> None:
         """Run ``check``. If it fails, undo what it bound to the instance."""

@@ -3,6 +3,11 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
+## Unreleased
+
+- Add `check_type` and `fits_type` to `typingkit.core`, to [check a value inside of a function](https://ashrithsagar.github.io/typingkit/checking-functions/#inside-a-function).
+  Its sizes are compared to those of the arguments, and new ones are kept for the rest of the call.
+
 ## 0.6.2
 
 - Add `install_import_hook` to `typingkit.checkers`, to [check a whole package](https://ashrithsagar.github.io/typingkit/checking-functions/#checking-a-whole-package) without decorators.

@@ -161,7 +161,7 @@ Config("a")  # Raises: AnnotationError
 - Sizes are types, not numbers: write `tuple[Literal[3]]`, not `tuple[3]`.
 - Type checkers know the shape after operators, `T`, `@` and reductions such as `sum(axis=0)`.
   They don't after functions such as `np.exp`, or `reshape`, so wrap those results in the type you expect.
-- Results of NumPy operations aren't checked at runtime, unless wrapped or returned from an `@enforce_types` function.
+- Results of NumPy operations aren't checked at runtime, unless wrapped, given to `check_type`, or returned from an `@enforce_types` function.
 - A class of your own that extends `RuntimeGeneric` is checked when subscripted, as in `Curve[int](...)`.
   A bare `Curve2D(...)` is checked only if it fixes a type argument, as in `class Curve2D(Curve[Literal[2]])`.
 - `TypedDataclass` needs the `@dataclass` decorator.
@@ -177,6 +177,10 @@ Config("a")  # Raises: AnnotationError
   Use `enforce_types`, or `enforce_types(checker=None)` to check only arrays, `Sized` containers and sizes.
 - Under `jax.jit`, numbers are tracers, so put `@enforce_types` above `@jax.jit`.
 - To check a whole package without decorators, call `install_import_hook("my_package")` from `typingkit.checkers` before it is imported, or run `pytest --typingkit-packages=my_package`.
+- To check a value inside of a function, use `check_type(value, TypedNDArray[tuple[N]])` from `typingkit.core`, which returns the value.
+  With `@enforce_types` on the function, sizes are compared to its arguments, and new ones are kept for the rest of the call.
+  `fits_type` gives a `bool` instead.
+  Don't use `isinstance`, which fails for such types.
 - To see which sizes are known in a function, print `current_sizes()` from `typingkit.core`.
 - Checks cost time.
   In a hot loop, use plain arrays, or `with RuntimeOptions.scoped(validate=False):`.

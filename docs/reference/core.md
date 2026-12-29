@@ -35,6 +35,10 @@ For an introduction, see [Containers](../containers.md), [Checking functions](..
 
 ::: typingkit.core.enforce_types
 
+::: typingkit.core.check_type
+
+::: typingkit.core.fits_type
+
 ::: typingkit.core.current_sizes
 
 ## Protocols

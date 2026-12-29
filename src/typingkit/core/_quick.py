@@ -33,6 +33,7 @@ from typingkit.core._dims import (
 from typingkit.core._instances import known_sizes
 from typingkit.core._matching import _MAPPING_TYPES, DEFAULT_MATCHER
 from typingkit.core._parsed import QuickContainer
+from typingkit.core._running import Running, running
 from typingkit.core._sizes import class_sizes, method_sizes, only_size
 from typingkit.core._validators import is_length_allowed
 
@@ -430,6 +431,7 @@ def quick_function(
     fits: Fits | None,
     slowly: Callable[..., Any],
     finish: Callable[..., Any],
+    uses_checks: Any = None,
 ) -> Callable[..., Any] | None:
     """
     A function that does the same as ``slowly``: check the arguments, call ``func`` and
@@ -438,7 +440,8 @@ def quick_function(
     ``count`` is the number of positional parameters, and ``method_of`` where the class is
     of which it is a method. ``fits`` says for which types the checker accepts a type of
     value. ``finish`` is given the arguments, sizes and result if that
-    may be wrong, as the function has run by then.
+    may be wrong, as the function has run by then. ``uses_checks`` is what the function is
+    for a ``Running``, if it needs one.
     """
     code = _Code(fits, method_of is not None)
     slow = f"return {code.given(slowly)}(*args, **kwargs)"
@@ -468,11 +471,13 @@ def quick_function(
     code.check_broadcast(1, slow)
 
     sizes = ", ".join(f"{code.given(v)}: {name}" for v, name in code.sizes.items())
-    _write_call(code, run, sizes, method_of is not None)
+    _write_call(code, run, sizes, method_of is not None, uses_checks)
     if result is not None:
         # Not the sizes of the result itself, which may be bound to the wrong one of them
-        known = "own_sizes" if sizes else "{}"
+        known = "own_sizes" if sizes or uses_checks else "{}"
         ends = f"return {code.given(finish)}(args, {known}, result)"
+        if uses_checks:
+            code.add(1, f"if now.has_new: {ends}")
         length = len(code.lines)
         if code.check(1, "result", *result, ends):
             code.check_broadcast(1, ends)
@@ -543,7 +548,9 @@ def _write_arguments(
             code.add(2, f"if a{index} is missing: {slow}")
 
 
-def _write_call(code: _Code, run: str, sizes: str, is_method: bool) -> None:
+def _write_call(
+    code: _Code, run: str, sizes: str, is_method: bool, uses_checks: Any
+) -> None:
     call = f"result = {run}(*args, **kwargs)"
     set_own, set_class = code.given(method_sizes.set), code.given(class_sizes.set)
     reset_own, reset_class = (
@@ -551,23 +558,28 @@ def _write_call(code: _Code, run: str, sizes: str, is_method: bool) -> None:
         code.given(class_sizes.reset),
     )
     indent = 1
-    if not sizes:
+    if not sizes and not uses_checks:
         # The function may make arrays, to which sizes around it must not apply
         around = f"{code.given(method_sizes.get)}() or {code.given(class_sizes.get)}()"
         condition = f"keys or {around}" if is_method else around
         code.add(1, f"if not ({condition}): {call}", "else:")
         indent = 2
     of_class = "around" if is_method else code.given(_NO_SIZES)
-    code.add(
-        indent,
+    start = [
         f"own_sizes = {{{sizes}}}",
         f"own_token = {set_own}(own_sizes)",
         f"class_token = {set_class}({of_class})",
-        f"try: {call}",
-        "finally:",
-        f"    {reset_own}(own_token)",
-        f"    {reset_class}(class_token)",
-    )
+    ]
+    end = [f"    {reset_own}(own_token)", f"    {reset_class}(class_token)"]
+    if uses_checks:
+        owner = "args[0]" if is_method else "None"
+        make, function = code.given(Running), code.given(uses_checks)
+        start += [
+            f"now = {make}({function}, {owner}, own_sizes)",
+            f"now_token = {code.given(running.set)}(now)",
+        ]
+        end.append(f"    {code.given(running.reset)}(now_token)")
+    code.add(indent, *start, f"try: {call}", "finally:", *end)
 
 
 ## ── Dataclasses ──────────────────────────────────────────────────────────────

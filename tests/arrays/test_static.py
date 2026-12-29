@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 
 from typingkit.checkers import Rules
-from typingkit.core import enforce_types
+from typingkit.core import check_type, enforce_types, fits_type
 from typingkit.numpy import TypedNDArray
 from typingkit.numpy.dims import Broadcast
 
@@ -460,3 +460,12 @@ def test_enforce_types_keeps_the_signature() -> None:
         column_of(matrix)  # type: ignore
         column_of(matrix, "a")  # type: ignore
         Scaler().scale(vector)  # type: ignore
+
+
+def test_checks_inside_functions() -> None:
+    value: Any = np.ones((2, 3))
+    assert_type(check_type(TypedNDArray(value), Matrix), Matrix)
+    number: object = 3
+    if fits_type(number, int | None):
+        assert_type(number, int | None) if TYPE_CHECKING else None
+    assert not fits_type(value, TypedNDArray[tuple[Literal[4]]])

@@ -26,6 +26,7 @@ from typingkit.checkers._rules import Checker, ConfigError, Rules
 
 __all__ = [
     "UNSET",
+    "USED_INSIDE",
     "configure",
     "check_arguments",
     "defined_function",
@@ -41,6 +42,9 @@ class _Unset:
 
 # A checker that isn't given, as None means no checker. Any, so that it fits a `checker`
 UNSET: Any = _Unset()
+
+USED_INSIDE = ("check_type", "fits_type")
+"""The names of the functions of ``typingkit.core`` that check values inside of others."""
 
 _RULES = {field.name.replace("_", "-"): field.name for field in fields(Rules)}
 

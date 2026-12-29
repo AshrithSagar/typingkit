@@ -38,7 +38,7 @@ from typingkit.core._binding import (
     outside_constructors,
 )
 from typingkit.core._dims import Size, sizes_by_argument
-from typingkit.core._enforce import AnnotationError, _find_sizes, _how_to_define
+from typingkit.core._enforce import AnnotationError, _how_to_define, find_sizes
 from typingkit.core._parsed import has_sizes
 from typingkit.core._plain import Scope, by_name
 from typingkit.core._quick import QuickFields
@@ -302,7 +302,7 @@ def _read_fields(cls: Any, alias: Any = None) -> _Read:
                 )
                 for field in fields(cls)
             )
-            annotations.sizes.update(_find_sizes([c for _, c, *_ in read], scope))
+            annotations.sizes.update(find_sizes([c for _, c, *_ in read], scope))
     except NameError as error:
         error.add_note(f"In the fields of {cls.__name__}")
         if error.name:

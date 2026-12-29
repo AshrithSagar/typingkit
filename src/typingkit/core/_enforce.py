@@ -54,6 +54,7 @@ from typingkit.core._plain import (
     unwrap_quoted,
 )
 from typingkit.core._quick import Parameter, quick_function
+from typingkit.core._running import Running, codes_with_checks
 from typingkit.core._sizes import class_sizes, method_sizes
 from typingkit.core.generics import (
     is_unpacked,
@@ -116,6 +117,8 @@ class Function:
         "check",
         "refusals",
         "by_position",
+        "codes",
+        "body_types",
     )
 
     def __init__(
@@ -142,6 +145,11 @@ class Function:
         self.var_kwargs: str | None = None
         self.packed: set[str] = set()
         self.packed_args: Checked | None = None
+        # Those that use ``check_type`` have more to do, see ``Running``
+        self.codes: frozenset[int] = (
+            codes_with_checks(func) if is_checked else frozenset()
+        )
+        self.body_types: Any = None  # Once it is used
         self.name: str
         hints: dict[str, Checked]
         self.name, hints = self._read(func) if is_checked else ("", {})
@@ -200,7 +208,8 @@ class Function:
             self.check, self.refusals = backend
         # For calls without anything about sizes, see ``check_simple``
         self.is_simple: bool = (
-            not self.parameters
+            not self.codes
+            and not self.parameters
             and self.extra_args is None
             and self.extra_kwargs is None
             and self.packed_args is None
@@ -265,7 +274,10 @@ class Function:
             plain = checked[name].plain
             if not (plain is Any or plain is object or isinstance(plain, TypeVarTuple)):
                 self.expected[name] = plain, where, Known(plain)
-        annotations.sizes.update(_find_sizes(checked.values(), annotations.scope))
+        sizes = find_sizes(checked.values(), annotations.scope)
+        if self.codes:  # What is checked inside may have that size
+            sizes = dict.fromkeys(sizes, True)
+        annotations.sizes.update(sizes)
         if self.var_args in self.packed:
             self.packed_args = checked[self.var_args]
         return {name: c for name, c in checked.items() if name not in self.packed}
@@ -429,6 +441,7 @@ class Function:
             getattr(self.check, "fits_by_type", None),
             slowly,
             finish,
+            self if self.codes else None,
         )
 
     def _check_type(
@@ -463,7 +476,7 @@ def _own_signature(func: Any) -> inspect.Signature | None:
         return None
 
 
-def _find_sizes(found: Iterable[Checked], scope: Scope) -> Sizes:
+def find_sizes(found: Iterable[Checked], scope: Scope) -> Sizes:
     """
     The TypeVars of single numbers in a signature that are a size: of an array or
     container in it, or maybe of the instance, which is only known in a call.
@@ -506,6 +519,8 @@ def _with_checks(
         owner = args[0] if checks.is_method and args else None
         call = Call(checks.name, owner, checks.defined_in)
         call.run(checks.check_arguments, call, args, kwargs)
+        if checks.codes:
+            call.running = Running(checks, owner, call.method_context, call.numbers)
         return call, checks
 
     if inspect.iscoroutinefunction(func):

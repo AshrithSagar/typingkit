@@ -31,7 +31,9 @@ unchecked: Vector3 = np.ones(4)  # Passes: this is only for type checkers
 checked = Vector3(np.ones(4))  # Raises: DimensionError
 ```
 
-Neither does a class that has no type arguments, such as `TypedNDArray(...)` or `SizedList(...)`.
+[`check_type`](checking-functions.md#inside-a-function) does the same for any type.
+
+A class that has no type arguments checks nothing either, such as `TypedNDArray(...)` or `SizedList(...)`.
 Those that it gives to the class it extends do count:
 
 ```python
@@ -156,6 +158,8 @@ It checks what a function is given and returns, but not:
 - Whether an `int` is the size in `Add[N, Literal[1]]` or `AtMost[Literal[3]]`.
   A parameter with such an annotation takes any `int`.
 - `Self`, `P.args` and `P.kwargs`.
+- Sizes inside of a generator, as its call is over before it runs.
+  [`check_type`](checking-functions.md#inside-a-function) compares them within one value only there.
 - `SizedSequence` and `SizedMapping`, which are for type checkers.
 - The sizes of arrays and containers inside a `TypedDict`.
   A plain array is refused there, so make it a `TypedNDArray`.

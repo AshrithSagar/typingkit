@@ -47,6 +47,8 @@ async-safe (backed by a ``ContextVar``).
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, replace
 from functools import lru_cache
@@ -213,6 +215,16 @@ class _RuntimeOptionsScopedCtx:
 
     async def __aexit__(self, *args: Any) -> None:
         self.__exit__(*args)
+
+
+@contextmanager
+def turned_on() -> Generator[None]:
+    """Check everything, whatever else says not to. For what has to give an answer."""
+    token = _scoped_overrides.set(((RuntimeOptions, {"validate": True}),))
+    try:
+        yield
+    finally:
+        _scoped_overrides.reset(token)
 
 
 # ── Global default ────────────────────────────────────────────────────────────

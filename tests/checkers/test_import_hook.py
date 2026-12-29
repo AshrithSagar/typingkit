@@ -20,6 +20,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pytest
 
 import typingkit
@@ -143,6 +144,24 @@ def test_sizes(load: Load) -> None:
         with pytest.raises(DimensionError, match="expected 2"):
             function(two, three)
     refuses(module.Batch, two, two, [1])
+
+
+def test_checks_inside(load: Load) -> None:
+    module = load("""
+        from typingkit.core import check_type
+        from typingkit.numpy import TypedNDArray
+
+        def annotated[N: int](x: TypedNDArray[tuple[N]], y):
+            check_type(y, TypedNDArray[tuple[N]])
+
+        def bare[N: int](x, y):
+            check_type(x, TypedNDArray[tuple[N]])
+            check_type(y, TypedNDArray[tuple[N]])
+    """)
+    for function in module.annotated, module.bare:
+        function(np.ones(3), np.ones(3))
+        with pytest.raises(DimensionError):
+            function(np.ones(3), np.ones(4))
 
 
 def test_dataclasses(load: Load) -> None:
@@ -467,6 +486,7 @@ reset_global_default_runtime_options()
 A("a")
 with RuntimeOptions.scoped(validate=True):
     A("a")
+print(check_type("a", int), fits_type("a", int), fits_type(1, int))
 try:
     enforce_types(int)
 except TypeError:
@@ -481,6 +501,7 @@ def test_disabled_by_the_environment(tmp_path: Path) -> None:
         assert result.stderr == ""
         assert result.stdout.splitlines() == [
             "True True",
+            "a False True",
             "still says what is wrong with the code",
         ]
     for value in "", "0", "off":

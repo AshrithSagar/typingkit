@@ -17,7 +17,7 @@ from typing import Any, NamedTuple, override
 
 from typingkit._environment import IS_DISABLED
 from typingkit.checkers._rules import Checker, Rules
-from typingkit.checkers._settings import UNSET, check_arguments
+from typingkit.checkers._settings import UNSET, USED_INSIDE, check_arguments
 
 __all__ = ["ImportHook", "install_import_hook", "Transformer"]
 
@@ -109,7 +109,9 @@ class Transformer(ast.NodeTransformer):
 
     def _function[F: _Function](self, node: F) -> F:
         names = _names_of(node.decorator_list)
-        if names.isdisjoint(_SKIPPED | _NUMBA) and _is_annotated(node):
+        if names.isdisjoint(_SKIPPED | _NUMBA) and (
+            _is_annotated(node) or _uses_checks(node)
+        ):
             # Below the others, which may return something else than a function
             at = node.decorator_list[-1] if node.decorator_list else node
             node.decorator_list.append(self._decorator("function", at))
@@ -147,6 +149,16 @@ def _is_annotated(node: _Function) -> bool:
     return node.returns is not None or any(
         arg is not None and arg.annotation is not None for arg in every
     )
+
+
+def _uses_checks(node: _Function) -> bool:
+    """Whether sizes are checked inside of it, which are kept for a whole call."""
+    names = {
+        inner.id if isinstance(inner, ast.Name) else inner.attr
+        for inner in ast.walk(node)
+        if isinstance(inner, (ast.Name, ast.Attribute))
+    }
+    return not names.isdisjoint(USED_INSIDE)
 
 
 def _start_of_code(body: Sequence[ast.stmt]) -> int:

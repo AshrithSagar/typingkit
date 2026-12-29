@@ -4,6 +4,7 @@ TypingKit core
 """
 # src/typingkit/core/__init__.py
 
+from typingkit.core._check_type import check_type, fits_type
 from typingkit.core._container import MutableSizedOptions, SizedOptions
 from typingkit.core._enforce import AnnotationError, enforce_types
 from typingkit.core._options import (
@@ -65,6 +66,8 @@ __all__ = [
     "SizedSequence",
     "TypedDataclass",
     "enforce_types",
+    "check_type",
+    "fits_type",
     "current_sizes",
     "AtLeast",
     "AtMost",

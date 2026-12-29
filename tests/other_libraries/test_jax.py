@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from typing_extensions import TypeVar
 
-from typingkit.core import SizeError, TypedDataclass
+from typingkit.core import SizeError, TypedDataclass, check_type
 
 jax: Any = pytest.importorskip("jax")
 jnp: Any = pytest.importorskip("jax.numpy")
@@ -51,6 +51,22 @@ def test_broadcasting() -> None:
     assert add(jnp.ones((8, 1, 3)), jnp.ones((5, 3))).shape == (8, 5, 3)
     with pytest.raises(DimensionError, match=r"\(4, 3\) can't be broadcast with"):
         add(jnp.ones((8, 5, 3)), jnp.ones((4, 3)))
+
+
+def test_checks_inside_functions() -> None:
+    check: Any = check_type  # Shapes made at runtime aren't types to a type checker
+
+    @enforce_types
+    def f(x: A[tuple[N]], y: Any, z: Any) -> A[tuple[M]]:
+        check(y, A[tuple[N, M]])
+        return z
+
+    for _ in range(20):
+        f(jnp.zeros(3), jnp.zeros((3, 4)), jnp.zeros(4))
+        with pytest.raises(DimensionError):
+            f(jnp.zeros(3), jnp.zeros((2, 4)), jnp.zeros(4))
+        with pytest.raises(DimensionError):
+            f(jnp.zeros(3), jnp.zeros((3, 4)), jnp.zeros(5))
 
 
 def test_batch_dimensions() -> None:
@@ -129,6 +145,20 @@ def test_enforce_types_under_jit() -> None:
             call(jnp.ones((2, 3)), jnp.ones(4))
         with pytest.raises(DTypeError):
             call(jnp.ones((2, 3)), jnp.ones(3, int))
+
+
+def test_checks_inside_functions_under_jit() -> None:
+    check: Any = check_type
+
+    @enforce_types
+    @jax.jit
+    def f(x: A[tuple[N]], y: Any) -> Any:
+        check(y, A[tuple[N]])
+        return x + y
+
+    f(jnp.zeros(3), jnp.zeros(3))
+    with pytest.raises(DimensionError):
+        f(jnp.zeros(3), jnp.zeros(1))
 
 
 def test_dataclass() -> None:

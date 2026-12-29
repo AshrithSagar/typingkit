@@ -12,7 +12,13 @@ import numpy as np
 import pytest
 from typing_extensions import TypeVar
 
-from typingkit.core import RuntimeOptions, SizedList, SizeError, TypedDataclass
+from typingkit.core import (
+    RuntimeOptions,
+    SizedList,
+    SizeError,
+    TypedDataclass,
+    check_type,
+)
 
 torch: Any = pytest.importorskip("torch")
 
@@ -46,6 +52,22 @@ def test_broadcasting() -> None:
     assert add(torch.ones(8, 1, 3), torch.ones(5, 3)).shape == (8, 5, 3)
     with pytest.raises(DimensionError, match=r"\(4, 3\) can't be broadcast with"):
         add(torch.ones(8, 5, 3), torch.ones(4, 3))
+
+
+def test_checks_inside_functions() -> None:
+    check: Any = check_type  # Shapes made at runtime aren't types to a type checker
+
+    @enforce_types
+    def f(x: T[tuple[N]], y: Any, z: Any) -> T[tuple[M]]:
+        check(y, T[tuple[N, M]])
+        return z  # type: ignore[no-any-return]
+
+    for _ in range(20):
+        f(torch.zeros(3), torch.zeros((3, 4)), torch.zeros(4))
+        with pytest.raises(DimensionError):
+            f(torch.zeros(3), torch.zeros((2, 4)), torch.zeros(4))
+        with pytest.raises(DimensionError):
+            f(torch.zeros(3), torch.zeros((3, 4)), torch.zeros(5))
 
 
 def test_batch_dimensions() -> None:
