@@ -70,7 +70,7 @@ uv run --with torch --with jax basedpyright --warnings src tests/other_libraries
 | `src/typingkit/core/_binding.py`           | Reads the annotations of functions, and binds the sizes in calls                           |
 | `src/typingkit/core/_enforce.py`           | `enforce_types`, and what it gives to the checker                                          |
 | `src/typingkit/core/_plain.py`             | Replaces typingkit's own types in an annotation, for the checker                           |
-| `src/typingkit/core/_names.py`             | Finds the names around a function, for annotations that are strings                        |
+| `src/typingkit/core/_names.py`             | Finds the names around a function or class, for annotations that are strings               |
 | `src/typingkit/core/_matching.py`          | The builtin checker: whether a value fits a type                                           |
 | `src/typingkit/core/_dimexpr.py`           | Dimension operators, and how they are evaluated                                            |
 | `src/typingkit/core/_sizes.py`             | The sizes in effect while a checked function runs, and those of inherited TypeVars         |

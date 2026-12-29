@@ -205,6 +205,23 @@ class TestClasses:
             plain[int]()
 
 
+def test_typevar_that_stands_for_something_else_in_the_parent() -> None:
+    @dataclass
+    class Parent(SizedDataclass[M, N]):
+        x: SizedList[M, int]
+        y: SizedList[N, int]
+
+    @dataclass
+    class Swapped(Parent[N, M]):
+        z: SizedList[M, int]
+
+    cls: Any = Swapped
+    cls([1], [1, 2], [1, 2])
+    cls[Literal[1], Literal[2]]([1], [1, 2], [1, 2])
+    with pytest.raises(SizeError):
+        cls([1], [1, 2], [1])
+
+
 def test_replace_checks_again() -> None:
     batch = B(z((4, 2)), z(4))
     assert replace(batch, obs=z((5, 2)), act=z(5)).act.shape == (5,)
@@ -229,7 +246,7 @@ def test_annotations_are_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
     def fail(*args: Any, **kwargs: Any) -> Any:
         raise AssertionError("read again")
 
-    monkeypatch.setattr(dataclass_module, "read_annotations", fail)
+    monkeypatch.setattr(dataclass_module, "get_type_hints", fail)
     monkeypatch.setattr(dataclass_module, "fields", fail)
     B(z((5, 2)), z(5))
     with pytest.raises(SizeError):

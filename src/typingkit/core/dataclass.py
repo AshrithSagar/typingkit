@@ -7,8 +7,9 @@ Dataclasses whose fields share sizes.
 
 # pyright: reportPrivateUsage = false
 
+import sys
 from collections.abc import Iterable, Iterator
-from dataclasses import fields, is_dataclass
+from dataclasses import MISSING, fields, is_dataclass
 from functools import lru_cache
 from types import GenericAlias
 from typing import (
@@ -16,22 +17,27 @@ from typing import (
     Literal,
     TypeVarTuple,
     Unpack,
+    cast,
+    get_args,
     get_origin,
+    get_type_hints,
     override,
 )
 
 from typing_extensions import TypeVar
 
+from typingkit.core._names import NamesAroundClass
 from typingkit.core._validators import SizeError
 from typingkit.core.generics import (
     RuntimeGeneric,
-    _collect_inherited_bindings,
+    _build_mapping,
+    _declared_bases,
     _runtime_typevar_ctx,
     _substitute,
+    alias_info,
     describes_generic,
     generic_member,
     mapping_from_alias,
-    read_annotations,
 )
 
 __all__ = [
@@ -42,7 +48,6 @@ __all__ = [
 Ts = TypeVarTuple("Ts")
 
 _LITERAL: Any = Literal  # For building Literals at runtime
-_OWN: Any = object()
 
 
 class SizedDataclass(RuntimeGeneric[Unpack[Ts]]):
@@ -68,17 +73,37 @@ class SizedDataclass(RuntimeGeneric[Unpack[Ts]]):
     """
 
     _runtime_checks_bare_calls_: bool = False  # ``__post_init__`` does
+    _checks_every_field_: bool = False
+    # For annotations of this class that are strings
+    _names_around_: NamesAroundClass | None = None
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        # With slots=True, @dataclass makes the class again, from its attributes
+        if "_names_around_" not in vars(cls):
+            cls._names_around_ = NamesAroundClass(cls)
 
     def __post_init__(self, *args: Any) -> None:
         if self.__runtime_generic_options__().validate:
-            cls: type = type(self)
             # The class's own TypeVars stay, to be bound to the sizes. So the arguments
             # of Batch[int](...) must not replace them here.
             token = _runtime_typevar_ctx.set({})
             try:
-                self._check(_checked_fields(cls))
+                self._check_own()
             finally:
                 _runtime_typevar_ctx.reset(token)
+
+    def _check_own(self) -> None:
+        """Check the fields by what the class says, without type arguments."""
+        self._check(_checked_fields(cast(Any, type(self))))
+
+    @override
+    def __runtime_generic_iter_children__(
+        self, mapping: dict[Any, Any]
+    ) -> Iterable[tuple[Any, Any]]:
+        for name, annotation in _checked_fields(cast(Any, type(self))):
+            if hasattr(self, name):
+                yield getattr(self, name), _substitute(annotation, mapping)
 
     @override
     def __runtime_generic_validate__(self, alias: GenericAlias) -> None:
@@ -101,7 +126,9 @@ class SizedDataclass(RuntimeGeneric[Unpack[Ts]]):
     ) -> Iterator[tuple[str, RuntimeGeneric[Any], Any]]:
         """Yield the name, value and annotation of each field that has sizes."""
         for name, annotation in annotations:
-            value = getattr(self, name)
+            value = getattr(self, name, MISSING)
+            if value is MISSING:  # Not in __init__, and not set yet
+                continue
             annotation = generic_member(annotation, value)
             if annotation is None:
                 continue
@@ -135,7 +162,7 @@ class SizedDataclass(RuntimeGeneric[Unpack[Ts]]):
     ) -> Iterable[tuple[Any, int]]:
         # For one inside another: its TypeVars, by what the outer one calls them
         cls: type = type(self)
-        sizes = self._bind_sizes(self._views(_checked_fields(cls, None)))
+        sizes = self._bind_sizes(self._views(_checked_fields(cls)))
         for typevar, annotation in mapping_from_alias(alias, get_origin(alias)).items():
             if typevar in sizes:
                 yield annotation, sizes[typevar]
@@ -145,26 +172,96 @@ type _Fields = tuple[tuple[str, Any], ...]
 
 
 @lru_cache(maxsize=256)
-def _checked_fields(cls: type[Any], alias: Any = _OWN) -> _Fields:
+def _checked_fields(cls: type[Any], alias: Any = None) -> _Fields:
     """
     The names and annotations of the fields that may have sizes. TypeVars are replaced
-    by what ``alias`` binds them to, by default only those of the classes that ``cls``
-    extends. With None they all stay.
+    by what ``alias`` binds them to. Without one, only those of the classes that ``cls``
+    extends are, and its own stay.
     """
     if not is_dataclass(cls):
         raise TypeError(
-            f"{cls.__name__} is a SizedDataclass, so it needs the @dataclass decorator"
+            f"{cls.__name__} is a "
+            + ("TypedDataclass" if cls._checks_every_field_ else "SizedDataclass")
+            + ", so it needs the @dataclass decorator"
         )
-    if alias is _OWN:
-        bindings = dict(_collect_inherited_bindings(cls, ()))
-    else:
-        bindings = {} if alias is None else mapping_from_alias(alias, cls)
-    hints = read_annotations(cls)
+    hints = _hints_of(cls, alias)
     return tuple(
-        (field.name, _substitute(hints[field.name], bindings))
+        (field.name, hints[field.name])
         for field in fields(cls)
         if describes_generic(hints[field.name])
     )
+
+
+def _hints_of(cls: type[Any], alias: Any = None) -> dict[str, Any]:
+    """
+    Like ``get_type_hints``, but strings also find the names around the class that has
+    them, and TypeVars are replaced by what they stand for, see ``_checked_fields``.
+    """
+    bindings = _bindings_by_class(cls, alias)
+    hints: dict[str, Any] = {}
+    for base in reversed(cls.__mro__):
+        if is_dataclass(base):
+            for name, hint in _own_hints(base).items():
+                hints[name] = _substitute(hint, bindings.get(base, {}))
+    return hints
+
+
+def _bindings_by_class(cls: Any, alias: Any) -> dict[Any, dict[Any, Any]]:
+    """
+    What the TypeVars of ``cls``, and those of each class it extends, stand for. By class,
+    as they may use the same one for something else, as in ``class Child(Parent[list[T]])``.
+    """
+    found: dict[Any, dict[Any, Any]] = {}
+    if alias is not None:
+        info = alias_info(alias)  # May be of a class that this one extends
+        parameters = getattr(info.origin, "__parameters__", ())
+        _add_bindings(found, info.origin, {p: info.mapping[p] for p in parameters})
+    _add_bindings(found, cls, {p: p for p in getattr(cls, "__parameters__", ())})
+    return found
+
+
+def _add_bindings(
+    found: dict[Any, dict[Any, Any]], cls: Any, bindings: dict[Any, Any]
+) -> None:
+    if cls in found:
+        return
+    found[cls] = bindings
+    for base in _declared_bases(cls):
+        origin: Any = get_origin(base) or base
+        parameters = getattr(origin, "__parameters__", ())
+        inherited = {p: p for p in parameters}  # If they aren't given
+        if arguments := get_args(base):
+            try:
+                inherited, _ = _build_mapping(
+                    parameters, tuple(_substitute(arg, bindings) for arg in arguments)
+                )
+            except TypeError:
+                pass
+        _add_bindings(found, origin, inherited)
+
+
+def _own_hints(cls: Any) -> dict[str, Any]:
+    names: dict[str, Any] = getattr(sys.modules.get(cls.__module__), "__dict__", {})
+    local: dict[str, Any] = {}
+    attributes: dict[str, Any] = dict(cast(Any, vars(cls)))
+    around: NamesAroundClass | None = attributes.get("_names_around_")
+    if around is not None:
+        local = around.get_for(cls)
+        if around.module is not None:
+            names = around.module
+    # Before 3.14, a class without annotations has those of the one that it extends
+    token = _runtime_typevar_ctx.set({})
+    try:
+        own = (
+            cls.__annotations__
+            if sys.version_info >= (3, 14)
+            else attributes.get("__annotations__", {})
+        )
+        # Only a class may have a ClassVar
+        holder = type("Holder", (), {"__annotations__": own})
+        return get_type_hints(holder, names, local)
+    finally:
+        _runtime_typevar_ctx.reset(token)
 
 
 @lru_cache(maxsize=1024)

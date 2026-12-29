@@ -17,6 +17,7 @@ import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Container, Iterable, Mapping, MutableMapping
 from contextvars import Token
+from dataclasses import fields
 from functools import lru_cache, wraps
 from threading import RLock
 from typing import Any, ClassVar, ParamSpec, cast, get_args, get_origin, override
@@ -25,7 +26,7 @@ from typing_extensions import NoDefault, TypeVar
 
 from typingkit._compat import is_union_origin
 from typingkit.core._dimexpr import computed_constraint, is_computed
-from typingkit.core._matching import check_is_type
+from typingkit.core._matching import _LOOKED_INTO, check_is_type
 from typingkit.core._options import RuntimeOptions
 from typingkit.core._sizes import (
     SizesOfBase,
@@ -42,7 +43,7 @@ from typingkit.core._validators import (
     describe_lengths,
     is_length_allowed,
 )
-from typingkit.core.dataclass import SizedDataclass, _checked_fields
+from typingkit.core.dataclass import SizedDataclass, _checked_fields, _hints_of
 from typingkit.core.generics import (
     RuntimeGeneric,
     _substitute,
@@ -243,12 +244,37 @@ def _size_typevars(cls: Any) -> set[TypeVar]:
 
 def _field_members(cls: Any) -> Iterable[Any]:
     """The annotations of the fields that may have sizes, each type in a union apart."""
-    for _, field in _checked_fields(cls, None):
+    if cls._checks_every_field_:
+        yield from _types_with_sizes(_hints_of(cls)[f.name] for f in fields(cls))
+        return
+    for _, field in _checked_fields(cls):
         field = unwrap_annotation(field)
         if is_union_origin(get_origin(field)):
             yield from union_members(field)
         else:
             yield field
+
+
+def _types_with_sizes(annotations: Iterable[Any]) -> Iterable[Any]:
+    """The types in ``annotations`` that may have sizes, also those inside of others."""
+    todo, seen = list(annotations), list[Any]()
+    while todo:
+        tp = todo.pop()
+        if any(tp is other for other in seen):  # Aliases may contain themselves
+            continue
+        seen.append(tp)
+        tp = unwrap_annotation(tp)
+        origin = get_origin(tp)
+        if is_union_origin(origin) or origin in _LOOKED_INTO:
+            todo.extend(get_args(tp))
+        elif origin is not None:
+            yield tp
+
+
+@lru_cache(maxsize=1024)
+def has_sizes(cls: type) -> bool:
+    """Whether a dataclass has TypeVars that are the size of something in it."""
+    return bool(_size_typevars(cls))
 
 
 ## ── Functions ────────────────────────────────────────────────────────────────
@@ -420,6 +446,7 @@ class Call:
 
     __slots__: tuple[str, ...] = (
         "func_name",
+        "own_level",
         "class_typevars",
         "class_context",
         "instance_sizes",
@@ -433,6 +460,8 @@ class Call:
 
     def __init__(self, func_name: str, owner: Any, defined_in: tuple[str, str]) -> None:
         self.func_name: str = func_name
+        # What sizes that aren't of an instance are for, in errors
+        self.own_level: str = "method"
         cls = cast(Any, type(owner))
         # Those of the class that the method is from, which ``owner`` may only extend
         keys = _keys_of_class(cls, defined_in)
@@ -530,7 +559,7 @@ class Call:
                 context = self.class_context if is_class_level else self.method_context
                 expected = context.setdefault(dim, size)
                 if size != expected:
-                    level = "class" if is_class_level else "method"
+                    level = "class" if is_class_level else self.own_level
                     raise parsed.size_error(
                         f"In {self.func_name}(...), {_describe(where, index)} [{dim}] "
                         + f"expected {expected} ({level}-level binding), got {size}"

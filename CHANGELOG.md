@@ -3,6 +3,12 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
+## Unreleased
+
+- Fix a `SizedDataclass` that uses a TypeVar of the one it extends for something else, as in `class Swapped(Parent[N, M])`, which refused correct sizes.
+- Fix annotations in quotes in a `SizedDataclass` that use names inside of a function, which raised a `NameError`.
+- Fix a `SizedDataclass` with a field that isn't set yet, as with `field(init=False)`, which raised an `AttributeError`.
+
 ## 0.5.3
 
 - **Breaking:** methods with `enforce_types` that a class inherits keep the sizes of the instance.
