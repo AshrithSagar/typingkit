@@ -9,6 +9,7 @@ Changes that may break code are marked with **Breaking**.
   With `class Child(Parent[K])`, sizes that `Parent` calls `N` were forgotten after each call.
   A size given to the parent, as in `Parent[Literal[3]]`, is checked too.
 - Fix a class that swaps the TypeVars of the one it extends, as in `class Swapped(Pair[K, N], Generic[N, K])`, whose methods refused correct sizes.
+- Fix a class in quotes in its own methods, for code run by `exec` without a module name.
 
 ## 0.5.2
 

@@ -98,11 +98,10 @@ class NamesAround:
         path = self._func.__qualname__.rpartition(".")[0]
         if args and not path.endswith("<locals>"):
             cls: type = args[0] if isinstance(args[0], type) else type(args[0])
+            # With exec, functions may have none, but classes say this
+            module = self._func.__module__ or "builtins"
             for base in cls.__mro__:
-                if (base.__module__, base.__qualname__) == (
-                    self._func.__module__,
-                    path,
-                ):
+                if (base.__module__, base.__qualname__) == (module, path):
                     return {base.__name__: base}
         return {}
 

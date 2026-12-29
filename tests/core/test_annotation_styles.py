@@ -304,6 +304,22 @@ def make(Good):
             check(wrong)
 
 
+def test_own_class_without_a_module() -> None:
+    names: dict[str, Any] = {"enforce_types": enforce_types}
+    source = """
+def make():
+    class Good:
+        @enforce_types
+        def check(self, x: "Good"): ...
+    return Good
+"""
+    exec(source, names)
+    good = names["make"]()()
+    good.check(good)
+    with pytest.raises(AnnotationError):
+        good.check(1)
+
+
 @pytest.mark.parametrize("style", STYLES)
 def test_missing_name(style: str) -> None:
     source = """
