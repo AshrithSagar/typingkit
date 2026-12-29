@@ -306,6 +306,8 @@ class Matcher:
 
     def fits(self, value: Any, expected: Any) -> bool:
         """Whether ``value`` fits the type ``expected``."""
+        if type(value) is expected:
+            return True  # The most common case, also for the rules
         if type(expected) is not type:  # Plain classes are the common case
             expected = _resolve(expected)
         if type(expected) is type:  # Other annotations may not be hashable
@@ -356,6 +358,13 @@ class Matcher:
                 for item in items
             )
         return all(self.fits(item, expected) for item in items)
+
+    def fits_by_type(self, value_type: type, expected: Any) -> bool:
+        """
+        Whether every value of ``value_type`` itself fits ``expected``. If not, that may
+        depend on the value.
+        """
+        return self._types_fit((value_type,), expected)
 
     def _types_fit(self, types: Iterable[type], expected: Any) -> bool:
         """

@@ -28,6 +28,7 @@ from typing import (
 from typing_extensions import TypeVar, TypeVarTuple
 
 from typingkit._compat import is_union_origin
+from typingkit.checkers._backends import Known
 from typingkit.checkers._rules import Checker, Rules
 from typingkit.checkers._settings import UNSET, backend_for, check_arguments
 from typingkit.core._binding import has_sizes
@@ -125,10 +126,12 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
         self._check_fields(_read_fields(cast(Any, type(self))))
 
     def _check_fields(self, read: "_Read") -> None:
+        if read.check is not None:
+            self._check_types(read, read.check)
+        if not (read.with_sizes or read.has_more_sizes):
+            return
         token = _is_inside.set(True)
         try:
-            if read.check is not None:
-                self._check_types(read, read.check)
             super()._check(read.with_sizes)
             if read.has_more_sizes:
                 self._bind(read)
@@ -138,7 +141,7 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
     def _bind(self, read: "_Read") -> Mapping[TypeVar, int]:
         """Check the sizes in all fields, also those inside of others. Returns them."""
         call = self._new_call()
-        for name, checked, _, _ in read.fields:
+        for name, checked, _, _, _ in read.fields:
             value = getattr(self, name, MISSING)
             if value is not MISSING and checked.is_checkable:
                 call.check(value, checked, f"field `{name}`")
@@ -146,10 +149,10 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
         return call.method_context
 
     def _check_types(self, read: "_Read", check: Checker) -> None:
-        for name, _, plain, default in read.fields:
+        for name, _, plain, default, known in read.fields:
             value = getattr(self, name, MISSING)
             if value is not MISSING:  # As it isn't in __init__, and not set yet
-                self._check_type(read, check, name, value, plain, default)
+                self._check_type(read, check, name, value, plain, default, known)
 
     def _check_type(
         self,
@@ -159,8 +162,9 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
         value: Any,
         plain: Any,
         default: Any,
+        known: Known,
     ) -> None:
-        if value is default or plain is Any or plain is object:
+        if value is default or plain is Any or plain is object or value in known:
             return
         try:
             check(value, plain)
@@ -169,6 +173,7 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
             raise AnnotationError(
                 f"In {type(self).__name__}(...), field `{name}`: {reason}"
             ) from error
+        known.add(check, value, plain)
 
     if not TYPE_CHECKING:  # Else type checkers would allow any attribute to be set
 
@@ -189,10 +194,12 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
             return
         alias = vars(self).get("__orig_class__")
         read: _Read = _hashed_or_not(_read_fields, type(self), alias)
-        for field_name, checked, plain, default in read.fields:
+        for field_name, checked, plain, default, known in read.fields:
             if field_name == name:
                 if read.check is not None:
-                    self._check_type(read, read.check, name, value, plain, default)
+                    self._check_type(
+                        read, read.check, name, value, plain, default, known
+                    )
                 if checked.is_checkable:
                     call = self._new_call()
                     call.check(value, checked, f"field `{name}`")
@@ -256,8 +263,9 @@ class _Read(NamedTuple):
     """The fields that ``CheckedDataclass`` checks."""
     has_more_sizes: bool
     """Whether others have sizes too, such as numbers, or arrays in a list."""
-    fields: tuple[tuple[str, _Checked, Any, Any], ...]
-    """The name of each field, its annotation, what the checker gets, and the default."""
+    fields: tuple[tuple[str, _Checked, Any, Any, Known], ...]
+    """The name of each field, its annotation, what the checker gets, and the default,
+    and what the checker has accepted."""
     check: Checker | None
     refusals: tuple[type[Exception], ...]
 
@@ -283,10 +291,11 @@ def _read_fields(cls: Any, alias: Any = None) -> _Read:
                     checked := annotations.checked(hints[field.name], True),
                     checked.plain,
                     field.default,
+                    Known(checked.plain),
                 )
                 for field in fields(cls)
             )
-            annotations.sizes.update(_find_sizes([c for _, c, _, _ in read], scope))
+            annotations.sizes.update(_find_sizes([c for _, c, *_ in read], scope))
     except NameError as error:
         error.add_note(f"In the fields of {cls.__name__}")
         if error.name:
@@ -298,9 +307,7 @@ def _read_fields(cls: Any, alias: Any = None) -> _Read:
     backend = backend_for(init, cls._checker_, cls._rules_)
     check, refusals = (None, ()) if backend is None else backend
     direct = {name for name, hint in with_sizes if not _is_choice(hint)}
-    has_more_sizes = any(
-        c.is_checkable and name not in direct for name, c, _, _ in read
-    )
+    has_more_sizes = any(c.is_checkable and name not in direct for name, c, *_ in read)
     return _Read(with_sizes, has_more_sizes, read, check, refusals)
 
 

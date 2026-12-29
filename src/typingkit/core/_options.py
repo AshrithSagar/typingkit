@@ -115,6 +115,13 @@ class RuntimeOptions:
     # ── Internal resolution ───────────────────────────────────────────────────
 
     @staticmethod
+    def is_overridden() -> bool:
+        """Whether anything but the options of a class counts now."""
+        return global_default_runtime_options is not _INITIAL_GLOBAL_DEFAULT or bool(
+            _scoped_overrides.get()
+        )
+
+    @staticmethod
     def resolve(class_options: RuntimeOptions) -> RuntimeOptions:
         """
         Return the effective options for a call, merging scoped overrides.

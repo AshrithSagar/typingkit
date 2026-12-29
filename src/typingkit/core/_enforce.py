@@ -33,6 +33,7 @@ from typing import (
 from typing_extensions import TypeVar
 
 from typingkit._compat import is_union_origin
+from typingkit.checkers._backends import Known
 from typingkit.checkers._rules import Checker, Rules
 from typingkit.checkers._settings import (
     UNSET,
@@ -600,6 +601,7 @@ class _Types(Function):
         "packed_args",
         "check",
         "refusals",
+        "by_position",
     )
 
     def __init__(
@@ -613,7 +615,7 @@ class _Types(Function):
         # Those around it, for annotations that are strings
         self.names: dict[str, Any] = names or {}
         # What the checker gets, and what to call it in errors, by name
-        self.expected: dict[str, tuple[Any, str]] = {}
+        self.expected: dict[str, tuple[Any, str, Known]] = {}
         # The names of *args and **kwargs, if annotated, and which of those annotations
         # are for all of them together, as in *args: *tuple[int, str]
         self.var_args: str | None = None
@@ -628,6 +630,17 @@ class _Types(Function):
         self.refusals: tuple[type[Exception], ...] = ()
         if backend is not None:
             self.check, self.refusals = backend
+        # For calls without anything about sizes, see ``check_simple``
+        self.is_simple: bool = (
+            not self.parameters
+            and self.extra_args is None
+            and self.extra_kwargs is None
+            and self.packed_args is None
+            and (self.result is None or not self.result.is_checkable)
+        )
+        self.by_position: tuple[tuple[Any, str, Known] | None, ...] = tuple(
+            map(self.expected.get, self.positional)
+        )
 
     @override
     def _read(self, func: Callable[..., Any]) -> tuple[str, dict[str, Checked]]:
@@ -678,7 +691,7 @@ class _Types(Function):
             checked[name] = annotations.checked(hint, is_single)
             plain = checked[name].plain
             if not (plain is Any or plain is object or isinstance(plain, TypeVarTuple)):
-                self.expected[name] = plain, where
+                self.expected[name] = plain, where, Known(plain)
         annotations.sizes.update(_find_sizes(checked.values(), annotations.scope))
         if self.var_args in self.packed:
             self.packed_args = checked[self.var_args]
@@ -700,6 +713,43 @@ class _Types(Function):
         except Exception as error:
             refusal = error
         try:
+            self._raise(refusal, args, kwargs)
+        finally:
+            # Its traceback leads back here, which would keep the arguments alive
+            del refusal
+
+    @override
+    def check_simple(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
+        check = self.check
+        if check is None or not self.expected:
+            return
+        try:
+            if kwargs or self.packed or len(args) > len(self.by_position):
+                self._check_types(check, args, kwargs)
+                return
+            for value, expected in zip(args, self.by_position):
+                if expected is not None and value not in expected[2]:
+                    self._check_type(check, value, *expected)
+            return
+        except Exception as error:
+            refusal = error
+        try:
+            self._raise(refusal, args, kwargs)
+        finally:
+            del refusal
+
+    @override
+    def check_simple_result(self, result: Any) -> None:
+        expected = self.expected.get("return")
+        if self.check is not None and expected is not None:
+            if result not in expected[2]:
+                self._check_type(self.check, result, *expected)
+
+    def _raise(
+        self, refusal: Exception, args: tuple[Any, ...], kwargs: dict[str, Any]
+    ) -> None:
+        """Raise ``refusal``, or Python's own error if the arguments don't match."""
+        try:
             if self.own_signature is not None:
                 try:
                     self.own_signature.bind(*args, **kwargs)
@@ -719,36 +769,43 @@ class _Types(Function):
             if name in expected:
                 self._check_type(check, value, *expected[name])
         if self.var_args in expected:
-            plain, where = expected[self.var_args]
+            plain, where, known = expected[self.var_args]
             rest = args[len(self.positional) :]
             if self.var_args in self.packed:
-                self._check_type(check, rest, plain, where)
+                self._check_type(check, rest, plain, where, known)
             else:
                 for position, value in enumerate(rest):
-                    self._check_type(check, value, plain, f"{where} item {position}")
+                    self._check_type(
+                        check, value, plain, f"{where} item {position}", known
+                    )
         for name, value in kwargs.items():
             if name in self.keywords:
                 if name in expected:
                     self._check_type(check, value, *expected[name])
             elif self.var_kwargs in expected and self.var_kwargs not in self.packed:
-                plain, _ = expected[self.var_kwargs]
-                self._check_type(check, value, plain, f"parameter `{name}`")
+                plain, _, known = expected[self.var_kwargs]
+                self._check_type(check, value, plain, f"parameter `{name}`", known)
         if self.var_kwargs in self.packed and self.var_kwargs in expected:
             named = {k: v for k, v in kwargs.items() if k not in self.keywords}
             self._check_type(check, named, *expected[self.var_kwargs])
 
     @override
     def check_result(self, call: Call, result: Any, checked: Checked) -> None:
-        super().check_result(call, result, checked)
-        if self.check is not None and "return" in self.expected:
-            self._check_type(self.check, result, *self.expected["return"])
+        if checked.is_checkable:
+            super().check_result(call, result, checked)
+        self.check_simple_result(result)
 
-    def _check_type(self, check: Checker, value: Any, plain: Any, where: str) -> None:
+    def _check_type(
+        self, check: Checker, value: Any, plain: Any, where: str, known: Known
+    ) -> None:
+        if value in known:
+            return
         try:
             check(value, plain)
         except self.refusals as error:
             reason = str(error) or repr(error)
             raise AnnotationError(f"In {self.name}(...), {where}: {reason}") from error
+        known.add(check, value, plain)
 
 
 def _how_to_define(name: str, when: str = "the function is first called") -> str:

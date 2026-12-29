@@ -15,7 +15,14 @@ import inspect
 import sys
 import weakref
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Container, Iterable, Mapping, MutableMapping
+from collections.abc import (
+    Callable,
+    Container,
+    Iterable,
+    Mapping,
+    MutableMapping,
+    Sequence,
+)
 from contextvars import Token
 from dataclasses import fields
 from functools import lru_cache, wraps
@@ -85,6 +92,16 @@ class Parsed(ABC):
     def __init__(self, annotation: Any) -> None:
         self.annotation: Any = annotation
         self.origin: Any = get_origin(annotation)
+
+    typevars: Sequence[tuple[int, TypeVar]] = ()
+    """The dimensions that are a TypeVar, for ``shape_if_right``."""
+
+    def shape_if_right(self, value: Any) -> tuple[int, ...] | None:
+        """
+        The shape of ``value``, if ``check`` accepts it and only gives the sizes of
+        ``typevars``. None if that isn't known quickly.
+        """
+        return None
 
     @property
     @abstractmethod
@@ -360,9 +377,14 @@ class Function:
         "extra_args",
         "extra_kwargs",
         "result",
+        "is_simple",
     )
 
+    is_simple: bool
+    """Whether nothing in the signature is about sizes."""
+
     def __init__(self, func: Callable[..., Any]) -> None:
+        self.is_simple = False
         self.name: str
         hints: dict[str, Checked]
         self.name, hints = self._read(func)
@@ -436,6 +458,12 @@ class Function:
                 if name in extra_kwargs:
                     call.check(value, self.extra_kwargs, f"parameter `{name}`")
         call.check_computed()
+
+    def check_simple(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
+        """Check the arguments if nothing is about sizes, for which no ``Call`` is needed."""
+
+    def check_simple_result(self, result: Any) -> None:
+        """The same for the result."""
 
     def check_result(self, call: "Call", result: Any, checked: Checked) -> None:
         """Check the sizes of the result. Extend this to check more after those."""
@@ -546,6 +574,19 @@ class Call:
 
     def _check_parsed(self, value: Any, parsed: Parsed, where: str) -> None:
         """Check ``value`` by itself, then its sizes against those of the call."""
+        shape = parsed.shape_if_right(value)
+        if shape is not None and not self.limits:
+            for position, dim in parsed.typevars:
+                context = (
+                    self.class_context
+                    if dim in self.class_typevars
+                    else self.method_context
+                )
+                size = shape[position]
+                if context.setdefault(dim, size) != size:
+                    break  # Goes on below, which says what is wrong
+            else:
+                return
         try:
             sizes = parsed.check(value)
         except Exception as error:
@@ -787,11 +828,28 @@ def with_checks(
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
         if not RuntimeOptions.resolve(_BASE_OPTIONS).validate:
             return func(*args, **kwargs)
-        call, checks = start(args, kwargs)
+        if (
+            checks is not None
+            and checks.is_simple
+            # The function may make arrays, to which sizes around it must not apply, but
+            # those of the instance do
+            and not method_sizes.get()
+            and not class_sizes.get()
+            and not (
+                checks.is_method
+                and args
+                and _keys_of_class(cast(Any, type(args[0])), checks.defined_in)
+            )
+        ):
+            checks.check_simple(args, kwargs)
+            result = func(*args, **kwargs)
+            checks.check_simple_result(result)
+            return result
+        call, known_checks = start(args, kwargs)
         with call:
             result = func(*args, **kwargs)
-        if checks.result is not None:
-            call.run(checks.check_result, call, result, checks.result)
+        if known_checks.result is not None:
+            call.run(known_checks.check_result, call, result, known_checks.result)
         return result
 
     return wrapper

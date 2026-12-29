@@ -8,7 +8,7 @@ most of it, and this adds what it needs to know about arrays.
 
 # pyright: reportPrivateUsage = false
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any, ClassVar, ParamSpec, cast, get_args, get_origin, override
 
 import numpy as np
@@ -16,8 +16,10 @@ from typing_extensions import TypeVar, deprecated
 
 from typingkit.core._binding import Parsed, register_reader, with_checks
 from typingkit.core._dimexpr import DimExpr, _resolve_dim
+from typingkit.core._options import RuntimeOptions
 from typingkit.core.generics import (
     RuntimeGeneric,
+    _get_class_options,
     is_specialised,
     unwrap_annotation,
 )
@@ -26,6 +28,7 @@ from typingkit.numpy._typed.ndarray import (
     DimensionError,
     DTypeSpec,
     ShapeSpec,
+    TypedNDArray,
     shape_dims,
 )
 
@@ -61,6 +64,9 @@ def _evaluate_dimexpr(dim: Any) -> Any:
     return dim
 
 
+_ARRAYS: frozenset[type] = frozenset({np.ndarray, TypedNDArray})
+
+
 class _Array(Parsed):
     """An array, of NumPy or another library, or something else with a shape."""
 
@@ -77,6 +83,37 @@ class _Array(Parsed):
         self.sizes: list[tuple[int, Any]] = [*self.shape.typevars, *self.shape.computed]
         args = get_args(annotation)
         self.dtype: DTypeSpec | None = DTypeSpec(args[1]) if len(args) > 1 else None
+        self.typevars: Sequence[tuple[int, TypeVar]] = self.shape.typevars
+        # Whether nothing else has to be known to accept an array of NumPy
+        self.is_quick: bool = (
+            self.is_certain
+            and not self.is_array_check
+            and self.shape.is_simple
+            and not self.shape.computed
+            and (not self.has_options or self._checks_everything())
+        )
+
+    def _checks_everything(self) -> bool:
+        options = _get_class_options(self.origin)
+        return (
+            options.validate
+            and getattr(options, "validate_shape", True)
+            and getattr(options, "validate_dtype", True)
+        )
+
+    @override
+    def shape_if_right(self, value: Any) -> tuple[int, ...] | None:
+        if (
+            not self.is_quick
+            # Others may have a shape that is something else
+            or type(value) not in _ARRAYS
+            or RuntimeOptions.is_overridden()
+            # The dtype is mostly the same one
+            or (self.dtype is not None and value.dtype is not self.dtype.accepted)
+        ):
+            return None
+        shape: tuple[int, ...] = value.shape
+        return shape if self.shape.accepts(shape) else None
 
     @property
     @override

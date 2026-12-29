@@ -365,7 +365,8 @@ class ShapeSpec:
             (index, dim) for index, dim in enumerate(dims) if is_computed(dim)
         ]
 
-    def _accepts(self, shape: _Shape) -> bool:
+    def accepts(self, shape: _Shape) -> bool:
+        """Whether ``shape`` fits. If not, ``validate`` has to say."""
         if not self.is_simple or len(shape) != len(self.dims):
             return False
         for index, sizes in self.fixed:
@@ -378,7 +379,7 @@ class ShapeSpec:
 
     def validate(self, shape: _Shape) -> None:
         """Raise a ``ShapeError`` unless ``shape`` fits."""
-        if not self._accepts(shape):
+        if not self.accepts(shape):
             _validate_shape(self.dims, shape)
 
     def validate_in_context(self, shape: _Shape) -> None:

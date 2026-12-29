@@ -13,6 +13,8 @@ import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
+from typingkit.checkers import Rules
+from typingkit.checkers._backends import Known, make_backend
 from typingkit.core import ItemError, SizedDict, SizedFrozenSet, SizedList, SizedTuple
 
 type Number = int
@@ -115,3 +117,34 @@ def test_hashable_items(data: st.DataObject, case: Case) -> None:
     assert SizedFrozenSet[int, item_type](items) == plain
     with pytest.raises(ItemError):
         SizedFrozenSet[int, item_type]([*items, Wrong()])
+
+
+@given(st.data(), cases, st.booleans(), st.booleans())
+def test_shortcut_agrees_with_the_checker(
+    data: st.DataObject, case: Case, int_as_float: bool, bool_as_int: bool
+) -> None:
+    """What was accepted before is looked up by its type, which must never accept more."""
+    tp, values = case
+    rules = Rules(int_as_float=int_as_float, bool_as_int=bool_as_int)
+    backend = make_backend("builtin", rules)
+    assert backend is not None
+    known = Known(tp)
+
+    def is_accepted(value: Any) -> bool:
+        try:
+            backend.check(value, tp)
+        except backend.refusals:
+            return False
+        return True
+
+    others = st.one_of([strategy for _, strategy in LEAVES] + [values])
+    seen = data.draw(st.lists(others, max_size=4))
+    seen += [
+        spoil(value, data.draw) for value in data.draw(st.lists(values, max_size=3))
+    ]
+    for value in seen:
+        assert not (value in known and not is_accepted(value))
+        if is_accepted(value):
+            known.add(backend.check, value, tp)
+    for value in seen:
+        assert not (value in known and not is_accepted(value))

@@ -5,10 +5,11 @@ Makes each checker, following the rules it is given.
 """
 # src/typingkit/checkers/_backends.py
 
-from collections.abc import Iterable
+from collections import deque
+from collections.abc import Callable, Iterable
 from functools import cache
 from importlib import import_module
-from typing import Annotated, Any, NamedTuple, TypeGuard
+from typing import Annotated, Any, NamedTuple, TypeGuard, cast, get_args, get_origin
 
 from typingkit.checkers._rules import Checker, ConfigError, Rules
 
@@ -26,6 +27,79 @@ class Backend(NamedTuple):
 
     check: Checker
     refusals: tuple[type[Exception], ...]
+
+
+# The containers whose items are looked at one by one, if all are of one type
+_ITERABLES = (list, set, frozenset, deque)
+
+_type_of: Callable[[Any], type] = cast(Any, type)
+
+
+class Known:
+    """
+    What a checker has accepted for one annotation: the types of values, if it accepts all
+    others of such a type too, and those of the items of a container.
+
+    Looking types up is much faster than checking, and still goes over every item.
+    """
+
+    __slots__: tuple[str, ...] = ("types", "origin", "items", "values")
+    _MOST: int = 16  # Few are common, and each is kept alive
+
+    def __init__(self, expected: Any) -> None:
+        self.types: set[type] = set()
+        origin, args = get_origin(expected), get_args(expected)
+        # The class of the container, and those of its items, or keys and values
+        self.origin: Any = None
+        self.items: tuple[set[type], Any] = (set(), None)
+        self.values: tuple[set[type], Any] = (set(), None)
+        if (origin in _ITERABLES and len(args) == 1) or (
+            origin is tuple and len(args) == 2 and args[1] is Ellipsis
+        ):
+            self.origin, self.items = origin, (set(), args[0])
+        elif origin is dict and len(args) == 2:
+            self.origin = origin
+            self.items, self.values = (set(), args[0]), (set(), args[1])
+
+    def __contains__(self, value: Any) -> bool:
+        """Whether ``value`` fits for sure. If not, it has to be checked."""
+        if type(value) in self.types:
+            return True
+        if type(value) is not self.origin:
+            return False
+        container: Any = value
+        if self.origin is dict and not self.values[0].issuperset(
+            map(type, container.values())
+        ):
+            return False
+        return self.items[0].issuperset(map(type, container))
+
+    def add(self, check: Checker, value: Any, expected: Any) -> None:
+        """Remember what can be of ``value``, which ``check`` has accepted."""
+        fits_by_type = getattr(check, "fits_by_type", None)  # Only the builtin one says
+        if fits_by_type is None:
+            return
+        if self.origin is None:
+            self._add_types(self.types, (value,), expected, fits_by_type)
+        elif type(value) is self.origin:
+            # A copy, as another thread may change it
+            container: Any = value.copy() if self.origin is dict else value
+            self._add_types(self.items[0], container, self.items[1], fits_by_type)
+            if self.origin is dict:
+                values: Any = container.values()
+                self._add_types(self.values[0], values, self.values[1], fits_by_type)
+
+    def _add_types(
+        self,
+        known: set[type],
+        values: Iterable[Any],
+        expected: Any,
+        fits_by_type: Callable[[type, Any], bool],
+    ) -> None:
+        found: set[Any] = set(map(_type_of, values))
+        for tp in found:
+            if len(known) < self._MOST and fits_by_type(tp, expected):
+                known.add(tp)
 
 
 class _Refusal(TypeError):
@@ -47,6 +121,7 @@ def _builtin(rules: Rules) -> Backend:
         if not matcher.fits(value, expected):
             raise _Refusal(describe_mismatch(value, expected))
 
+    cast(Any, check).fits_by_type = matcher.fits_by_type
     return Backend(check, (_Refusal,))
 
 

@@ -180,3 +180,18 @@ def test_items_that_contain_themselves() -> None:
     S[int, Nested]([xs])
     with pytest.raises(ItemError):
         S[int, Nested]([[1, [2, ["a"]]]])
+
+
+def test_checks_do_not_read_the_data_of_an_array() -> None:
+    """So they take the same time for any size. This one has no memory for its numbers."""
+    huge = np.broadcast_to(np.float64(0), (10**15,))
+    other = np.broadcast_to(np.float64(0), (10**15 + 1,))
+
+    @enforce_types
+    def func(a: TypedNDArray[tuple[N]], b: list[TypedNDArray[tuple[N]]]) -> None: ...
+
+    call: Any = func
+    call(huge, [huge, huge])
+    with pytest.raises(DimensionError):
+        call(huge, [huge, other])
+    Batch(huge, huge)
