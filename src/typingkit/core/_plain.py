@@ -45,6 +45,7 @@ from typingkit.core.generics import (
     _build_mapping,
     _substitute,
     is_unpacked,
+    packed,
     typevar_bound,
 )
 from typingkit.core.mapping import SizedMapping
@@ -56,7 +57,6 @@ __all__ = [
     "Scope",
     "by_name",
     "is_fixed_tuple",
-    "packed",
     "resolved_bound",
     "unwrap_quoted",
 ]
@@ -269,12 +269,6 @@ class PlainTypes:
         if all(new is old for new, old in zip(plain, types)):
             return cast(Any, arg)
         return type(cast(Any, arg))(plain)
-
-
-def packed(tp: Any) -> Any:
-    """What is unpacked in ``*tuple[int, ...]`` or ``Unpack[...]``."""
-    origin, args = get_origin(tp), get_args(tp)
-    return args[0] if origin is Unpack else subscript_origin(origin, args)
 
 
 def is_fixed_tuple(args: tuple[Any, ...]) -> bool:

@@ -39,6 +39,21 @@ def test_returns_the_same_array() -> None:
     assert TypedArray(x) is x
 
 
+def test_batch_dimensions() -> None:
+    @enforce_types
+    def total[*Batch, D: int](
+        x: A[tuple[*Batch, D], F32],  # type: ignore[valid-type]
+        mask: A[tuple[*Batch]],  # type: ignore[valid-type]
+    ) -> A[tuple[*Batch]]:  # type: ignore[valid-type]
+        return x.sum(-1) * mask
+
+    assert total(jnp.ones((2, 5, 3)), jnp.ones((2, 5))).shape == (2, 5)
+    with pytest.raises(DimensionError, match=r"Batch. expected \(2, 5\)"):
+        total(jnp.ones((2, 5, 3)), jnp.ones((2, 4)))
+    # One program for each number of dimensions
+    assert jax.jit(total)(jnp.ones((2, 5, 3)), jnp.ones((2, 5))).shape == (2, 5)
+
+
 def test_shape_and_dtype() -> None:
     with pytest.raises(DimensionError):
         Matrix(jnp.zeros((2, 2)))

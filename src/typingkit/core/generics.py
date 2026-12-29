@@ -349,7 +349,7 @@ def _resolve_runtime_ctx(tp: Any) -> Any:
         return ctx.get(tp, tp)
 
     if isinstance(tp, tuple):
-        resolved = tuple(_resolve_runtime_ctx(arg) for arg in tp)  # pyright: ignore[reportUnknownVariableType]
+        resolved = _resolve_each(tp, ctx)  # pyright: ignore[reportUnknownArgumentType]
         return resolved if resolved != tp else tp  # pyright: ignore[reportUnknownVariableType]
 
     origin = get_origin(tp)
@@ -357,7 +357,7 @@ def _resolve_runtime_ctx(tp: Any) -> Any:
         return tp
 
     args = get_args(tp)
-    resolved_args = tuple(_resolve_runtime_ctx(arg) for arg in args)
+    resolved_args = _resolve_each(args, ctx)
 
     if resolved_args == args:
         return tp
@@ -366,6 +366,18 @@ def _resolve_runtime_ctx(tp: Any) -> Any:
         return subscript_origin(origin, resolved_args)
     except TypeError:
         return tp
+
+
+def _resolve_each(args: tuple[Any, ...], ctx: dict[Any, Any]) -> tuple[Any, ...]:
+    """``args`` for ``_resolve_runtime_ctx``, with those of a TypeVarTuple one by one."""
+    resolved: list[Any] = []
+    for arg in args:
+        types = ctx.get(get_args(arg)[0]) if get_origin(arg) is Unpack else None
+        if isinstance(types, tuple):
+            resolved.extend(cast(Any, types))
+        else:
+            resolved.append(_resolve_runtime_ctx(arg))
+    return tuple(resolved)
 
 
 # ── Graph traversal ───────────────────────────────────────────────────────────
@@ -568,6 +580,12 @@ def union_members(union: Any) -> list[Any]:
 def is_unpacked(tp: Any) -> bool:
     """Whether ``tp`` stands for several types: ``*Ts`` or ``*tuple[int, ...]``."""
     return get_origin(tp) is Unpack or getattr(tp, "__unpacked__", False) is True
+
+
+def packed(tp: Any) -> Any:
+    """What is unpacked in ``*tuple[int, ...]`` or ``Unpack[...]``."""
+    origin, args = get_origin(tp), get_args(tp)
+    return args[0] if origin is Unpack else subscript_origin(origin, args)
 
 
 def is_specialised(annotation: Any, base: type | tuple[type, ...]) -> bool:
@@ -937,10 +955,11 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
 
     def __runtime_generic_sizes__(
         self, alias: GenericAlias
-    ) -> Iterable[tuple[Any, int]]:
+    ) -> Iterable[tuple[Any, int | tuple[int, ...]]]:
         """
         Yield ``(annotation, size)`` pairs: each size in the type arguments of
-        ``alias``, with the actual one. Used by dataclasses.
+        ``alias``, with the actual one. For a TypeVarTuple, a tuple of them. Used by
+        dataclasses.
         """
         if self._runtime_view_of_:
             yield unwrap_annotation(get_runtime_args(alias)[0]), len(cast(Any, self))

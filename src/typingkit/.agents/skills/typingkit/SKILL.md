@@ -22,22 +22,23 @@ from typingkit.core import (
 )
 from typingkit.numpy import TypedNDArray, enforce_types
 
-# Sizes are TypeVars, always with this bound and default
+# Sizes are TypeVars, with this bound and default
 N = TypeVar("N", bound=int, default=int)
 M = TypeVar("M", bound=int, default=int)
 ```
 
 ## Which type to use
 
-| Need                                          | Use                                                     |
-| --------------------------------------------- | ------------------------------------------------------- |
-| An array with a known shape                   | `TypedNDArray[tuple[N, Literal[3]]]`                    |
-| Its dtype too                                 | `TypedNDArray[tuple[N], np.dtype[np.float64]]`          |
-| Arguments and results of a function           | `@enforce_types`                                        |
-| Fields of a dataclass, which may share a size | `TypedDataclass`, or `TypedDataclass[T]`                |
-| A list, dict, set or deque with checks        | `SizedList`, `SizedDict`, `SizedSet`, `SizedDeque`      |
-| The same, but immutable                       | `SizedTuple`, `SizedFrozenDict`, `SizedFrozenSet`       |
-| A range of sizes                              | `AtLeast`, `AtMost`, `Between`                          |
+| Need                                          | Use                                                                                    |
+| --------------------------------------------- | -------------------------------------------------------------------------------------- |
+| An array with a known shape                   | `TypedNDArray[tuple[N, Literal[3]]]`                                                   |
+| Any number of leading dimensions              | `TypedNDArray[tuple[*Batch, D]]`, or `tuple[*tuple[int, ...], D]` if they don't matter |
+| Its dtype too                                 | `TypedNDArray[tuple[N], np.dtype[np.float64]]`                                         |
+| Arguments and results of a function           | `@enforce_types`                                                                       |
+| Fields of a dataclass, which may share a size | `TypedDataclass`, or `TypedDataclass[T]`                                               |
+| A list, dict, set or deque with checks        | `SizedList`, `SizedDict`, `SizedSet`, `SizedDeque`                                     |
+| The same, but immutable                       | `SizedTuple`, `SizedFrozenDict`, `SizedFrozenSet`                                      |
+| A range of sizes                              | `AtLeast`, `AtMost`, `Between`                                                         |
 
 A size is `Literal[3]` for exactly 3, `Literal[3, 4]` for either, and `int` or a TypeVar for any.
 
@@ -60,6 +61,22 @@ def matvec(
 a = TypedNDArray(np.ones((2, 3)))
 matvec(a, TypedNDArray(np.ones(3)))  # Passes
 matvec(a, TypedNDArray(np.ones(4)))  # Raises: DimensionError
+```
+
+`*Batch` is any number of dimensions, the same in the whole call.
+The TypeVars after it can't have a default:
+
+```python
+from typing import TypeVarTuple
+
+Batch = TypeVarTuple("Batch")
+D = TypeVar("D", bound=int)
+
+@enforce_types
+def mean(x: TypedNDArray[tuple[*Batch, D]]) -> TypedNDArray[tuple[*Batch]]:
+    return TypedNDArray(x.mean(axis=-1))
+
+mean(TypedNDArray(np.ones((8, 5, 3))))  # Passes
 ```
 
 Use `np.dtype[np.floating]` or `np.dtype[np.integer]` to accept any float or integer.

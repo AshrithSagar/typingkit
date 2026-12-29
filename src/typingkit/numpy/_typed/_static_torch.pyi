@@ -39,6 +39,8 @@ from typingkit.torch import TypedTensor
 
 _AnyShape: TypeAlias = tuple[Any, ...]
 _SomeShape: TypeAlias = tuple[int, ...]
+# Also those with a TypeVarTuple, which may be of anything to type checkers
+_WithBatch: TypeAlias = tuple[object, ...]
 _UnknownShape: TypeAlias = tuple[Never, Never, Never, Never, Never]
 
 # A tensor that isn't a ``TypedTensor``, which has another type for its ``T``. The rules
@@ -47,9 +49,7 @@ _UnknownShape: TypeAlias = tuple[Never, Never, Never, Never, Never]
 class _Plain(Protocol):
     T: torch.Tensor
 
-_ShapeT_co = TypeVar(
-    "_ShapeT_co", bound=tuple[int, ...], default=_AnyShape, covariant=True
-)
+_ShapeT_co = TypeVar("_ShapeT_co", bound=_AnyShape, default=_AnyShape, covariant=True)
 _DTypeT_co = TypeVar("_DTypeT_co", bound=np.dtype, default=np.dtype, covariant=True)
 
 # Not covariant, so that a rule for two arrays of one dtype isn't used for others. Type
@@ -280,7 +280,7 @@ class _MatMul:
     ) -> _BatchMatMul[B, M, K, D]: ...
     @overload
     def __get__(
-        self, obj: StaticTensor[_SomeShape, Any], owner: Any = ..., /
+        self, obj: StaticTensor[_WithBatch, Any], owner: Any = ..., /
     ) -> _MatMulUnknown: ...
 
 class _MatrixRMatMul(Generic[_K, _N_co, _DType]):
@@ -402,7 +402,7 @@ class _RMatMul:
     ) -> _BatchRMatMul[B, K, N, D]: ...
     @overload
     def __get__(
-        self, obj: StaticTensor[_SomeShape, Any], owner: Any = ..., /
+        self, obj: StaticTensor[_WithBatch, Any], owner: Any = ..., /
     ) -> _MatMulUnknown: ...
 
 # ── Reductions ────────────────────────────────────────────────────────────────
@@ -523,7 +523,7 @@ class _ReduceToSame:
     ) -> _Reduce3D[A, B, C, D]: ...
     @overload
     def __get__[D: np.dtype](
-        self, obj: StaticTensor[_SomeShape, D], owner: Any = ..., /
+        self, obj: StaticTensor[_WithBatch, D], owner: Any = ..., /
     ) -> _ReduceUnknown[D]: ...
 
 class _ReduceToFloat:
@@ -563,11 +563,11 @@ class _ReduceToFloat:
     ) -> _Reduce3D[A, B, C, np.dtype[Any]]: ...
     @overload
     def __get__[T: np.inexact](
-        self, obj: StaticTensor[_SomeShape, np.dtype[T]], owner: Any = ..., /
+        self, obj: StaticTensor[_WithBatch, np.dtype[T]], owner: Any = ..., /
     ) -> _ReduceUnknown[np.dtype[T]]: ...
     @overload
     def __get__(
-        self, obj: StaticTensor[_SomeShape, Any], owner: Any = ..., /
+        self, obj: StaticTensor[_WithBatch, Any], owner: Any = ..., /
     ) -> _ReduceUnknown[np.dtype[Any]]: ...
 
 class _ReduceToBool:
@@ -591,7 +591,7 @@ class _ReduceToBool:
     ) -> _Reduce3D[A, B, C, np.dtype[np.bool]]: ...
     @overload
     def __get__(
-        self, obj: StaticTensor[_SomeShape, Any], owner: Any = ..., /
+        self, obj: StaticTensor[_WithBatch, Any], owner: Any = ..., /
     ) -> _ReduceUnknown[np.dtype[np.bool]]: ...
 
 class _ReduceToIndex:
@@ -615,7 +615,7 @@ class _ReduceToIndex:
     ) -> _Reduce3D[A, B, C, np.dtype[np.int64]]: ...
     @overload
     def __get__(
-        self, obj: StaticTensor[_SomeShape, Any], owner: Any = ..., /
+        self, obj: StaticTensor[_WithBatch, Any], owner: Any = ..., /
     ) -> _ReduceUnknown[np.dtype[np.int64]]: ...
 
 # With a ``dim``, these also give the indices
@@ -731,7 +731,7 @@ class _Select:
     ) -> _Select3D[A, B, C, D]: ...
     @overload
     def __get__[D: np.dtype](
-        self, obj: StaticTensor[_SomeShape, D], owner: Any = ..., /
+        self, obj: StaticTensor[_WithBatch, D], owner: Any = ..., /
     ) -> _SelectUnknown[D]: ...
 
 # ── Transposing ───────────────────────────────────────────────────────────────
@@ -763,7 +763,7 @@ class _Transposed:
     ) -> TypedTensor[tuple[C, B, A], D]: ...
     @overload
     def __get__[D: np.dtype](
-        self, obj: StaticTensor[_SomeShape, D], owner: Any = ..., /
+        self, obj: StaticTensor[_WithBatch, D], owner: Any = ..., /
     ) -> TypedTensor[_SomeShape, D]: ...
 
 class _MatrixTransposed:
@@ -785,7 +785,7 @@ class _MatrixTransposed:
     ) -> TypedTensor[tuple[A, C, B], D]: ...
     @overload
     def __get__[D: np.dtype](
-        self, obj: StaticTensor[_SomeShape, D], owner: Any = ..., /
+        self, obj: StaticTensor[_WithBatch, D], owner: Any = ..., /
     ) -> TypedTensor[_SomeShape, D]: ...
 
 # ── Operators ─────────────────────────────────────────────────────────────────
@@ -824,13 +824,13 @@ class _ArithmeticRules(Generic[_ShapeT_co, _DType]):
         self, other: TypedTensor[tuple[()], Any], /
     ) -> TypedTensor[_ShapeT_co, Any]: ...
     @overload
-    def __call__[S: _SomeShape, T: np.number](
+    def __call__[S: _WithBatch, T: np.number](
         self: _ArithmeticRules[tuple[()], np.dtype[T]],
         other: TypedTensor[S, np.dtype[T]],
         /,
     ) -> TypedTensor[S, np.dtype[T]]: ...
     @overload
-    def __call__[S: _SomeShape](
+    def __call__[S: _WithBatch](
         self: _ArithmeticRules[tuple[()], Any], other: TypedTensor[S, Any], /
     ) -> TypedTensor[S, Any]: ...
     @overload
@@ -911,13 +911,13 @@ class _DivisionRules(Generic[_ShapeT_co, _DType]):
         self, other: TypedTensor[tuple[()], Any], /
     ) -> TypedTensor[_ShapeT_co, Any]: ...
     @overload
-    def __call__[S: _SomeShape, T: np.inexact](
+    def __call__[S: _WithBatch, T: np.inexact](
         self: _DivisionRules[tuple[()], np.dtype[T]],
         other: TypedTensor[S, np.dtype[T]],
         /,
     ) -> TypedTensor[S, np.dtype[T]]: ...
     @overload
-    def __call__[S: _SomeShape](
+    def __call__[S: _WithBatch](
         self: _DivisionRules[tuple[()], Any], other: TypedTensor[S, Any], /
     ) -> TypedTensor[S, Any]: ...
     @overload
@@ -988,7 +988,7 @@ class _ComparisonRules(Generic[_ShapeT_co]):
         self, other: TypedTensor[tuple[()], Any], /
     ) -> TypedTensor[_ShapeT_co, np.dtype[np.bool]]: ...
     @overload
-    def __call__[S: _SomeShape](
+    def __call__[S: _WithBatch](
         self: _ComparisonRules[tuple[()]], other: TypedTensor[S, Any], /
     ) -> TypedTensor[S, np.dtype[np.bool]]: ...
     @overload
@@ -1045,11 +1045,11 @@ class _BitwiseRules(Generic[_ShapeT_co, _DType]):
         self, other: TypedTensor[tuple[()], Any], /
     ) -> TypedTensor[_ShapeT_co, Any]: ...
     @overload
-    def __call__[S: _SomeShape, D: np.dtype](
+    def __call__[S: _WithBatch, D: np.dtype](
         self: _BitwiseRules[tuple[()], D], other: TypedTensor[S, D], /
     ) -> TypedTensor[S, D]: ...
     @overload
-    def __call__[S: _SomeShape](
+    def __call__[S: _WithBatch](
         self: _BitwiseRules[tuple[()], Any], other: TypedTensor[S, Any], /
     ) -> TypedTensor[S, Any]: ...
     @overload

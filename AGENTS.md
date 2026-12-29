@@ -71,6 +71,7 @@ uv run --with torch --with jax basedpyright --warnings src tests/other_libraries
 | `src/typingkit/core/_enforce.py`           | `enforce_types`: reads a function's signature, and checks each call                        |
 | `src/typingkit/core/_binding.py`           | What each annotation says, and the sizes that one call binds                               |
 | `src/typingkit/core/_parsed.py`            | Finds the sizes in typingkit's own types, and registers readers of others                  |
+| `src/typingkit/core/_dims.py`              | Parts of a shape with any number of dimensions, such as `*Batch`                           |
 | `src/typingkit/core/_instances.py`         | The sizes that an instance keeps between calls of its methods                              |
 | `src/typingkit/core/_plain.py`             | Replaces typingkit's own types in an annotation, for the checker                           |
 | `src/typingkit/core/_names.py`             | Finds the names around a function or class, for annotations that are strings               |

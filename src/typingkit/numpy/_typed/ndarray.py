@@ -75,6 +75,16 @@ from typingkit.core._dimexpr import (
     computed_constraint,
     is_computed,
 )
+from typingkit.core._dims import (
+    Found,
+    Repeated,
+    Size,
+    flat_dims,
+    is_variable,
+    is_variadic,
+    map_dims,
+    match_dims,
+)
 from typingkit.core._options import RuntimeOptions
 from typingkit.core._sizes import class_sizes, method_sizes
 from typingkit.core._validators import (
@@ -108,7 +118,14 @@ _ShapeRest = TypeVarTuple("_ShapeRest")
 _Shape: TypeAlias = tuple[int, ...]
 _AnyShape: TypeAlias = tuple[Any, ...]
 
-_ShapeT_co = TypeVar("_ShapeT_co", bound=_Shape, default=_AnyShape, covariant=True)
+if TYPE_CHECKING:
+    # A TypeVarTuple has no bound, so tuple[*Batch, N] doesn't fit one of int. At runtime,
+    # sizes that aren't integers are refused.
+    _ShapeT_co = TypeVar(
+        "_ShapeT_co", bound=_AnyShape, default=_AnyShape, covariant=True
+    )
+else:
+    _ShapeT_co = TypeVar("_ShapeT_co", bound=_Shape, default=_AnyShape, covariant=True)
 _DTypeT_co = TypeVar("_DTypeT_co", bound=np.dtype, default=np.dtype, covariant=True)
 
 _ScalarT_co = TypeVar("_ScalarT_co", bound=np.generic, default=Any, covariant=True)
@@ -238,40 +255,35 @@ def _validate_dtype(
     return None  # Fallback
 
 
+_ANY_DIMS: _AnyShape = (Repeated(Any),)
+
+
 def shape_dims(shape: Any) -> _AnyShape:
     """The dimensions in a shape. Those of ``Any``, or another unknown one, can vary."""
     shape = unwrap_annotation(shape)
-    return get_args(shape) if get_origin(shape) is tuple else (Any, Ellipsis)
+    return flat_dims(get_args(shape)) if get_origin(shape) is tuple else _ANY_DIMS
 
 
 def _resolve_shape(args: _AnyShape) -> _AnyShape:
-    return tuple(_resolve_dim(arg) for arg in args)
+    return map_dims(_resolve_dim, flat_dims(args))
 
 
 def _validate_shape(expected: _AnyShape, actual: _Shape) -> None:
     """Validate shapes at runtime."""
 
-    # tuple[T, ...]  (variadic shape)
-    is_variadic = len(expected) == 2 and expected[1] is Ellipsis
-
-    ## Rank enforcement
-    # In the variadic case, rank is not enforced.
-    if not is_variadic:
-        if len(expected) != len(actual):
-            raise RankError(f"Expected {len(expected)} dimensions, got {len(actual)}")
-
-    ## Shape enforcement
-
-    if is_variadic:
-        dim_specs = tuple([expected[0]] * len(actual))
-    else:
-        dim_specs = expected
+    dims = match_dims(expected, actual)
+    if dims is None:
+        least = sum(not is_variadic(dim) for dim in expected)
+        at_least = "" if least == len(expected) else "at least "
+        raise RankError(f"Expected {at_least}{least} dimensions, got {len(actual)}")
 
     bindings = dict[TypeVar, tuple[int, int]]()
     # store: TypeVar -> (first_index, first_value)
 
-    for idx, (exp, act) in enumerate(zip(dim_specs, actual)):
-        origin = get_origin(exp)
+    for exp, act, idx in dims:
+        if not isinstance(act, int) or idx is None:
+            continue  # Any sizes of a TypeVarTuple
+        origin: Any = get_origin(exp)
 
         # Literal
         if origin is Literal:
@@ -315,9 +327,7 @@ def _validate_shape(expected: _AnyShape, actual: _Shape) -> None:
                     f"Dimension {idx}: expected {describe_lengths(constraint)}, got {act}"
                 )
 
-        # Relaxed dimension
-        elif exp is int or exp is Any:
-            continue
+        # Anything else is a relaxed dimension, such as int or Any
 
 
 class ShapeSpec:
@@ -328,6 +338,9 @@ class ShapeSpec:
 
     __slots__: tuple[str, ...] = (
         "dims",
+        "least",
+        "is_variadic",
+        "is_repeated",
         "fixed",
         "repeated",
         "is_simple",
@@ -337,37 +350,54 @@ class ShapeSpec:
 
     def __init__(self, dims: _AnyShape) -> None:
         self.dims: _AnyShape = dims
-        # Indices with the sizes they allow, and pairs of indices with equal sizes
+        position = next((i for i, d in enumerate(dims) if is_variadic(d)), len(dims))
+        # How many dimensions there have to be, and whether there may be more
+        self.is_variadic: bool = position < len(dims)
+        self.least: int = len(dims) - self.is_variadic
+        # Whether the additional ones have to be something
+        self.is_repeated: bool = False
+        # Indices with the sizes they allow, and pairs of indices with equal sizes. After
+        # a part with any number of dimensions, they count from the end.
         self.fixed: list[tuple[int, frozenset[Any]]] = []
         self.repeated: list[tuple[int, int]] = []
         self.is_simple: bool = Ellipsis not in dims
+        # The TypeVars with their indices, only the first ones. A slice for a TypeVarTuple
+        self.typevars: list[tuple[Any, Any]] = []
+        self.computed: list[tuple[int, Any]] = []
         first = dict[Any, int]()
         for index, dim in enumerate(dims):
+            if index > position:
+                index -= len(dims)
             origin = get_origin(dim)
-            if isinstance(dim, TypeVar):
+            if isinstance(dim, TypeVarTuple):
+                self.typevars.append((slice(index, index - self.least or None), dim))
+            elif isinstance(dim, Repeated):
+                if dim.dim is not int and dim.dim is not Any:
+                    self.is_repeated, self.is_simple = True, False
+            elif isinstance(dim, TypeVar):
                 if length_constraint(typevar_bound(dim)) is not None:
                     self.is_simple = False
                 if dim in first:
                     self.repeated.append((first[dim], index))
                 else:
                     first[dim] = index
+                    self.typevars.append((index, dim))
             elif origin is Literal:
                 self.fixed.append((index, frozenset(get_args(dim))))
             elif isinstance(dim, int):
                 self.fixed.append((index, frozenset((dim,))))
             elif is_size_range(dim) or is_union_origin(origin):
                 self.is_simple = False
-        # With their indices, for a TypeVar only the first one
-        self.typevars: list[tuple[int, TypeVar]] = [
-            (i, dim) for dim, i in first.items()
-        ]
-        self.computed: list[tuple[int, Any]] = [
-            (index, dim) for index, dim in enumerate(dims) if is_computed(dim)
-        ]
+            if is_computed(dim):  # May have a limit as well, as in AtMost[N]
+                self.computed.append((index, dim))
 
     def accepts(self, shape: _Shape) -> bool:
         """Whether ``shape`` fits. If not, ``validate`` has to say."""
-        if not self.is_simple or len(shape) != len(self.dims):
+        if not self.is_simple:
+            return False
+        if len(shape) != self.least and not (
+            self.is_variadic and len(shape) > self.least
+        ):
             return False
         for index, sizes in self.fixed:
             if shape[index] not in sizes:
@@ -377,6 +407,25 @@ class ShapeSpec:
                 return False
         return True
 
+    def sizes_in(self, shape: _Shape) -> list[Found]:
+        """
+        The sizes to compare to those of other shapes, and those that are computed from
+        them, in a ``shape`` that fits.
+        """
+        if self.is_repeated:
+            return [
+                found
+                for found in match_dims(self.dims, shape) or ()
+                if is_variable(found[0]) or is_computed(found[0])
+            ]
+        rank = len(shape)
+        return [
+            (dim, tuple(shape[i]), None)  # From a torch.Size too
+            if isinstance(i, slice)
+            else (dim, shape[i], i % rank)
+            for i, dim in (*self.typevars, *self.computed)
+        ]
+
     def validate(self, shape: _Shape) -> None:
         """Raise a ``ShapeError`` unless ``shape`` fits."""
         if not self.accepts(shape):
@@ -384,10 +433,12 @@ class ShapeSpec:
 
     def validate_in_context(self, shape: _Shape) -> None:
         """Compare the sizes of TypeVars to those in effect, and check computed ones."""
-        if self.computed or (
-            self.typevars and (method_sizes.get() or class_sizes.get())
+        if (
+            self.computed
+            or self.is_repeated
+            or (self.typevars and (method_sizes.get() or class_sizes.get()))
         ):
-            _validate_shape_against_contexts(self.dims, shape)
+            _validate_in_contexts(self.sizes_in(shape))
 
 
 class DTypeSpec:
@@ -421,44 +472,35 @@ def _dtype_spec(info: AliasInfo) -> DTypeSpec:
     return spec
 
 
-def _validate_shape_against_contexts(shape_spec: _AnyShape, actual: _Shape) -> None:
-    """Validate shape against active TypeVar contexts (class-level and method-level)."""
+def _validate_in_contexts(found: list[Found]) -> None:
+    """Compare sizes in a shape to those in effect (class-level and method-level)."""
     method_context = method_sizes.get()
     class_context = class_sizes.get()
-    typevar_bindings = dict[TypeVar, int]()
-    for idx, dim in enumerate(shape_spec):
-        if not isinstance(dim, TypeVar):
+    own = dict[Any, Size]()
+    for dim, size, idx in found:
+        if not is_variable(dim):
             continue
-        if idx >= len(actual):
-            continue
-        actual_dim = actual[idx]
+        own[dim] = size
         # Check method_context first before class_context
-        expected_dim = method_context.get(dim, class_context.get(dim))
-        if expected_dim is not None and actual_dim != expected_dim:
+        expected = method_context.get(dim, class_context.get(dim))
+        if expected is not None and size != expected:
+            where = "" if idx is None else f" at dimension {idx}"
             raise DimensionError(
-                f"TypeVar {dim} mismatch at dimension {idx}: "
-                + f"expected {expected_dim}, got {actual_dim}"
+                f"{type(dim).__name__} {dim} mismatch{where}: "
+                + f"expected {expected}, got {size}"
             )
-        # Consistency check
-        if dim in typevar_bindings:
-            if actual_dim != typevar_bindings[dim]:
-                raise DimensionError(
-                    f"TypeVar {dim} inconsistent: dimension {idx} is {actual_dim}, "
-                    + f"but previous occurrence required {typevar_bindings[dim]}"
-                )
-        else:
-            typevar_bindings[dim] = actual_dim
 
     # Dimensions computed from those, such as Add[N, Literal[1]]
-    for idx, (dim, actual_dim) in enumerate(zip(shape_spec, actual)):
-        if not is_computed(dim):
+    for dim, size, idx in found:
+        if is_variable(dim):
             continue
-        constraint = computed_constraint(
-            dim, {**class_context, **method_context, **typevar_bindings}
-        )
-        if constraint is not None and not is_length_allowed(actual_dim, constraint):
+        sizes = {**class_context, **method_context, **own}
+        constraint = computed_constraint(dim, sizes)
+        if constraint is not None and not is_length_allowed(
+            cast(int, size), constraint
+        ):
             raise DimensionError(
-                f"Dimension {idx}: expected {describe_lengths(constraint)}, got {actual_dim}"
+                f"Dimension {idx}: expected {describe_lengths(constraint)}, got {size}"
             )
 
 
@@ -517,7 +559,7 @@ class TypedNDArray(  # type: ignore[type-var]
             return
 
         item_type = mapping.get(_DTypeT_co, Any)  # type: ignore[misc]
-        for elem in self:
+        for elem in cast(Any, self):
             yield elem, item_type
 
     @override
@@ -568,13 +610,11 @@ class TypedNDArray(  # type: ignore[type-var]
     @override
     def __runtime_generic_sizes__(
         self, alias: GenericAlias
-    ) -> Iterable[tuple[Any, int]]:
-        shape = shape_dims(get_runtime_args(alias)[0])
-        dims = tuple(unwrap_annotation(dim) for dim in shape)
-        if len(dims) == 2 and dims[1] is Ellipsis:  # tuple[N, ...]
-            dims = dims[:1] * self.ndim
-        if len(dims) == self.ndim:  # Otherwise validation raises RankError
-            yield from zip(dims, self.shape)
+    ) -> Iterable[tuple[Any, Size]]:
+        dims = shape_dims(get_runtime_args(alias)[0])
+        # Otherwise validation raises RankError
+        for dim, size, _ in match_dims(dims, self.shape) or ():
+            yield dim, size
 
     # ── numpy construction bridge ─────────────────────────────────────────────
 
@@ -737,12 +777,12 @@ class TypedNDArray(  # type: ignore[type-var]
     # So we just allow the following ~unsafely typed overload, which is just complained here
     # and shouldn't affect when using `__iter__` in downstream code, hopefully.
     def __iter__(
-        self: "TypedNDArray[tuple[int, *_ShapeRest], _DTypeT_co]",  # type: ignore[type-var]  # pyright: ignore[reportInvalidTypeArguments]
+        self: "TypedNDArray[tuple[int, *_ShapeRest], _DTypeT_co]",  # type: ignore[type-var]
         /,
-    ) -> Iterator["TypedNDArray[tuple[*_ShapeRest], _DTypeT_co]"]: ...  # type: ignore[type-var]  # pyright: ignore[reportInvalidTypeArguments]
+    ) -> Iterator["TypedNDArray[tuple[*_ShapeRest], _DTypeT_co]"]: ...  # type: ignore[type-var]
     @overload  # ?-d
     # Not required, but can keep as a fallback
-    def __iter__(self, /) -> Iterator[Any]: ...  # pyright: ignore[reportOverlappingOverload]
+    def __iter__(self, /) -> Iterator[Any]: ...  # type: ignore[overload-cannot-match]  # pyright: ignore[reportOverlappingOverload]
     #
     @override
     def __iter__(self, /) -> Iterator[Any]:  # type: ignore[misc]  # pyright: ignore[reportIncompatibleMethodOverride]
@@ -794,29 +834,29 @@ class TypedNDArray(  # type: ignore[type-var]
     ) -> _ScalarT_co: ...
     @overload
     def __getitem__(
-        self: "TypedNDArray[tuple[int, *_ShapeRest], _DTypeT_co]",  # type: ignore[type-var]  # pyright: ignore[reportInvalidTypeArguments]
+        self: "TypedNDArray[tuple[int, *_ShapeRest], _DTypeT_co]",  # type: ignore[type-var]
         key: int,
-    ) -> "TypedNDArray[tuple[*_ShapeRest], _DTypeT_co]": ...  # type: ignore[type-var]  # pyright: ignore[reportInvalidTypeArguments]
+    ) -> "TypedNDArray[tuple[*_ShapeRest], _DTypeT_co]": ...  # type: ignore[type-var]
     @overload
     def __getitem__(
-        self: "TypedNDArray[tuple[int, *_ShapeRest], _DTypeT_co]",  # type: ignore[type-var]  # pyright: ignore[reportInvalidTypeArguments]
+        self: "TypedNDArray[tuple[int, *_ShapeRest], _DTypeT_co]",  # type: ignore[type-var]
         key: slice,
-    ) -> "TypedNDArray[tuple[int, *_ShapeRest], _DTypeT_co]": ...  # type: ignore[type-var]  # pyright: ignore[reportInvalidTypeArguments]
+    ) -> "TypedNDArray[tuple[int, *_ShapeRest], _DTypeT_co]": ...  # type: ignore[type-var]
     @overload
     def __getitem__(
-        self: "TypedNDArray[tuple[int, *_ShapeRest], np.dtype[_ScalarT_co]]",  # type: ignore[type-var]  # pyright: ignore[reportInvalidTypeArguments]
+        self: "TypedNDArray[tuple[int, *_ShapeRest], np.dtype[_ScalarT_co]]",  # type: ignore[type-var]
         key: tuple[int, *_ShapeRest],
     ) -> _ScalarT_co: ...
     @overload
     def __getitem__(
-        self: "TypedNDArray[tuple[int, int, *_ShapeRest], _DTypeT_co]",  # type: ignore[type-var]  # pyright: ignore[reportInvalidTypeArguments]
+        self: "TypedNDArray[tuple[int, int, *_ShapeRest], _DTypeT_co]",  # type: ignore[type-var]
         key: tuple[int, slice],
-    ) -> "TypedNDArray[tuple[int, *_ShapeRest], _DTypeT_co]": ...  # type: ignore[type-var]  # pyright: ignore[reportInvalidTypeArguments]
+    ) -> "TypedNDArray[tuple[int, *_ShapeRest], _DTypeT_co]": ...  # type: ignore[type-var]
     @overload
     def __getitem__(
-        self: "TypedNDArray[tuple[int, int, int, *_ShapeRest], _DTypeT_co]",  # type: ignore[type-var]  # pyright: ignore[reportInvalidTypeArguments]
+        self: "TypedNDArray[tuple[int, int, int, *_ShapeRest], _DTypeT_co]",  # type: ignore[type-var]
         key: tuple[int, int],
-    ) -> "TypedNDArray[tuple[int, *_ShapeRest], _DTypeT_co]": ...  # type: ignore[type-var]  # pyright: ignore[reportInvalidTypeArguments]
+    ) -> "TypedNDArray[tuple[int, *_ShapeRest], _DTypeT_co]": ...  # type: ignore[type-var]
     @overload
     def __getitem__(self, key: Any) -> Any: ...
     #

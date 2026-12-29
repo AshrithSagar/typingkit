@@ -14,18 +14,18 @@ back that same array.
 
 from collections.abc import Iterable
 from types import GenericAlias
-from typing import Any, ClassVar, Self, cast, override
+from typing import TYPE_CHECKING, Any, ClassVar, Self, cast, override
 
 import numpy as np
 from typing_extensions import TypeVar
 
+from typingkit.core._dims import Size, match_dims
 from typingkit.core.generics import (
     RuntimeGeneric,
     _RuntimeGenericAlias,
     alias_info,
     check_bounds,
     get_runtime_args,
-    unwrap_annotation,
 )
 from typingkit.numpy._typed.ndarray import (
     NDArrayOptions,
@@ -34,9 +34,14 @@ from typingkit.numpy._typed.ndarray import (
     shape_dims,
 )
 
-_ShapeT_co = TypeVar(
-    "_ShapeT_co", bound=tuple[int, ...], default=tuple[Any, ...], covariant=True
-)
+if TYPE_CHECKING:  # As for TypedNDArray
+    _ShapeT_co = TypeVar(
+        "_ShapeT_co", bound=tuple[Any, ...], default=tuple[Any, ...], covariant=True
+    )
+else:
+    _ShapeT_co = TypeVar(
+        "_ShapeT_co", bound=tuple[int, ...], default=tuple[Any, ...], covariant=True
+    )
 _DTypeT_co = TypeVar("_DTypeT_co", bound=np.dtype, default=np.dtype, covariant=True)
 
 
@@ -137,10 +142,8 @@ class ArrayCheck(  # type: ignore[type-var]
     @override
     def __runtime_generic_sizes__(
         self, alias: GenericAlias
-    ) -> Iterable[tuple[Any, int]]:
-        shape = tuple(self._array.shape)
+    ) -> Iterable[tuple[Any, Size]]:
         dims = shape_dims(get_runtime_args(alias)[0])
-        if len(dims) == 2 and dims[1] is Ellipsis:  # tuple[N, ...]
-            dims = dims[:1] * len(shape)
-        if len(dims) == len(shape):  # Otherwise validation raises RankError
-            yield from zip(map(unwrap_annotation, dims), shape)
+        # Otherwise validation raises RankError
+        for dim, size, _ in match_dims(dims, tuple(self._array.shape)) or ():
+            yield dim, size

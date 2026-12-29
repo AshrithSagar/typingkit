@@ -384,6 +384,29 @@ def same_too[N: int](a: TypedNDArray[tuple[N], F64]) -> TypedNDArray[tuple[N], F
     return a
 
 
+# Without enforce_types, as ty doesn't know a TypeVarTuple in what is decorated yet
+def total[*Batch, N: int](
+    a: TypedNDArray[tuple[*Batch, N], F64],
+) -> TypedNDArray[tuple[*Batch], F64]:
+    assert_type(a + 1, TypedNDArray[tuple[*Batch, N], F64])
+    assert_type(a.copy(), TypedNDArray[tuple[*Batch, N], F64])
+    a = -a * a
+    result: TypedNDArray[tuple[*Batch], F64] = a.sum(axis=-1)
+    return result
+
+
+AnyBatch: TypeAlias = TypedNDArray[tuple[*tuple[int, ...], Literal[3]], F64]
+
+
+def test_batch_dimensions() -> None:
+    assert_type(total(cube), TypedNDArray[tuple[Literal[2], Literal[3]], F64])
+    assert_type(total(matrix), TypedNDArray[tuple[Literal[2]], F64])
+    batches: list[AnyBatch] = [vector, matrix]
+    assert len(batches) == 2
+    if TYPE_CHECKING:
+        wrong: AnyBatch = column  # type: ignore
+
+
 class Scaler:
     @enforce_types
     def scale(self, a: Matrix) -> Matrix:

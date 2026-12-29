@@ -24,8 +24,7 @@ from typing import (
     override,
 )
 
-from typing_extensions import TypeVar
-
+from typingkit.core._dims import Size, is_variable, sizes_by_argument
 from typingkit.core._names import NamesAroundClass
 from typingkit.core._validators import SizeError
 from typingkit.core.generics import (
@@ -124,12 +123,12 @@ class CheckedDataclass(RuntimeGeneric[Unpack[Ts]]):
 
     def _bind_sizes(
         self, checked: Iterable[tuple[str, RuntimeGeneric[Any], Any]]
-    ) -> dict[TypeVar, int]:
+    ) -> dict[Any, Size]:
         """The size of each TypeVar, which has to be the same in every field."""
-        bound = dict[TypeVar, tuple[int, str]]()
+        bound = dict[Any, tuple[Size, str]]()
         for name, view, annotation in checked:
             for dim, size in view.__runtime_generic_sizes__(annotation):
-                if not isinstance(dim, TypeVar):
+                if not is_variable(dim):
                     continue
                 first, first_name = bound.setdefault(dim, (size, name))
                 if first != size:
@@ -142,13 +141,13 @@ class CheckedDataclass(RuntimeGeneric[Unpack[Ts]]):
     @override
     def __runtime_generic_sizes__(
         self, alias: GenericAlias
-    ) -> Iterable[tuple[Any, int]]:
+    ) -> Iterable[tuple[Any, Size]]:
         # For one inside another: its TypeVars, by what the outer one calls them
         cls: type = type(self)
         sizes = self._bind_sizes(self._views(_checked_fields(cls)))
         for typevar, annotation in mapping_from_alias(alias, get_origin(alias)).items():
             if typevar in sizes:
-                yield annotation, sizes[typevar]
+                yield from sizes_by_argument(annotation, sizes[typevar])
 
 
 type _Fields = tuple[tuple[str, Any], ...]
@@ -246,9 +245,17 @@ def _own_hints(cls: Any) -> dict[str, Any]:
 
 
 @lru_cache(maxsize=1024)
-def _with_sizes(annotation: Any, sizes: tuple[tuple[TypeVar, int], ...]) -> Any:
+def _with_sizes(annotation: Any, sizes: tuple[tuple[Any, Size], ...]) -> Any:
     """``annotation`` with TypeVars replaced by their sizes."""
-    return _substitute(annotation, {typevar: _LITERAL[n] for typevar, n in sizes})
+    return _substitute(
+        annotation,
+        {
+            typevar: tuple(_LITERAL[n] for n in size)
+            if isinstance(size, tuple)
+            else _LITERAL[size]
+            for typevar, size in sizes
+        },
+    )
 
 
 def _hashed_or_not(cached: Any, *args: Any) -> Any:

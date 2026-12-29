@@ -28,14 +28,14 @@ _AnyShape: TypeAlias = tuple[Any, ...]
 # can't be ``_AnyShape``: that fits any type, so for ``a + (b * c)`` mypy would choose it
 # over a more exact rule, just to make ``b * c`` fit the shape of ``a``.
 _SomeShape: TypeAlias = tuple[int, ...]
+# Also those with a TypeVarTuple, which may be of anything to type checkers
+_WithBatch: TypeAlias = tuple[object, ...]
 
 # Matches only an array whose shape is ``Any``. As that matches every overload, and type
 # checkers may pick the first, the first one takes this.
 _UnknownShape: TypeAlias = tuple[Never, Never, Never, Never, Never]
 
-_ShapeT_co = TypeVar(
-    "_ShapeT_co", bound=tuple[int, ...], default=_AnyShape, covariant=True
-)
+_ShapeT_co = TypeVar("_ShapeT_co", bound=_AnyShape, default=_AnyShape, covariant=True)
 _DTypeT_co = TypeVar("_DTypeT_co", bound=np.dtype, default=np.dtype, covariant=True)
 
 # Not covariant, so that a rule for two arrays of one dtype isn't used for others. Type
@@ -264,7 +264,7 @@ class _MatMul:
     ) -> _BatchMatMul[B, M, K, D]: ...
     @overload
     def __get__(
-        self, obj: StaticNDArray[_SomeShape, Any], owner: Any = ..., /
+        self, obj: StaticNDArray[_WithBatch, Any], owner: Any = ..., /
     ) -> _MatMulUnknown: ...
 
 class _MatrixRMatMul(Generic[_K, _N_co, _DType]):
@@ -382,7 +382,7 @@ class _RMatMul:
     ) -> _BatchRMatMul[B, K, N, D]: ...
     @overload
     def __get__(
-        self, obj: StaticNDArray[_SomeShape, Any], owner: Any = ..., /
+        self, obj: StaticNDArray[_WithBatch, Any], owner: Any = ..., /
     ) -> _MatMulUnknown: ...
 
 # ── Reductions ────────────────────────────────────────────────────────────────
@@ -504,7 +504,7 @@ class _ReduceToSame:
     ) -> _Reduce3D[A, B, C, D]: ...
     @overload
     def __get__[D: np.dtype](
-        self, obj: StaticNDArray[_SomeShape, D], owner: Any = ..., /
+        self, obj: StaticNDArray[_WithBatch, D], owner: Any = ..., /
     ) -> _ReduceUnknown[D]: ...
 
 class _ReduceToFloat:
@@ -544,11 +544,11 @@ class _ReduceToFloat:
     ) -> _Reduce3D[A, B, C, np.dtype[Any]]: ...
     @overload
     def __get__[T: np.inexact](
-        self, obj: StaticNDArray[_SomeShape, np.dtype[T]], owner: Any = ..., /
+        self, obj: StaticNDArray[_WithBatch, np.dtype[T]], owner: Any = ..., /
     ) -> _ReduceUnknown[np.dtype[T]]: ...
     @overload
     def __get__(
-        self, obj: StaticNDArray[_SomeShape, Any], owner: Any = ..., /
+        self, obj: StaticNDArray[_WithBatch, Any], owner: Any = ..., /
     ) -> _ReduceUnknown[np.dtype[Any]]: ...
 
 class _ReduceToBool:
@@ -572,7 +572,7 @@ class _ReduceToBool:
     ) -> _Reduce3D[A, B, C, np.dtype[np.bool]]: ...
     @overload
     def __get__(
-        self, obj: StaticNDArray[_SomeShape, Any], owner: Any = ..., /
+        self, obj: StaticNDArray[_WithBatch, Any], owner: Any = ..., /
     ) -> _ReduceUnknown[np.dtype[np.bool]]: ...
 
 class _ReduceToIndex:
@@ -596,7 +596,7 @@ class _ReduceToIndex:
     ) -> _Reduce3D[A, B, C, np.dtype[np.intp]]: ...
     @overload
     def __get__(
-        self, obj: StaticNDArray[_SomeShape, Any], owner: Any = ..., /
+        self, obj: StaticNDArray[_WithBatch, Any], owner: Any = ..., /
     ) -> _ReduceUnknown[np.dtype[np.intp]]: ...
 
 # ── Transposing ───────────────────────────────────────────────────────────────
@@ -628,7 +628,7 @@ class _Transposed:
     ) -> TypedNDArray[tuple[C, B, A], D]: ...
     @overload
     def __get__[D: np.dtype](
-        self, obj: StaticNDArray[_SomeShape, D], owner: Any = ..., /
+        self, obj: StaticNDArray[_WithBatch, D], owner: Any = ..., /
     ) -> TypedNDArray[_SomeShape, D]: ...
 
 class _MatrixTransposed:
@@ -650,7 +650,7 @@ class _MatrixTransposed:
     ) -> TypedNDArray[tuple[A, C, B], D]: ...
     @overload
     def __get__[D: np.dtype](
-        self, obj: StaticNDArray[_SomeShape, D], owner: Any = ..., /
+        self, obj: StaticNDArray[_WithBatch, D], owner: Any = ..., /
     ) -> TypedNDArray[_SomeShape, D]: ...
 
 # ── Operators ─────────────────────────────────────────────────────────────────

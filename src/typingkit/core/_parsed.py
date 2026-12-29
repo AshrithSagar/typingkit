@@ -14,11 +14,12 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import fields
 from functools import lru_cache
-from typing import Any, ClassVar, get_args, get_origin, override
+from typing import Any, ClassVar, TypeVarTuple, get_args, get_origin, override
 
 from typing_extensions import NoDefault, TypeVar
 
 from typingkit._compat import is_union_origin
+from typingkit.core._dims import Found, flat_dims, variables_in
 from typingkit.core._matching import _LOOKED_INTO, check_is_type
 from typingkit.core._validators import SizeError
 from typingkit.core.dataclass import CheckedDataclass, _hints_of
@@ -47,8 +48,11 @@ class Parsed(ABC):
         self.annotation: Any = annotation
         self.origin: Any = get_origin(annotation)
 
-    typevars: Sequence[tuple[int, TypeVar]] = ()
-    """The dimensions that are a TypeVar, for ``shape_if_right``."""
+    typevars: Sequence[tuple[Any, Any]] = ()
+    """
+    Where the shape from ``shape_if_right`` has the size of each TypeVar: an index, or a
+    slice for a TypeVarTuple.
+    """
 
     def shape_if_right(self, value: Any) -> tuple[int, ...] | None:
         """
@@ -67,11 +71,11 @@ class Parsed(ABC):
         return describes(self.origin, value)
 
     @abstractmethod
-    def check(self, value: Any) -> Iterable[tuple[Any, int, int | None]]:
+    def check(self, value: Any) -> Iterable[Found]:
         """
         Raise if ``value`` is wrong by itself. Else give its sizes, to compare with those
         of other values: what the annotation says, the actual size, and the index of the
-        dimension if it has several.
+        dimension if it has several. For a TypeVarTuple, the size is a tuple.
 
         There are none for something else than this type, which is up to type checkers.
         """
@@ -145,7 +149,7 @@ class _Container(Parsed):
         return _container_dims(self.annotation)
 
     @override
-    def check(self, value: Any) -> Iterable[tuple[Any, int, int | None]]:
+    def check(self, value: Any) -> Iterable[Found]:
         try:
             view = self.origin.__runtime_generic_view__(value)
         except TypeError:
@@ -188,17 +192,22 @@ def _container_dims(annotation: Any) -> tuple[Any, ...]:
     return _arguments_for(annotation, _size_typevars(origin))
 
 
-def _arguments_for(annotation: Any, typevars: set[TypeVar]) -> tuple[Any, ...]:
+def _arguments_for(annotation: Any, typevars: set[Any]) -> tuple[Any, ...]:
     """The type arguments that ``annotation`` has for those ``typevars`` of its class."""
-    arguments = mapping_from_alias(annotation, get_origin(annotation))
-    return tuple(unwrap_annotation(a) for t, a in arguments.items() if t in typevars)
+    arguments: dict[Any, Any] = mapping_from_alias(annotation, get_origin(annotation))
+    found: list[Any] = []
+    for typevar, argument in arguments.items():
+        if typevar in typevars:
+            is_several = isinstance(typevar, TypeVarTuple)
+            found.extend(flat_dims(argument if is_several else (argument,)))
+    return tuple(found)
 
 
-def _size_typevars(cls: Any) -> set[TypeVar]:
+def _size_typevars(cls: Any) -> set[Any]:
     """The TypeVars of a dataclass that are a size in one of its fields."""
     # Dataclasses may contain each other, or themselves with other type arguments. So
     # go over all of them until nothing is added.
-    found: dict[Any, set[TypeVar]] = {cls: set()}
+    found: dict[Any, set[Any]] = {cls: set()}
     before, count = 0, 1
     while count != before:
         before = count
@@ -210,7 +219,7 @@ def _size_typevars(cls: Any) -> set[TypeVar]:
                 else:
                     parsed = _parse(member)
                     dims = parsed.dims if parsed is not None else ()
-                sizes.update(dim for dim in dims if isinstance(dim, TypeVar))
+                sizes.update(variables_in(dims))
         count = sum(1 + len(sizes) for sizes in found.values())
     return found[cls]
 

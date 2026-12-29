@@ -74,6 +74,8 @@ score(points, ["a", "b"], np.zeros(3))  # Raises: DimensionError
 score(np.zeros((2, 2), int), ["a", "b"])  # Raises: DTypeError
 ```
 
+[`*Batch`](arrays.md#any-number-of-dimensions) is the same for any number of dimensions.
+
 A plain array or list is fine at runtime, as here.
 Type checkers want a `TypedNDArray` and a `SizedList`.
 

@@ -14,19 +14,17 @@ from functools import lru_cache
 from threading import RLock
 from typing import Any, cast
 
-from typing_extensions import TypeVar
-
+from typingkit.core._dims import Size
 from typingkit.core._sizes import (
+    SizeConstraint,
     default_sizes,
+    describe_sizes,
+    is_size_allowed,
+    only_size,
     sizes_given_by,
     sizes_of_class,
 )
-from typingkit.core._validators import (
-    LengthConstraint,
-    SizeError,
-    describe_lengths,
-    is_length_allowed,
-)
+from typingkit.core._validators import SizeError
 from typingkit.core.generics import RuntimeGeneric, is_being_made, made_with_alias
 
 # By ``id`` of the instance, since instances may be unhashable
@@ -34,7 +32,7 @@ _instance_sizes: "dict[int, InstanceSizes]" = {}
 
 
 @lru_cache(maxsize=1024)
-def keys_of_class(cls: type, defined_in: tuple[str, str]) -> Mapping[TypeVar, Any]:
+def keys_of_class(cls: type, defined_in: tuple[str, str]) -> Mapping[Any, Any]:
     """
     The TypeVars of the class that a method is defined in, with their keys in the sizes of
     an instance of ``cls``. Those of ``cls`` if it isn't known, as for a function that was
@@ -62,14 +60,14 @@ class InstanceSizes:
 
     def __init__(self) -> None:
         self.ref: weakref.ref[Any] | None = None
-        self.sizes: dict[Any, int] = {}
+        self.sizes: dict[Any, Size] = {}
         # Those that aren't known yet, but can't be anything
-        self.limits: dict[Any, LengthConstraint] = {}
+        self.limits: dict[Any, SizeConstraint] = {}
         self.lock: RLock | None = None
         # What the instance was made with, and what that says
         self.source: Any = None
         self.may_have_defaults: bool = False
-        self._given: Mapping[Any, LengthConstraint] = {}
+        self._given: Mapping[Any, SizeConstraint] = {}
 
     def read(self, instance: Any) -> None:
         """
@@ -93,10 +91,10 @@ class InstanceSizes:
             self.sizes.pop(key, None)  # From a default that doesn't count after all
         self.limits = given
         for key, allowed in given.items():
-            low, high = allowed[0] if allowed else (0, None)
-            if low == high and allowed is not None and len(allowed) == 1:
-                self.sizes[key] = low
-            elif not is_length_allowed(self.sizes.get(key, low), allowed):
+            size = only_size(allowed)
+            if size is not None:
+                self.sizes[key] = size
+            elif key in self.sizes and not is_size_allowed(self.sizes[key], allowed):
                 del self.sizes[key]
         self.source, self._given = source, given
 
@@ -165,12 +163,12 @@ def _check_made(instance: Any, alias: Any) -> None:
         return
     for key, allowed in sizes_given_by(alias, cast(Any, type(instance))).items():
         size = known.sizes.get(key)
-        if size is not None and not is_length_allowed(size, allowed):
-            typevar = key if isinstance(key, TypeVar) else key[1]
+        if size is not None and not is_size_allowed(size, allowed):
+            typevar = cast(Any, key)[1] if isinstance(key, tuple) else key
             assert allowed is not None
             raise SizeError(
                 f"In {alias}(...), [{typevar}] "
-                + f"expected {describe_lengths(allowed)}, got {size}"
+                + f"expected {describe_sizes(allowed)}, got {size}"
             )
 
 

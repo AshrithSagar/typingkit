@@ -205,7 +205,11 @@ def is_computed(dim: Any) -> bool:
     return not isinstance(dim, TypeVar) and bool(getattr(dim, "__parameters__", ()))
 
 
-def computed_constraint(dim: Any, sizes: Mapping[Any, int]) -> LengthConstraint:
+def computed_constraint(dim: Any, sizes: Mapping[Any, Any]) -> LengthConstraint:
     """The sizes that ``dim`` allows, given those of its TypeVars. None if any."""
-    literals = {typevar: _LITERAL[size] for typevar, size in sizes.items()}
+    literals = {
+        typevar: _LITERAL[size]
+        for typevar, size in sizes.items()
+        if isinstance(size, int)  # Not those of a TypeVarTuple
+    }
     return length_constraint(_resolve_dim(_substitute(dim, literals)))

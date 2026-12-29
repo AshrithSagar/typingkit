@@ -11,9 +11,9 @@ from collections.abc import Iterable, Sequence
 from typing import Any, ClassVar, cast, get_args, get_origin, override
 
 import numpy as np
-from typing_extensions import TypeVar
 
 from typingkit.core._dimexpr import DimExpr, _resolve_dim
+from typingkit.core._dims import Found, map_dims
 from typingkit.core._options import RuntimeOptions
 from typingkit.core._parsed import Parsed, register_reader
 from typingkit.core.generics import (
@@ -48,7 +48,7 @@ def _extract_shape_dims(annotation: Any) -> tuple[Any, ...] | None:
     if not is_array and get_origin(unwrap_annotation(args[0])) is not tuple:
         return None
 
-    return tuple(_evaluate_dimexpr(dim) for dim in shape_dims(args[0]))
+    return map_dims(_evaluate_dimexpr, shape_dims(args[0]))
 
 
 def _evaluate_dimexpr(dim: Any) -> Any:
@@ -75,11 +75,9 @@ class _Array(Parsed):
         self.is_array_check: bool = is_specialised(annotation, ArrayCheck)
         self.is_certain: bool = is_specialised(annotation, (np.ndarray, ArrayCheck))
         self.shape: ShapeSpec = ShapeSpec(dims)
-        # The sizes to compare with those of other values, and their indices
-        self.sizes: list[tuple[int, Any]] = [*self.shape.typevars, *self.shape.computed]
         args = get_args(annotation)
         self.dtype: DTypeSpec | None = DTypeSpec(args[1]) if len(args) > 1 else None
-        self.typevars: Sequence[tuple[int, TypeVar]] = self.shape.typevars
+        self.typevars: Sequence[tuple[Any, Any]] = self.shape.typevars
         # Whether nothing else has to be known to accept an array of NumPy
         self.is_quick: bool = (
             self.is_certain
@@ -117,7 +115,7 @@ class _Array(Parsed):
         return self.shape.dims
 
     @override
-    def check(self, value: Any) -> Iterable[tuple[Any, int, int | None]]:
+    def check(self, value: Any) -> Iterable[Found]:
         try:
             shape = value.shape
         except AttributeError:
@@ -135,8 +133,7 @@ class _Array(Parsed):
         if not check_shape:
             return ()
         self.shape.validate(shape)
-        rank = len(shape)  # 0 has none of the sizes in tuple[N, ...]
-        return [(dim, shape[i], i) for i, dim in self.sizes if i < rank]
+        return self.shape.sizes_in(shape)
 
 
 def read_array(annotation: Any) -> _Array | None:

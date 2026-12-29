@@ -102,6 +102,55 @@ multiply(matrix, Vector(np.ones(4)))  # Raises: DimensionError, as N is 3 alread
 It checks every other annotation too.
 See [Checking functions](checking-functions.md).
 
+## Any number of dimensions
+
+`*Batch` stands for any number of dimensions, also none.
+It is a `TypeVarTuple`, which is a TypeVar for several types at once:
+
+```python
+from typing import TypeVarTuple
+
+Batch = TypeVarTuple("Batch")
+D = TypeVar("D", bound=int)
+
+@enforce_types
+def dot(
+    a: TypedNDArray[tuple[*Batch, D]], b: TypedNDArray[tuple[*Batch, D]]
+) -> TypedNDArray[tuple[*Batch]]:
+    return TypedNDArray((a * b).sum(axis=-1))
+
+dot(TypedNDArray(np.ones(3)), TypedNDArray(np.ones(3)))  # Passes: Batch is ()
+
+images = TypedNDArray(np.ones((8, 5, 3)))
+
+dot(images, images)  # Passes: Batch is (8, 5)
+dot(images, TypedNDArray(np.ones((8, 4, 3))))  # Raises: DimensionError
+dot(images, TypedNDArray(np.ones((5, 3))))  # Raises: DimensionError
+```
+
+As with a TypeVar, all of its sizes have to be the same everywhere in a call.
+So `*Batch` doesn't allow for broadcasting, as in the last line.
+
+If the sizes don't matter, use `*tuple[int, ...]`:
+
+```python
+Colours = TypedNDArray[tuple[*tuple[int, ...], Literal[3]]]
+
+Colours(np.ones(3))  # Passes
+Colours(np.ones((8, 5, 3)))  # Passes
+Colours(np.ones((8, 5, 4)))  # Raises: DimensionError
+```
+
+- They can be anywhere, as in `tuple[N, *Batch, N]`, but only one of them in each shape.
+- `*tuple[N, ...]` is any number of dimensions of the same size `N`.
+- An alias takes any number of sizes for `*Batch`: `Images[Literal[8], Literal[5], Literal[3]]` for `Images = TypedNDArray[tuple[*Batch, D]]`.
+- The TypeVars after `*Batch` can't have a default, which is a rule of Python.
+- With the syntax of Python 3.12, that is `def dot[*Batch, D: int](...)`.
+- Classes can have them too, as in `class Model(RuntimeGeneric[*Batch, D])`, and so can a `TypedDataclass`.
+
+Type checkers know the shape of the result, such as `tuple[Literal[8], Literal[5]]` for `dot`.
+See [Limitations](limitations.md#type-checkers-differ) for those that can't in some cases.
+
 ## Abstract dtypes
 
 `np.dtype[np.floating]` accepts any float, and `np.dtype[np.integer]` any integer.

@@ -35,6 +35,19 @@ T: Any = TypedTensor
 Matrix = T[tuple[Literal[2], Literal[3]], F32]
 
 
+def test_batch_dimensions() -> None:
+    @enforce_types
+    def total[*Batch, D: int](
+        x: T[tuple[*Batch, D], F32],  # type: ignore[valid-type]
+        mask: T[tuple[*Batch]],  # type: ignore[valid-type]
+    ) -> T[tuple[*Batch]]:  # type: ignore[valid-type]
+        return (x.sum(-1) * mask)[: len(mask)]
+
+    assert total(torch.ones(2, 5, 3), torch.ones(2, 5)).shape == (2, 5)
+    with pytest.raises(DimensionError, match=r"Batch. expected \(2, 5\)"):
+        total(torch.ones(2, 5, 3), torch.ones(2, 4))
+
+
 class TestCalls:
     def test_returns_the_same_tensor(self) -> None:
         x = torch.zeros(2, 3, requires_grad=True)

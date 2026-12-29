@@ -30,6 +30,8 @@ from typingkit.jax import TypedArray
 
 _AnyShape: TypeAlias = tuple[Any, ...]
 _SomeShape: TypeAlias = tuple[int, ...]
+# Also those with a TypeVarTuple, which may be of anything to type checkers
+_WithBatch: TypeAlias = tuple[object, ...]
 _UnknownShape: TypeAlias = tuple[Never, Never, Never, Never, Never]
 
 # An array that isn't a ``TypedArray``, which has another type for the result of
@@ -40,9 +42,7 @@ class _PlainArray(Protocol):
 
 _Plain: TypeAlias = _PlainArray | np.ndarray[Any, Any]
 
-_ShapeT_co = TypeVar(
-    "_ShapeT_co", bound=tuple[int, ...], default=_AnyShape, covariant=True
-)
+_ShapeT_co = TypeVar("_ShapeT_co", bound=_AnyShape, default=_AnyShape, covariant=True)
 _DTypeT_co = TypeVar("_DTypeT_co", bound=np.dtype, default=np.dtype, covariant=True)
 
 # Not covariant, so that a rule for two arrays of one dtype isn't used for others. Type
@@ -271,7 +271,7 @@ class _MatMul:
     ) -> _BatchMatMul[B, M, K, D]: ...
     @overload
     def __get__(
-        self, obj: StaticArray[_SomeShape, Any], owner: Any = ..., /
+        self, obj: StaticArray[_WithBatch, Any], owner: Any = ..., /
     ) -> _MatMulUnknown: ...
 
 class _MatrixRMatMul(Generic[_K, _N_co, _DType]):
@@ -389,7 +389,7 @@ class _RMatMul:
     ) -> _BatchRMatMul[B, K, N, D]: ...
     @overload
     def __get__(
-        self, obj: StaticArray[_SomeShape, Any], owner: Any = ..., /
+        self, obj: StaticArray[_WithBatch, Any], owner: Any = ..., /
     ) -> _MatMulUnknown: ...
 
 # ── Reductions ────────────────────────────────────────────────────────────────
@@ -510,7 +510,7 @@ class _ReduceToSame:
     ) -> _Reduce3D[A, B, C, D]: ...
     @overload
     def __get__[D: np.dtype](
-        self, obj: StaticArray[_SomeShape, D], owner: Any = ..., /
+        self, obj: StaticArray[_WithBatch, D], owner: Any = ..., /
     ) -> _ReduceUnknown[D]: ...
 
 class _ReduceToFloat:
@@ -550,11 +550,11 @@ class _ReduceToFloat:
     ) -> _Reduce3D[A, B, C, np.dtype[Any]]: ...
     @overload
     def __get__[T: np.inexact](
-        self, obj: StaticArray[_SomeShape, np.dtype[T]], owner: Any = ..., /
+        self, obj: StaticArray[_WithBatch, np.dtype[T]], owner: Any = ..., /
     ) -> _ReduceUnknown[np.dtype[T]]: ...
     @overload
     def __get__(
-        self, obj: StaticArray[_SomeShape, Any], owner: Any = ..., /
+        self, obj: StaticArray[_WithBatch, Any], owner: Any = ..., /
     ) -> _ReduceUnknown[np.dtype[Any]]: ...
 
 class _ReduceToBool:
@@ -578,7 +578,7 @@ class _ReduceToBool:
     ) -> _Reduce3D[A, B, C, np.dtype[np.bool]]: ...
     @overload
     def __get__(
-        self, obj: StaticArray[_SomeShape, Any], owner: Any = ..., /
+        self, obj: StaticArray[_WithBatch, Any], owner: Any = ..., /
     ) -> _ReduceUnknown[np.dtype[np.bool]]: ...
 
 class _ReduceToIndex:
@@ -602,7 +602,7 @@ class _ReduceToIndex:
     ) -> _Reduce3D[A, B, C, np.dtype[Any]]: ...
     @overload
     def __get__(
-        self, obj: StaticArray[_SomeShape, Any], owner: Any = ..., /
+        self, obj: StaticArray[_WithBatch, Any], owner: Any = ..., /
     ) -> _ReduceUnknown[np.dtype[Any]]: ...
 
 # ── Transposing ───────────────────────────────────────────────────────────────
@@ -634,7 +634,7 @@ class _Transposed:
     ) -> TypedArray[tuple[C, B, A], D]: ...
     @overload
     def __get__[D: np.dtype](
-        self, obj: StaticArray[_SomeShape, D], owner: Any = ..., /
+        self, obj: StaticArray[_WithBatch, D], owner: Any = ..., /
     ) -> TypedArray[_SomeShape, D]: ...
 
 class _MatrixTransposed:
@@ -656,7 +656,7 @@ class _MatrixTransposed:
     ) -> TypedArray[tuple[A, C, B], D]: ...
     @overload
     def __get__[D: np.dtype](
-        self, obj: StaticArray[_SomeShape, D], owner: Any = ..., /
+        self, obj: StaticArray[_WithBatch, D], owner: Any = ..., /
     ) -> TypedArray[_SomeShape, D]: ...
 
 # ── Operators ─────────────────────────────────────────────────────────────────
@@ -695,13 +695,13 @@ class _ArithmeticRules(Generic[_ShapeT_co, _DType]):
         self, other: TypedArray[tuple[()], Any], /
     ) -> TypedArray[_ShapeT_co, Any]: ...
     @overload
-    def __call__[S: _SomeShape, T: np.number](
+    def __call__[S: _WithBatch, T: np.number](
         self: _ArithmeticRules[tuple[()], np.dtype[T]],
         other: TypedArray[S, np.dtype[T]],
         /,
     ) -> TypedArray[S, np.dtype[T]]: ...
     @overload
-    def __call__[S: _SomeShape](
+    def __call__[S: _WithBatch](
         self: _ArithmeticRules[tuple[()], Any], other: TypedArray[S, Any], /
     ) -> TypedArray[S, Any]: ...
     @overload
@@ -780,13 +780,13 @@ class _DivisionRules(Generic[_ShapeT_co, _DType]):
         self, other: TypedArray[tuple[()], Any], /
     ) -> TypedArray[_ShapeT_co, Any]: ...
     @overload
-    def __call__[S: _SomeShape, T: np.inexact](
+    def __call__[S: _WithBatch, T: np.inexact](
         self: _DivisionRules[tuple[()], np.dtype[T]],
         other: TypedArray[S, np.dtype[T]],
         /,
     ) -> TypedArray[S, np.dtype[T]]: ...
     @overload
-    def __call__[S: _SomeShape](
+    def __call__[S: _WithBatch](
         self: _DivisionRules[tuple[()], Any], other: TypedArray[S, Any], /
     ) -> TypedArray[S, Any]: ...
     @overload
@@ -857,7 +857,7 @@ class _ComparisonRules(Generic[_ShapeT_co]):
         self, other: TypedArray[tuple[()], Any], /
     ) -> TypedArray[_ShapeT_co, np.dtype[np.bool]]: ...
     @overload
-    def __call__[S: _SomeShape](
+    def __call__[S: _WithBatch](
         self: _ComparisonRules[tuple[()]], other: TypedArray[S, Any], /
     ) -> TypedArray[S, np.dtype[np.bool]]: ...
     @overload
@@ -914,11 +914,11 @@ class _BitwiseRules(Generic[_ShapeT_co, _DType]):
         self, other: TypedArray[tuple[()], Any], /
     ) -> TypedArray[_ShapeT_co, Any]: ...
     @overload
-    def __call__[S: _SomeShape, D: np.dtype](
+    def __call__[S: _WithBatch, D: np.dtype](
         self: _BitwiseRules[tuple[()], D], other: TypedArray[S, D], /
     ) -> TypedArray[S, D]: ...
     @overload
-    def __call__[S: _SomeShape](
+    def __call__[S: _WithBatch](
         self: _BitwiseRules[tuple[()], Any], other: TypedArray[S, Any], /
     ) -> TypedArray[S, Any]: ...
     @overload

@@ -136,6 +136,8 @@ For classes that extend `Generic` and not `RuntimeGeneric`, this means:
 
 A copy of an instance has the size that this was made with, but not one that a method has set.
 
+A class that gives its parent more than `*Batch`, as in `class Child(Parent[Literal[2], *Batch])`, keeps the sizes of its own methods apart from those of the parent.
+
 ### Dataclasses
 
 `dataclasses.replace(pair, right="a")` makes a new object without type arguments, also if `pair` was made by `Pair[int](...)`.
@@ -150,6 +152,7 @@ It checks what a function is given and returns, but not:
 - The items of iterators and generators, as looking at them would use them up.
 - The result of a function whose decorator returns something else, such as `@contextmanager`.
 - Sizes in a tuple of varying length, as in `tuple[Vector[N], *tuple[int, ...]]`.
+  So `shape: tuple[*Batch, N]` takes any numbers.
 - Whether an `int` is the size in `Add[N, Literal[1]]` or `AtMost[Literal[3]]`.
   A parameter with such an annotation takes any `int`.
 - `Self`, `P.args` and `P.kwargs`.
@@ -189,6 +192,14 @@ Functions such as `np.exp` have those of NumPy, which don't keep the shape.
 The rules for operations are tested with Mypy, Pyright, basedpyright, ty, Pyrefly and zuban, which agree on them.
 They may still word a type or an error differently.
 Pycroscope can't follow them yet.
+
+For [`*Batch`](arrays.md#any-number-of-dimensions):
+
+- ty reports an error for `@enforce_types` on a function with a `TypeVarTuple`.
+- Pyrefly doesn't take `*Batch` as the argument of an alias, as in `Images[*Batch, N]`.
+  Write the shape in full, as in `TypedNDArray[tuple[*Batch, N]]`.
+- A `TypeVarTuple` can't be limited to integers.
+  So type checkers no longer report a shape such as `tuple[str]`, which raises a `TypeError` at runtime.
 
 ## How it is built
 

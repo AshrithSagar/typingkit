@@ -37,6 +37,7 @@ from typingkit.core._binding import (
     Checked,
     outside_constructors,
 )
+from typingkit.core._dims import Size, sizes_by_argument
 from typingkit.core._enforce import AnnotationError, _find_sizes, _how_to_define
 from typingkit.core._parsed import has_sizes
 from typingkit.core._plain import Scope, by_name
@@ -135,7 +136,7 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
         finally:
             _is_inside.reset(token)
 
-    def _bind(self, read: "_Read") -> Mapping[TypeVar, int]:
+    def _bind(self, read: "_Read") -> Mapping[Any, Size]:
         """Check the sizes in all fields, also those inside of others. Returns them."""
         call = self._new_call()
         for name, checked, _, _, _ in read.fields:
@@ -210,14 +211,14 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
     @override
     def __runtime_generic_sizes__(
         self, alias: GenericAlias
-    ) -> Iterable[tuple[Any, int]]:
+    ) -> Iterable[tuple[Any, Size]]:
         cls = cast(Any, type(self))
         if not has_sizes(cls):
             return
         sizes = self._bind(_read_fields(cls))
         for typevar, annotation in mapping_from_alias(alias, cls).items():
             if typevar in sizes:
-                yield annotation, sizes[typevar]
+                yield from sizes_by_argument(annotation, sizes[typevar])
 
 
 type _IsSet = Callable[[Any, str], bool]

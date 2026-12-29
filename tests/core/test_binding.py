@@ -24,6 +24,7 @@ from typingkit.core import (
     TypedDataclass,
     _parsed,
 )
+from typingkit.core._dims import Repeated
 from typingkit.core._parsed import _parse
 from typingkit.numpy import DimensionError, TypedNDArray, enforce_types
 from typingkit.numpy._typed import context
@@ -74,7 +75,7 @@ class Triple(SizedList[Literal[3], T]): ...
         (Swap[M, N], (M, N)),  # type: ignore[valid-type]
         (Ping[M, N], (M, N)),  # type: ignore[valid-type]
         (A[tuple[M, Add[Literal[1], Literal[2]]]], (M, 3)),  # type: ignore[valid-type]
-        (np.ndarray[tuple[N, ...]], (N, ...)),  # type: ignore[valid-type]
+        (np.ndarray[tuple[N, ...]], (Repeated(N),)),  # type: ignore[valid-type]
     ],
     ids=str,
 )

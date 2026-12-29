@@ -29,6 +29,7 @@ from typing_extensions import TypeVar
 
 from typingkit._compat import is_union_origin
 from typingkit.core._dimexpr import computed_constraint, is_computed
+from typingkit.core._dims import Found, Size, is_variable
 from typingkit.core._instances import keys_of_class, sizes_of_instance
 from typingkit.core._matching import (
     _COLLECTION_TYPES,
@@ -44,13 +45,15 @@ from typingkit.core._plain import (
     unwrap_quoted,
 )
 from typingkit.core._sizes import (
+    SizeConstraint,
     SizesOfBase,
     class_sizes,
+    describe_sizes,
+    is_size_allowed,
     method_sizes,
     sizes_of_class,
 )
 from typingkit.core._validators import (
-    LengthConstraint,
     LengthError,
     SizeError,
     describe_lengths,
@@ -107,7 +110,7 @@ class _Size(Parsed):
         return _is_number(value)
 
     @override
-    def check(self, value: Any) -> Iterable[tuple[Any, int, int | None]]:
+    def check(self, value: Any) -> Iterable[Found]:
         return ((self.annotation, as_int(value), None),) if _is_number(value) else ()
 
 
@@ -355,7 +358,7 @@ class _Look(NamedTuple):
 
     fits: bool
     """False if something is of another type, which checking it ignores."""
-    sizes: dict[TypeVar, int] = {}
+    sizes: dict[Any, Size] = {}
     computed: tuple[tuple[Any, int], ...] = ()
     """The sizes that depend on TypeVars without one in ``sizes``."""
 
@@ -374,20 +377,20 @@ def _look_at_parsed(value: Any, checked: Checked, parsed: Parsed) -> _Look | Non
         return _IGNORED
     if isinstance(parsed, _Size) and not parsed.in_signature:
         return _FITS
-    sizes, computed = dict[TypeVar, int](), list[tuple[Any, int]]()
+    sizes, computed = dict[Any, Size](), list[tuple[Any, int]]()
     for dim, size, _ in found:
-        if isinstance(dim, TypeVar):
+        if is_variable(dim):
             if sizes.setdefault(dim, size) != size:
                 return None
         elif is_computed(dim):
-            computed.append((dim, size))
+            computed.append((dim, cast(int, size)))
     look = _Look(True, sizes, tuple(computed))
     return _joined([look]) if computed else look
 
 
 def _joined(looks: Iterable[_Look | None]) -> _Look | None:
     """What a value is, given what is in it. None if the sizes don't fit together."""
-    fits, sizes, computed = True, dict[TypeVar, int](), dict[tuple[Any, int], None]()
+    fits, sizes, computed = True, dict[Any, Size](), dict[tuple[Any, int], None]()
     for look in looks:
         if look is None:
             return None
@@ -443,21 +446,21 @@ class Call:
         keys = keys_of_class(cls, defined_in)
         self.class_typevars: Container[Any] = keys
         # What the instance keeps, and the same by those TypeVars
-        self.instance_sizes: dict[Any, int] = {}
+        self.instance_sizes: dict[Any, Size] = {}
         # What it may be, for sizes that aren't known yet
-        self.keys: Mapping[TypeVar, Any] = keys
-        self.limits: Mapping[Any, LengthConstraint] = {}
+        self.keys: Mapping[Any, Any] = keys
+        self.limits: Mapping[Any, SizeConstraint] = {}
         self.lock: RLock | None = None
         if keys:
             known = sizes_of_instance(owner)
             self.instance_sizes, self.lock = known.sizes, known.lock
             self.limits = known.limits
-        self.class_context: MutableMapping[TypeVar, int] = (
+        self.class_context: MutableMapping[Any, Size] = (
             self.instance_sizes
             if keys is sizes_of_class(cls).keys[cls]
             else SizesOfBase(self.instance_sizes, keys)
         )
-        self.method_context: dict[TypeVar, int] = {}
+        self.method_context: dict[Any, Size] = {}
         # Sizes to check when every TypeVar is bound: where they are, the index of the
         # dimension, the annotated size, the actual one, and the error to raise
         self.computed: list[tuple[str, int | None, Any, int, type[Exception]]] = []
@@ -585,7 +588,7 @@ class Call:
 
     def _check_parsed(self, value: Any, parsed: Parsed, where: str) -> None:
         """Check ``value`` by itself, then its sizes against those of the call."""
-        shape = parsed.shape_if_right(value)
+        shape: Any = parsed.shape_if_right(value)
         if shape is not None and not self.limits:
             for position, dim in parsed.typevars:
                 context = (
@@ -604,7 +607,7 @@ class Call:
             error.add_note(f"In {self.func_name}(...), {where}")
             raise
         for dim, size, index in sizes:
-            if isinstance(dim, TypeVar):
+            if is_variable(dim):
                 # Bind it to the size, or compare that to the size it has already
                 is_class_level = dim in self.class_typevars
                 if is_class_level and self.limits:
@@ -619,7 +622,9 @@ class Call:
                         + f"expected {expected} ({level}-level binding), got {size}"
                     )
             elif is_computed(dim):
-                self.computed.append((where, index, dim, size, parsed.size_error))
+                self.computed.append(
+                    (where, index, dim, cast(int, size), parsed.size_error)
+                )
 
     def look(self, value: Any, checked: Checked) -> _Look | None:
         """
@@ -683,18 +688,18 @@ class Call:
         return max(refusing, key=lambda m: m.parsed is not None) if refusing else None
 
     def check_limits(
-        self, typevar: Any, size: int, where: str, error: type[Exception]
+        self, typevar: Any, size: Size, where: str, error: type[Exception]
     ) -> None:
         """Compare ``size`` to those that the instance may have, if it has none yet."""
         allowed = self.limits.get(self.keys[typevar])
         if (
             allowed is not None
             and typevar not in self.class_context
-            and not is_length_allowed(size, allowed)
+            and not is_size_allowed(size, allowed)
         ):
             raise error(
                 f"In {self.func_name}(...), {where} [{typevar}] "
-                + f"expected {describe_lengths(allowed)}, got {size}"
+                + f"expected {describe_sizes(allowed)}, got {size}"
             )
 
     def check_computed(self) -> None:
