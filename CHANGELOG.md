@@ -3,7 +3,7 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
-## Unreleased
+## 0.5.3
 
 - **Breaking:** methods with `enforce_types` that a class inherits keep the sizes of the instance.
   With `class Child(Parent[K])`, sizes that `Parent` calls `N` were forgotten after each call.
