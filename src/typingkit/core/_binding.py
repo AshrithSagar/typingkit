@@ -524,12 +524,12 @@ def _get_instance_class_context(
 
 def with_checks(
     func: Callable[P, R],
-    read: Callable[[Callable[..., Any]], Function] = Function,
+    read: Callable[[Callable[..., Any], tuple[Any, ...]], Function] | None = None,
     call_type: type[Call] = Call,
 ) -> Callable[P, R]:
     """
-    Wrap ``func``, so that calls are checked by what ``read`` makes of it, each with a
-    ``call_type``. Nothing is checked while ``RuntimeOptions`` has ``validate=False``.
+    Wrap ``func``, so that calls are checked by what ``read`` makes of it and the
+    arguments of the first call, each with a ``call_type``. Nothing is checked while ``RuntimeOptions`` has ``validate=False``.
     """
 
     checks: Function | None = None
@@ -539,7 +539,7 @@ def with_checks(
         # Read on the first call, as annotations may refer to names defined later
         nonlocal checks
         if checks is None:
-            checks = read(func)
+            checks = Function(func) if read is None else read(func, args)
         call = call_type(checks.name, args[0] if checks.is_method and args else None)
         call.run(checks.check_arguments, call, args, kwargs)
         return call, checks

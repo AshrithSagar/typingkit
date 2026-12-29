@@ -309,10 +309,15 @@ def unwrap_annotation(tp: Any) -> Any:
 
 
 def read_annotations(
-    obj: Any, *, resolve: bool = True, include_extras: bool = False
+    obj: Any,
+    *,
+    resolve: bool = True,
+    include_extras: bool = False,
+    names: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     The annotations of a class or function. With ``resolve``, as ``get_type_hints`` does.
+    ``names`` are for those that are strings, before the names of the module.
 
     Python may only evaluate them here, and keeps the result. So this must not happen while
     an object is made, as ``X[T]`` would then have the type argument of that one for ``T``.
@@ -320,7 +325,9 @@ def read_annotations(
     token = _runtime_typevar_ctx.set({})
     try:
         if resolve:
-            return get_type_hints(obj, include_extras=include_extras)
+            return get_type_hints(
+                obj, localns=names or None, include_extras=include_extras
+            )
         return getattr(obj, "__annotations__", {})
     finally:
         _runtime_typevar_ctx.reset(token)

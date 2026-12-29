@@ -1364,7 +1364,7 @@ class TestReading:
         for _ in range(2):
             with pytest.raises(NameError, match="Missing") as info:
                 namespace["f"](1)
-            assert info.value.__notes__ == ["In the annotations of f(...)"]
+            assert info.value.__notes__[0] == "In the annotations of f(...)"
         namespace["Missing"] = int
         namespace["f"](1)
         with pytest.raises(AnnotationError):
@@ -1422,7 +1422,7 @@ class TestReading:
         exec(declared, names)
         with pytest.raises(NameError, match="Missing") as info:
             enforce_types(names["f"])([1])
-        assert info.value.__notes__ == ["In the annotations of f(...)"]
+        assert info.value.__notes__[0] == "In the annotations of f(...)"
 
     @pytest.mark.parametrize("annotation", ["A", "A | None", "list[A]"])
     @pytest.mark.parametrize("declared", ["A[X: 'Foo'] = X", "A[Y: 'Foo', X: 'Y'] = X"])

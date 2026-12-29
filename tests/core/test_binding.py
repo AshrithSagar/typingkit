@@ -175,7 +175,7 @@ class NoNegatives(Function):
 
 
 def with_no_negatives(func: Any) -> Any:
-    return with_checks(func, NoNegatives)
+    return with_checks(func, lambda func, _: NoNegatives(func))
 
 
 class Model(RuntimeGeneric[N]):

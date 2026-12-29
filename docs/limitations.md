@@ -102,19 +102,28 @@ In the annotations of a function with `@enforce_types`, quotes are fine.
 
 `enforce_types` reads the annotations on the first call.
 It raises a `NameError` if one of them isn't there, such as a class that is imported under `if TYPE_CHECKING`.
+Import it outside of that, or with a `lazy import` on Python 3.15 or later.
 In a `TypedDict`, such a name turns off the checks of its keys and values instead.
 
-With `from __future__ import annotations`, or an annotation in quotes, the type parameters of the class around a method can't be found either:
+Annotations in quotes, and all of them with `from __future__ import annotations`, can use the same names as others: those of the module, of the functions and classes around the function, and the type parameters of those classes.
+One thing is missing: a name that is defined later in a function, if that has returned before the first call.
 
 ```python
-class Model[T: int]:
+def make():
     @enforce_types
-    def fit(self, x: "TypedNDArray[tuple[T]]") -> None: ...
+    def func(x: "Later") -> None: ...
 
-Model().fit(np.ones(3))  # Raises: NameError
+    class Later: ...
+
+    return func
+
+make()(1)  # Raises: NameError
 ```
 
-Leave out the import and the quotes, or use a `TypeVar`.
+Define it before the function, or leave out the quotes on Python 3.14 or later.
+A class can always be used in its own methods.
+
+Quotes inside a `type` alias, or in the bound of a `TypeVar`, can only use the names of the module.
 
 ### What `enforce_types` doesn't check
 

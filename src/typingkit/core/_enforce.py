@@ -9,6 +9,7 @@ types and binds their sizes, and a checker from ``typingkit.checkers`` checks th
 # pyright: reportPrivateUsage = false
 
 import inspect
+import sys
 from collections import deque
 from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
@@ -54,6 +55,7 @@ from typingkit.core._matching import (
     _MAPPING_TYPES,
     DEFAULT_MATCHER,
 )
+from typingkit.core._names import NamesAround
 from typingkit.core._plain import (
     PlainTypes,
     Scope,
@@ -587,6 +589,7 @@ class _Types(Function):
 
     __slots__: tuple[str, ...] = (
         "func",
+        "names",
         "own_signature",
         "expected",
         "var_args",
@@ -602,9 +605,11 @@ class _Types(Function):
         func: Callable[..., Any],
         checker: Checker | str | None,
         rules: Rules | None,
+        names: dict[str, Any] | None = None,
     ) -> None:
         self.func: Callable[..., Any] = func
-        self.own_signature: inspect.Signature | None = _own_signature(func)
+        # Those around it, for annotations that are strings
+        self.names: dict[str, Any] = names or {}
         # What the checker gets, and what to call it in errors, by name
         self.expected: dict[str, tuple[Any, str]] = {}
         # The names of *args and **kwargs, if annotated, and which of those annotations
@@ -614,6 +619,8 @@ class _Types(Function):
         self.packed: set[str] = set()
         self.packed_args: Checked | None = None
         super().__init__(func)
+        # After that, which says more if a name in an annotation is missing
+        self.own_signature: inspect.Signature | None = _own_signature(func)
         backend = backend_for(func, checker, rules)
         self.check: Checker | None = None
         self.refusals: tuple[type[Exception], ...] = ()
@@ -630,10 +637,12 @@ class _Types(Function):
                 return name, self._read_hints(func, defined)
         except NameError as error:
             error.add_note(f"In the annotations of {name}(...)")
+            if error.name:
+                error.add_note(_how_to_define(error.name))
             raise
 
     def _read_hints(self, func: Any, defined: Any) -> dict[str, Checked]:
-        hints = read_annotations(defined, include_extras=True)
+        hints = read_annotations(defined, include_extras=True, names=self.names)
         if any(is_kind(func) != is_kind(defined) for is_kind in _KINDS):
             # Says what is awaited or yielded, which a wrapper such as contextmanager
             # returns in another way
@@ -641,7 +650,7 @@ class _Types(Function):
 
         annotations = _Annotations(
             Scope(
-                getattr(defined, "__globals__", {}),
+                {**getattr(defined, "__globals__", {}), **self.names},
                 by_name(getattr(defined, "__type_params__", ())),
             )
         )
@@ -737,6 +746,15 @@ class _Types(Function):
             raise AnnotationError(f"In {self.name}(...), {where}: {reason}") from error
 
 
+def _how_to_define(name: str) -> str:
+    """What to do about a name in an annotation that isn't defined."""
+    lazily = ", or with a lazy import" if sys.version_info >= (3, 15) else ""
+    return (
+        f"{name!r} has to exist when the function is first called. If it is imported"
+        + f" under `if TYPE_CHECKING`, import it outside of that{lazily}"
+    )
+
+
 def _own_signature(func: Any) -> inspect.Signature | None:
     """The arguments that ``func`` takes, not those of a function that it wraps."""
     if hasattr(func, "__signature__"):
@@ -813,8 +831,7 @@ def enforce_types(
     ``checker`` is ``"builtin"``, ``"beartype"``, ``"typeguard"``, a function that takes
     a value and a type, its name as ``"package.module:function"``, or None to check only
     typingkit's own types. ``rules`` say what the checker accepts. What isn't given comes
-    from ``typingkit.checkers.configure``, or from
-    ``typingkit.toml`` or ``pyproject.toml``.
+    from ``typingkit.checkers.configure``, ``typingkit.toml`` or ``pyproject.toml``.
     """
 
     def decorate(func: Callable[P, R], /) -> Callable[P, R]:
@@ -833,6 +850,11 @@ def enforce_types(
                 + " Did you mean enforce_types(checker=...)?"
             )
         check_arguments(checker, rules)
-        return with_checks(func, lambda f: _Types(f, checker, rules), _TypesCall)
+        names = NamesAround(defined_function(func))
+
+        def read(func: Callable[..., Any], args: tuple[Any, ...]) -> _Types:
+            return _Types(func, checker, rules, names.get(args))
+
+        return with_checks(func, read, _TypesCall)
 
     return decorate if func is UNSET else decorate(func)

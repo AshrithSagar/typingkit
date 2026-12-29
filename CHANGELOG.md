@@ -3,6 +3,12 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
+## Unreleased
+
+- Fix `enforce_types` for annotations in quotes, or with `from __future__ import annotations`, that use the type parameters of a class or names inside of a function.
+  They raised a `NameError`, or meant something else of the same name in the module.
+- The error for a name in an annotation that doesn't exist says what to do about it, such as for imports under `if TYPE_CHECKING`.
+
 ## 0.5.1
 
 - **Breaking:** a container whose item type isn't a type raises a `TypeError`, such as `SizedList[int, "int"]` or `SizedList[int, 3]`.
