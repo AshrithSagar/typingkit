@@ -82,6 +82,11 @@ else:
         _array_type_: Any = jax.Array
 
         @classmethod
+        def _is_array_class(cls, tp: type) -> bool:
+            # Not those that JAX traces with, for which it depends on the object
+            return tp.__module__.startswith("jaxlib.") and issubclass(tp, jax.Array)
+
+        @classmethod
         def _numpy_dtype(cls, array: Any) -> Any:
             dtype = array.dtype
             if dtype.isbuiltin == 1:

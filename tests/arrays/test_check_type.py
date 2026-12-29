@@ -265,6 +265,19 @@ def test_number_for_the_instance() -> None:
             other.number(3, ones(4))
 
 
+def test_number_before_the_result() -> None:
+    class Owner(RuntimeGeneric[*Batch, N]):
+        @enforce_types
+        def f(self, n: Any, result: Any) -> A[tuple[*Batch, N]]:
+            check(n, N)
+            return result
+
+    for _ in range(TIMES):
+        Owner().f(3, ones(2, 3))
+        with pytest.raises(DimensionError):
+            Owner().f(3, ones(2, 4))
+
+
 def helper(x: Any) -> Any:
     return check(x, A[tuple[N]])
 
@@ -448,6 +461,21 @@ def test_containers() -> None:
             f(SizedList([1, 2]), SizedList(["a"]))
         with pytest.raises((core.ItemError, AnnotationError)):
             f(SizedList([1, 2]), ["a", 1])
+
+
+def test_is_quick(monkeypatch: pytest.MonkeyPatch) -> None:
+    vector = A[tuple[N]]
+
+    @enforce_types
+    def f(x: A[tuple[N]], y: Any) -> Any:
+        return check(y, vector), check(3, int), fits(y, A[tuple[N]] | A[tuple[M, N]])
+
+    for _ in range(TIMES):
+        f(ones(3), ones(3))
+        check(ones(3), vector)
+    monkeypatch.setattr("typingkit.core._check_type.Call", None)  # Not needed anymore
+    f(ones(3), ones(3))
+    check(ones(4), vector)
 
 
 def test_types_made_each_time() -> None:

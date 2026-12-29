@@ -70,6 +70,22 @@ def test_checks_inside_functions() -> None:
             f(torch.zeros(3), torch.zeros((3, 4)), torch.zeros(5))
 
 
+def test_is_quick(monkeypatch: pytest.MonkeyPatch) -> None:
+    @enforce_types
+    def f(
+        x: T[tuple[N]] | T[tuple[M, N]] | float,
+        y: T[tuple[Add[N, Literal[1]]]],  # type: ignore[valid-type]
+    ) -> T[tuple[Add[N, Literal[1]]]]:  # type: ignore[valid-type]
+        return y
+
+    for _ in range(20):
+        f(torch.zeros(3), torch.zeros(4))
+    # From here on, only code that was written for it runs
+    monkeypatch.setattr("typingkit.core._enforce.Call", None)
+    f(torch.zeros(3), torch.zeros(4))
+    f(torch.zeros((2, 3)), torch.zeros(4))
+
+
 def test_batch_dimensions() -> None:
     @enforce_types
     def total[*Batch, D: int](

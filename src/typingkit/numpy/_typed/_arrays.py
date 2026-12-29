@@ -20,6 +20,7 @@ import numpy as np
 from typing_extensions import TypeVar
 
 from typingkit.core._dims import Size, match_dims
+from typingkit.core._matching import has_own_instances
 from typingkit.core.generics import (
     RuntimeGeneric,
     _RuntimeGenericAlias,
@@ -98,6 +99,12 @@ class ArrayCheck(  # type: ignore[type-var]
     def _numpy_dtype(cls, array: Any) -> Any:
         """The dtype of ``array``, as NumPy has it."""
         return array.dtype
+
+    @classmethod
+    def _is_array_class(cls, tp: type) -> bool:
+        """Whether every object of the class ``tp`` is such an array, for sure."""
+        array: Any = cls._array_type_
+        return has_own_instances(array) and issubclass(tp, array)
 
     @override
     @classmethod

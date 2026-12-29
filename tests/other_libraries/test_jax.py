@@ -24,7 +24,7 @@ from typingkit.jax import (  # noqa: E402
     TypedArray,
     enforce_types,
 )
-from typingkit.numpy.dims import Broadcast  # noqa: E402
+from typingkit.numpy.dims import Add, Broadcast  # noqa: E402
 
 M = TypeVar("M", bound=int, default=int)
 N = TypeVar("N", bound=int, default=int)
@@ -67,6 +67,22 @@ def test_checks_inside_functions() -> None:
             f(jnp.zeros(3), jnp.zeros((2, 4)), jnp.zeros(4))
         with pytest.raises(DimensionError):
             f(jnp.zeros(3), jnp.zeros((3, 4)), jnp.zeros(5))
+
+
+def test_is_quick(monkeypatch: pytest.MonkeyPatch) -> None:
+    @enforce_types
+    def f(
+        x: A[tuple[N]] | A[tuple[M, N]] | float,
+        y: A[tuple[Add[N, Literal[1]]]],  # type: ignore[valid-type]
+    ) -> A[tuple[Add[N, Literal[1]]]]:  # type: ignore[valid-type]
+        return y
+
+    for _ in range(20):
+        f(jnp.zeros(3), jnp.zeros(4))
+    # From here on, only code that was written for it runs
+    monkeypatch.setattr("typingkit.core._enforce.Call", None)
+    f(jnp.zeros(3), jnp.zeros(4))
+    f(jnp.zeros((2, 3)), jnp.zeros(4))
 
 
 def test_batch_dimensions() -> None:

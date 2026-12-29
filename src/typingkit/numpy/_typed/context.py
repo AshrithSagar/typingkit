@@ -12,7 +12,7 @@ from typing import Any, ClassVar, cast, get_args, get_origin, override
 
 import numpy as np
 
-from typingkit.core._dimexpr import DimExpr, _resolve_dim
+from typingkit.core._dimexpr import DimExpr, _resolve_dim, is_computed
 from typingkit.core._dims import Found, exact_dims, map_dims, quick_dims
 from typingkit.core._options import RuntimeOptions
 from typingkit.core._parsed import Parsed, QuickShape, register_reader
@@ -97,13 +97,17 @@ class _Array(Parsed):
 
     @override
     def quick_shape(self) -> QuickShape | None:
-        shape = ShapeSpec(exact_dims(self.shape.dims))
-        if not shape.is_simple or shape.computed or not self.is_certain:
+        # What is computed is checked apart
+        flat = exact_dims(self.shape.dims)
+        others = tuple(Any if is_computed(dim) else dim for dim in flat)
+        if not ShapeSpec(others).is_simple or not self.is_certain:
             return None
         if self.has_options and not self._checks_everything():
             return None
-        types = None if self.is_array_check else _ARRAYS
-        return QuickShape(types, self.dtype, quick_dims(self.shape.dims))
+        dims = quick_dims(self.shape.dims)
+        if self.is_array_check:
+            return QuickShape(None, self.dtype, dims, self.origin._is_array_class)
+        return QuickShape(_ARRAYS, self.dtype, dims)
 
     @override
     def shape_if_right(self, value: Any) -> tuple[int, ...] | None:

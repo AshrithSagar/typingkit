@@ -15,12 +15,16 @@ right about what it accepts, but may leave out whatever is rare or complicated.
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping
 from functools import lru_cache
-from types import CodeType
+from types import CodeType, UnionType
 from typing import Any, Literal, TypeVarTuple, cast, get_args, get_origin
 
+from typing_extensions import TypeVar
+
 import typingkit.core._options as _options
+from typingkit._compat import subscript_origin
 from typingkit.checkers._backends import Known
 from typingkit.core._binding import Checked, _Size
+from typingkit.core._dimexpr import computed_constraint, is_computed
 from typingkit.core._dims import (
     Broadcasting,
     Repeated,
@@ -32,7 +36,7 @@ from typingkit.core._dims import (
 )
 from typingkit.core._instances import known_sizes
 from typingkit.core._matching import _MAPPING_TYPES, DEFAULT_MATCHER
-from typingkit.core._parsed import QuickContainer
+from typingkit.core._parsed import QuickContainer, QuickShape
 from typingkit.core._running import Running, running
 from typingkit.core._sizes import class_sizes, method_sizes, only_size
 from typingkit.core._validators import is_length_allowed
@@ -77,6 +81,51 @@ class Accepted:
         return is_accepted
 
 
+class Computed:
+    """The sizes of a dimension that is computed, such as ``Add[N, Literal[1]]``."""
+
+    __slots__: tuple[str, ...] = ("dim", "variables", "known")
+    _MOST: int = 1024
+
+    def __init__(self, dim: Any) -> None:
+        self.dim: Any = dim
+        self.variables: tuple[Any, ...] = dim.__parameters__
+        # By those of its TypeVars: a tuple if it has several. Only if it can be one
+        self.known: dict[Any, int] = {}
+
+    def allows(self, sizes: Any, size: int) -> bool:
+        """Whether it can be ``size``, given ``sizes``. Remembers that."""
+        several = sizes if len(self.variables) > 1 else (sizes,)
+        if None in several:
+            return False
+        try:
+            allowed = computed_constraint(self.dim, dict(zip(self.variables, several)))
+        except Exception:  # Such as for a Log that isn't an integer
+            return False
+        only = only_size(allowed)
+        if isinstance(only, int):
+            if len(self.known) >= self._MOST:
+                self.known.clear()
+            self.known[sizes] = only
+        return allowed is None or is_length_allowed(size, allowed)
+
+
+def _union(types: Iterable[Any]) -> Any:
+    return subscript_origin(UnionType, tuple(types))
+
+
+def _is_other_class(tp: Any, arrays: Iterable[Any]) -> bool:
+    """Whether ``tp`` is an ordinary class that none of ``arrays`` is a kind of."""
+    try:
+        return isinstance(tp, type) and not any(issubclass(a, tp) for a in arrays)
+    except TypeError:  # Such as for some protocols
+        return False
+
+
+def _can_be_computed(dim: Any) -> bool:
+    return is_computed(dim) and all(isinstance(v, TypeVar) for v in dim.__parameters__)
+
+
 class _Code:
     """
     Code that is being written. It has no text from outside in it, apart from the names of
@@ -96,6 +145,9 @@ class _Code:
         # Those that have to be broadcast to that of a TypeVar, once this has one: the
         # variable, and whether it always has a size
         self.broadcast: dict[Any, list[tuple[str, bool]]] = {}
+        # Those that are computed from others: the variable, what the annotation says, and
+        # whether it always has a size
+        self.computed: list[tuple[str, Any, bool]] = []
         # Variables that are None at first
         self.initial: list[str] = []
         self._count: int = 0
@@ -142,7 +194,7 @@ class _Code:
         """
         Write a check of the variable ``name``, which does ``refuse`` unless it is right.
         ``is_certain`` says whether that always runs, and ``depth`` how many containers it
-        is in. False if it can't be written. ``check_broadcast`` has to come after all.
+        is in. False if it can't be written. ``check_others`` has to come after all.
         """
         if checked is None or not checked.is_checkable:
             if known is not None:
@@ -154,7 +206,7 @@ class _Code:
             checked.read()
         parsed = checked.parsed
         if checked.union is not None:
-            return False
+            return self._check_union(indent, name, checked, refuse, depth)
         if parsed is None:
             return self._check_contents(indent, name, checked, refuse, depth)
         container = parsed.quick_container()
@@ -164,6 +216,8 @@ class _Code:
             and container is None
             and not (isinstance(parsed, _Size) and parsed.in_signature)
         ):
+            return False
+        if shape is not None and not self._knows_dims(shape.dims, depth):
             return False
         if DEFAULT_MATCHER.fits(None, checked.plain):
             self.add(indent, f"if {name} is not None:")
@@ -176,13 +230,34 @@ class _Code:
             self.add(indent, f"if type({name}) is not int: {refuse}")
             self._bind(indent, parsed.annotation, name, refuse, is_certain)
             return True
+        self.add(indent, f"if not ({self._is_array(name, shape)}): {refuse}")
+        self._check_array(indent, name, shape, refuse, is_certain, depth)
+        return True
+
+    def _is_array(self, name: str, shape: QuickShape) -> str:
+        """An expression for whether it is an array of that library, for sure."""
         if shape.types is not None:
-            types = self.given(shape.types)
-            self.add(indent, f"if type({name}) not in {types}: {refuse}")
-        elif self.fits is None:
-            return False
-        else:
-            self._check_by_type(indent, name, checked.plain, refuse)
+            return f"type({name}) in {self.given(shape.types)}"
+        is_one = shape.is_one
+        assert is_one is not None
+        accepted = Accepted(lambda tp, _: is_one(tp), None)
+        types, add = self.given(accepted.types), self.given(accepted.add)
+        return f"type({name}) in {types} or {add}(type({name}))"
+
+    def _knows_dims(self, dims: tuple[Any, ...], depth: int) -> bool:
+        # The items of a container are many, so what is computed for each isn't kept
+        return all(_can_be_computed(d) and not depth for d in dims if is_computed(d))
+
+    def _check_array(
+        self,
+        indent: int,
+        name: str,
+        shape: QuickShape,
+        refuse: str,
+        is_certain: bool,
+        depth: int,
+    ) -> None:
+        """Check the dtype and shape of what is known to be an array."""
         if shape.dtype is not None:
             dtype = self.given(shape.dtype)
             self.add(
@@ -193,6 +268,63 @@ class _Code:
         # The items of a container are many, so aren't kept to broadcast them
         dims = exact_dims(shape.dims) if depth else shape.dims
         self._check_shape(indent, name, dims, refuse, is_certain)
+
+    def _check_union(
+        self, indent: int, name: str, checked: Checked, refuse: str, depth: int
+    ) -> bool:
+        """
+        Check a union of arrays with different numbers of dimensions, so that at most one
+        of them can be meant. Also with ordinary classes in it, as in ``Vector[N] | float``.
+        """
+        shapes = dict[int, QuickShape]()
+        members = checked.union or ()
+        for member in members:
+            if not member.is_read:
+                member.read()
+            parsed = member.parsed
+            shape = None if parsed is None else parsed.quick_shape()
+            if (
+                shape is None
+                or len(shape.dims) in shapes
+                or any(map(is_variadic, shape.dims))
+                or any(
+                    isinstance(dim, Broadcasting) and is_variadic(dim.variable)
+                    for dim in shape.dims
+                )
+                or not self._knows_dims(shape.dims, depth)
+            ):
+                return False
+            shapes[len(shape.dims)] = shape
+        others = checked.others
+        if not shapes or checked.others_of_items:
+            return False
+        first = next(iter(shapes.values()))
+        if any(
+            (s.types, s.is_one) != (first.types, first.is_one) for s in shapes.values()
+        ):
+            return False  # Of several libraries
+        arrays = first.types or [member.plain for member in members]
+        if others and (
+            self.fits is None or not all(_is_other_class(tp, arrays) for tp in others)
+        ):
+            return False
+        if DEFAULT_MATCHER.fits(None, checked.plain):
+            self.add(indent, f"if {name} is not None:")
+            indent += 1
+        is_array = self._is_array(name, first)
+        self.add(indent, f"if {is_array}:", f"    rank = len({name}.shape)")
+        for rank, shape in shapes.items():
+            self.add(indent + 1, f"if rank == {rank}:")
+            self._check_array(indent + 2, name, shape, refuse, False, depth)
+            self.add(indent + 2, "pass")
+        self.add(
+            indent + 1, f"if rank not in {self.given(frozenset(shapes))}: {refuse}"
+        )
+        if others:
+            self.add(indent, "else:")
+            self._check_by_type(indent + 1, name, _union(others), refuse)
+        else:
+            self.add(indent, f"else: {refuse}")
         return True
 
     def _check_contents(
@@ -318,13 +450,36 @@ class _Code:
                 self.broadcast.setdefault(dim.variable, []).append((own, is_certain))
                 if not is_certain:
                     self.initial.append(own)
+            elif is_computed(dim):
+                own = self.new("c")
+                self.add(indent, f"{own} = {size}")
+                self.computed.append((own, dim, is_certain))
+                if not is_certain:
+                    self.initial.append(own)
             elif type(dim) is int:
                 self.add(indent, f"if {size} != {dim}: {refuse}")
             elif cast(Any, get_origin(dim)) is Literal:
                 sizes = self.given(frozenset(get_args(dim)))
                 self.add(indent, f"if {size} not in {sizes}: {refuse}")
 
-    def check_broadcast(self, indent: int, refuse: str) -> None:
+    def check_others(self, indent: int, refuse: str) -> None:
+        """Check the sizes that depend on others, which have to be known by then."""
+        self._check_broadcast(indent, refuse)
+        for own, dim, is_certain in self.computed:
+            computed = Computed(dim)
+            names = [
+                self.sizes.setdefault(variable, f"n{len(self.sizes)}")
+                for variable in computed.variables
+            ]
+            sizes = names[0] if len(names) == 1 else f"({', '.join(names)})"
+            wrong = f"{own} != {self.given(computed.known)}.get({sizes})"
+            if not is_certain:
+                wrong = f"{own} is not None and {wrong}"
+            allows = self.given(computed.allows)
+            self.add(indent, f"if {wrong} and not {allows}({sizes}, {own}): {refuse}")
+        self.computed = []
+
+    def _check_broadcast(self, indent: int, refuse: str) -> None:
         """
         Compare the sizes that are broadcast to those of the TypeVars, or say that these
         are what all of them are broadcast to.
@@ -468,7 +623,7 @@ def quick_function(
             code.add(indent, "pass")
         if p.default is not None:
             code.add(1, f"else: {slow}")
-    code.check_broadcast(1, slow)
+    code.check_others(1, slow)
 
     sizes = ", ".join(f"{code.given(v)}: {name}" for v, name in code.sizes.items())
     _write_call(code, run, sizes, method_of is not None, uses_checks)
@@ -480,7 +635,7 @@ def quick_function(
             code.add(1, f"if now.has_new: {ends}")
         length = len(code.lines)
         if code.check(1, "result", *result, ends):
-            code.check_broadcast(1, ends)
+            code.check_others(1, ends)
         else:  # What was written before that may stay in the rest of ``code``
             del code.lines[length:]
             code.add(1, ends)
@@ -582,6 +737,53 @@ def _write_call(
     code.add(indent, *start, f"try: {call}", "finally:", *end)
 
 
+def quick_check(
+    checked: Checked, known: Known | None, fits: Fits | None
+) -> Callable[[Any, dict[Any, Any], Any, tuple[str, str]], bool | None] | None:
+    """
+    A function for ``check_type``, which is given a value, the sizes that are known, the
+    instance if this is in a method, and where its class is. It says whether it has added
+    sizes, or None if the value may be wrong. None if this doesn't know the type.
+    """
+    refuse = "return None"
+    code = _Code(fits, is_method=True)  # As some sizes may be known
+    code.add(
+        1,
+        f"if {code.options_are_changed()}: {refuse}",
+        "keys = ()",
+        "if owner is not None:",
+        f"    own = {code.given(known_sizes)}(owner, where)",
+        f"    if own is None: {refuse}",
+        "    keys, of_owner, _ = own",
+    )
+    before = len(code.lines)
+    if not code.check(1, "value", checked, known, refuse):
+        return None
+    code.check_others(1, refuse)
+    checks = code.lines[before:]
+    del code.lines[before:]
+    keep: list[str] = []
+    for variable, name in code.sizes.items():
+        typevar = code.given(variable)
+        code.add(
+            1,
+            f"if {typevar} in keys:",
+            f"    {name} = of_owner.get(keys[{typevar}])",
+            # The instance has to keep it, or a number is compared to it
+            f"    if {name} is None: {refuse}",
+            f"else: {name} = sizes.get({typevar})",
+        )
+        keep += [
+            f"    if {name} is not None and sizes.get({typevar}) is None"
+            + f" and {typevar} not in keys:",
+            f"        sizes[{typevar}] = {name}",
+            "        has_new = True",
+        ]
+    code.lines += [*checks, "    has_new = False", *keep, "    return has_new"]
+    quick: Any = code.finish("def quick(value, sizes, owner, where):")
+    return quick  # type: ignore[no-any-return]
+
+
 ## ── Dataclasses ──────────────────────────────────────────────────────────────
 
 
@@ -629,7 +831,7 @@ def quick_fields(
     for name, (_, checked, known) in zip(names, fields):
         if not code.check(1, name, checked, known, "return False"):
             return None
-    code.check_broadcast(1, "return False")
+    code.check_others(1, "return False")
     code.add(1, "return True")
     quick: Callable[[Any], bool] = code.finish("def quick(self):")
     return quick

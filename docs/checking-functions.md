@@ -208,7 +208,7 @@ It keeps sizes only if the value fits.
 - While [checks are turned off](#turning-checks-off), `check_type` checks nothing.
   `fits_type` still looks at the value, but knows no sizes of the arguments then.
   So don't let a result depend on whether those agree, if you turn checks off.
-- Each takes about 4 µs, the same as making an array.
+- Each takes about 1 µs once a type has been checked a few times.
   Functions that don't use them aren't slower.
 
 ## Other rules

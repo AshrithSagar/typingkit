@@ -16,6 +16,7 @@ from typing import Any, TypeGuard, cast, override
 
 from typing_extensions import TypeForm, TypeVar
 
+import typingkit.core._quick as _quick
 from typingkit.checkers._backends import Backend, Known
 from typingkit.checkers._rules import Checker
 from typingkit.checkers._settings import UNSET, backend_for
@@ -30,13 +31,14 @@ __all__ = ["check_type", "fits_type"]
 T = TypeVar("T")
 
 _WHERE = "checked value"
+_NOWHERE = "", ""
 _MOST_TYPES = 256  # In case a new one is made each time
 
 
 class _Expected:
     """A type to check values against."""
 
-    __slots__: tuple[str, ...] = ("checked", "known", "unsized")
+    __slots__: tuple[str, ...] = ("checked", "known", "unsized", "checks", "quick")
 
     def __init__(self, tp: Any, names: dict[str, Any], sizes: frozenset[Any]) -> None:
         annotations = Annotations(Scope(names, {}))
@@ -53,12 +55,24 @@ class _Expected:
         )
         # The TypeVars of numbers that may be a size, but only the function can say so
         self.unsized: frozenset[Any] = frozenset(self.checked.reads.numbers - {*found})
+        # Written once this is used more than a few times
+        self.checks: int = 0
+        self.quick: Any = None
+
+    def count(self, check: Checker) -> None:
+        """Say that a value was checked, and found to be right."""
+        if self.checks <= _quick.CALLS_BEFORE:
+            self.checks += 1
+            if self.checks == _quick.CALLS_BEFORE:
+                fits = getattr(check, "fits_by_type", None)
+                if fits is not None or self.known is None:
+                    self.quick = _quick.quick_check(self.checked, self.known, fits)
 
 
 class BodyTypes:
     """The types that are checked in one function or module, and the checker for them."""
 
-    __slots__: tuple[str, ...] = ("names", "check", "refusals", "_types")
+    __slots__: tuple[str, ...] = ("names", "check", "refusals", "_types", "_by_id")
 
     def __init__(self, names: dict[str, Any], backend: Backend | None) -> None:
         self.names: dict[str, Any] = names
@@ -68,14 +82,23 @@ class BodyTypes:
         self.check: Checker = backend.check
         self.refusals: tuple[type[Exception], ...] = backend.refusals
         self._types: dict[Hashable, _Expected] = {}
+        # The same by ``id``, as hashing a type takes long. Only if no size matters
+        self._by_id: dict[int, tuple[Any, _Expected]] = {}
 
     def get(self, tp: Any, sizes: dict[Any, Any]) -> _Expected:
         """``sizes`` are those that are known in the function."""
+        same = self._by_id.get(id(tp))
+        if same is not None:
+            return same[1]
         expected = self._get(tp, frozenset())
         if expected.unsized:
             known = {v for v in expected.unsized if sizes.get(v) is not None}
             if known:
                 return self._get(tp, frozenset(known))
+        else:
+            if len(self._by_id) >= _MOST_TYPES:
+                self._by_id.clear()
+            self._by_id[id(tp)] = tp, expected  # Kept, so that no other gets its id
         return expected
 
     def _get(self, tp: Any, sizes: frozenset[Any]) -> _Expected:
@@ -147,21 +170,28 @@ def _refusal(
     """
     found = running_with(code)
     if found is None:
-        name = "check_type" if code.co_name.startswith("<") else code.co_name
         types = _types_of_module(_Module(names, code.co_filename))
-        call = Call(name, None, ("", ""))
         expected = types.get(tp, {})
+        if expected.quick is not None:
+            if expected.quick(value, {}, None, _NOWHERE) is not None:
+                return None
+        name = "check_type" if code.co_name.startswith("<") else code.co_name
+        call = Call(name, None, _NOWHERE)
     else:
         function = found.function
-        types = _types_of(found)
+        types = function.body_types or _types_of(found)
+        expected = types.get(tp, found.sizes)
+        if expected.quick is not None:
+            where = function.defined_in
+            has_new = expected.quick(value, found.sizes, found.owner, where)
+            if has_new is not None:
+                found.has_new = found.has_new or has_new
+                return None
         call = Call(function.name, found.owner, function.defined_in)
-        for typevar, size in found.sizes.items():
-            if size is None:
-                continue
-            call.method_context[typevar] = size
-            if typevar in call.class_typevars and typevar not in call.class_context:
-                call.numbers[typevar] = size  # Which isn't a size of the instance
-        expected = types.get(tp, {**call.class_context, **call.method_context})
+        call.start_with(found.sizes)
+        if expected.unsized:  # The instance may have it
+            sizes = {**call.class_context, **call.method_context}
+            expected = types.get(tp, sizes)
 
     is_right_size = False
 
@@ -200,6 +230,7 @@ def _refusal(
                 found.sizes[typevar] = size
                 found.has_new = True
         found.numbers.update(call.numbers)
+    expected.count(types.check)
     return None
 
 

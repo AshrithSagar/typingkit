@@ -8,6 +8,7 @@ DimExpr
 
 import math
 from collections.abc import Mapping
+from functools import lru_cache
 from itertools import product
 from typing import (
     Any,
@@ -207,9 +208,17 @@ def is_computed(dim: Any) -> bool:
 
 def computed_constraint(dim: Any, sizes: Mapping[Any, Any]) -> LengthConstraint:
     """The sizes that ``dim`` allows, given those of its TypeVars. None if any."""
-    literals = {
-        typevar: _LITERAL[size]
-        for typevar, size in sizes.items()
-        if isinstance(size, int)  # Not those of a TypeVarTuple
-    }
+    known: list[tuple[Any, int]] = []
+    for typevar in dim.__parameters__:
+        size = sizes.get(typevar)
+        if isinstance(size, int):  # Not those of a TypeVarTuple
+            known.append((typevar, size))
+    return _computed_constraint(dim, tuple(known))
+
+
+@lru_cache(maxsize=4096)
+def _computed_constraint(
+    dim: Any, sizes: tuple[tuple[Any, int], ...]
+) -> LengthConstraint:
+    literals = {typevar: _LITERAL[size] for typevar, size in sizes}
     return length_constraint(_resolve_dim(_substitute(dim, literals)))

@@ -35,11 +35,13 @@ from typingkit.core import (
     _container,
     _instances,
     _quick,
+    check_type,
+    current_sizes,
 )
 from typingkit.core._matching import Matcher
 from typingkit.core._sizes import class_sizes, method_sizes
 from typingkit.numpy import DimensionError, NDArrayOptions, TypedNDArray, enforce_types
-from typingkit.numpy.dims import Add, Broadcast
+from typingkit.numpy.dims import Add, Broadcast, Log2, Mul, Sub
 
 M = TypeVar("M", bound=int)
 N = TypeVar("N", bound=int)
@@ -131,6 +133,15 @@ def number(dim: Any) -> Make:
     return make
 
 
+def computed(shape: Callable[[int, int], tuple[int, ...]]) -> Make:
+    """Make an array with a shape that depends on the sizes of M and N."""
+    return lambda rng, sizes: array(*shape(sizes[M], sizes[N]))(rng, sizes)
+
+
+def either(*makes: Make) -> Make:
+    return lambda rng, sizes: rng.choice(makes)(rng, sizes)
+
+
 def one_of(*values: Any) -> Make:
     return lambda rng, _: rng.choice(values)
 
@@ -172,11 +183,40 @@ KINDS: list[tuple[Any, Make]] = [
     (A[tuple[Literal[2], N]], array(2, N)),
     (A[tuple[Literal[1, 2], int]], array(2, 5)),
     (A[tuple[Add[N, Literal[1]]]], array(2)),
+    (A[tuple[Add[N, Literal[1]]]], computed(lambda m, n: (n + 1,))),
+    (A[tuple[Add[M, N]]] | None, computed(lambda m, n: (m + n,))),
+    (A[tuple[M, Mul[M, N]], F64], computed(lambda m, n: (m, m * n))),
+    (A[tuple[Sub[M, N]]], computed(lambda m, n: (abs(m - n),))),
+    (A[tuple[Log2[N]]], computed(lambda m, n: (n // 2,))),
+    (A[tuple[*Batch, Add[N, N]]], computed(lambda m, n: (n + n,))),
+    (A[tuple[AtMost[N]]], array(N)),
+    (A[tuple[AtMost[N], M]], computed(lambda m, n: (1, m))),
+    (A[tuple[AtMost[Literal[2]], N]], array(1, N)),
+    (list[A[tuple[Add[N, Literal[1]]]]], several(array(2), list)),
     (A[tuple[()]], array()),
     (A, array(1, 2)),
     (np.ndarray[tuple[N], F64], array(N)),
     (A[tuple[N]] | None, array(N)),
     (A[tuple[N]] | A[tuple[M, N]], array(M, N)),
+    (A[tuple[N]] | A[tuple[M, N]] | None, either(array(M, N), array(N))),
+    (A[tuple[N], F64] | A[tuple[M, M]], either(array(M, M), array(N))),
+    (A[tuple[N], F64] | A[tuple[N], np.dtype[np.int64]], array(N)),
+    (A[tuple[N]] | A[tuple[*Batch, N]], either(array(Batch, N), array(N))),
+    (A[tuple[N]] | float, either(array(N), one_of(1.0, 1))),
+    (A[tuple[N]] | A[tuple[N, M]] | str, either(array(N), one_of("a"), array(N, M))),
+    (A[tuple[N]] | np.ndarray, either(array(N), array(M, N))),
+    (A[tuple[N]] | list[int], either(array(N), one_of([1], ["a"]))),
+    (A[tuple[N]] | SizedList[N, int], either(array(N), sized(N, 1, SizedList))),
+    (A[tuple[N]] | object, either(array(N), one_of("a"))),
+    (
+        A[tuple[N]] | A[tuple[M, Add[M, N]]],
+        either(array(N), computed(lambda m, n: (m, m + n))),
+    ),
+    (
+        A[tuple[N | Literal[1]]] | A[tuple[Literal[2], N]],
+        either(stretched(N), array(2, N)),
+    ),
+    (list[A[tuple[N]] | A[tuple[M, N]]], several(either(array(N), array(M, N)), list)),
     (list[A[tuple[N]]], lambda rng, sizes: [array(N)(rng, sizes) for _ in "ab"]),
     (SizedList[N, int], sized(N, 1, SizedList)),
     (SizedList[N, str] | None, sized(N, "a", SizedList)),
@@ -305,6 +345,79 @@ def test_functions(seed: int, kind: str) -> None:
                 found = ("result",)
             outcomes.append((found, seen.copy(), kept))
         assert outcomes[0] == outcomes[1], (source, kinds, args, kwargs, returned)
+
+
+INSIDE = """
+def f({parameters}):
+    for value, tp in steps:
+        seen.append(outcome_of(lambda: check_type(value, tp)))
+        seen.append(current_sizes())
+    return result
+"""
+
+
+@given(st.integers(0, 2**32), st.booleans())
+def test_checks_inside(seed: int, is_method: bool) -> None:
+    rng = Random(seed)
+    (tp, make), (returned, make_result) = rng.choice(KINDS), rng.choice(KINDS)
+    inside = rng.choices(KINDS, k=3)
+    checker: Any = rng.choice(["builtin", "builtin", None])
+    functions: list[Any] = []
+    for _ in range(2):
+        parameters = "x: tp, steps, seen, result"
+        names: dict[str, Any] = {
+            "tp": tp,
+            "returned": returned,
+            "check_type": check_type,
+            "current_sizes": current_sizes,
+            "outcome_of": outcome_of,
+        }
+        source = INSIDE.format(parameters="self, " * is_method + parameters)
+        exec(source.replace("):", ") -> returned:", 1), names)
+        function = names["f"]
+        if is_method:
+            function.__qualname__ = "Owner.f"
+        functions.append(enforce_types(checker=checker)(function))
+
+    def owner_of(function: Any) -> Any:
+        class Owner(Generic[Unpack[Batch], N]):
+            f = function
+
+        Owner.__qualname__ = "Owner"
+        return Owner()
+
+    owners: list[Any] = [None, None]
+    sizes = random_sizes(rng)
+    for call in range(12):
+        if rng.random() < 0.3:
+            sizes = random_sizes(rng)
+        if is_method and call % 4 == 0:
+            owners = [owner_of(function) for function in functions]
+        x = value_for(make, rng, sizes)
+        result = value_for(make_result, rng, sizes)
+        steps = [
+            (value_for(make_inside, rng, sizes), inner)
+            for inner, make_inside in rng.choices(inside, k=rng.randint(1, 4))
+        ]
+        outcomes: list[Any] = []
+        for before, function, owner in zip((1, 10**9), functions, owners):
+            seen: list[Any] = []
+            run = function if owner is None else owner.f
+            found = outcome(before, lambda: run(x, steps, seen, result))
+            known = _instances._instance_sizes.get(id(owner))
+            kept = None if owner is None or known is None else known.sizes.copy()
+            if found[0] == "result":
+                found = ("result",)
+            outcomes.append((found, seen, kept))
+        assert outcomes[0] == outcomes[1], (tp, returned, x, steps, result)
+
+
+def outcome_of(call: Callable[[], Any]) -> Any:
+    try:
+        call()
+    except Exception as error:
+        return type(error), str(error)
+    return "right"
 
 
 @given(st.integers(0, 2**32))

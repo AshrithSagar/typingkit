@@ -117,6 +117,21 @@ def is_instance(value: Any, cls: Any) -> bool:
         return True
 
 
+def has_own_instances(cls: Any) -> bool:
+    """Whether ``isinstance`` goes by the class. A metaclass may say it by the value."""
+    return isinstance(cls, type) and _is_ordinary_metaclass(type(cls))
+
+
+@lru_cache(maxsize=256)
+def _is_ordinary_metaclass(metaclass: type[type]) -> bool:
+    classes: Any = metaclass.__mro__  # Type checkers take this for a property
+    return not any(
+        "__instancecheck__" in vars(tp) or "__subclasscheck__" in vars(tp)
+        for tp in classes
+        if tp is not type
+    )
+
+
 def _as_class(value: Any) -> type | None:
     """The class that ``value`` is at runtime, such as ``list`` for ``list[int]``."""
     value = unwrap_annotation(value)
@@ -391,8 +406,8 @@ class Matcher:
                 return all(
                     any(self._types_fit((t,), arg) for arg in args) for t in types
                 )
-            if type(expected) is not ABCMeta:
-                return False  # Other metaclasses may define isinstance by the value
+            if type(expected) is not ABCMeta and not has_own_instances(expected):
+                return False
         refused = self._refused.get(expected)
         if refused is not None and any(issubclass(t, refused) for t in types):
             return False

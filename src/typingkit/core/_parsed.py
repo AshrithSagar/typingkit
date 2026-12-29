@@ -54,10 +54,12 @@ class QuickShape(NamedTuple):
     """What an array has to be, if that is all there is to it. See ``_quick``."""
 
     types: Collection[type] | None
-    """The classes it is mostly of. None for those that the checker has accepted."""
+    """The classes it is mostly of. None if ``is_one`` says so."""
     dtype: Any
     """Has the dtype that was accepted before as ``seen``. None if it can be any."""
     dims: tuple[Any, ...]
+    is_one: Callable[[type], bool] | None = None
+    """Whether all objects of a class are such an array."""
 
 
 class QuickContainer(NamedTuple):
