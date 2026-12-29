@@ -3,6 +3,12 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
+## Unreleased
+
+- Functions with sizes that have to be [broadcast](https://ashrithsagar.github.io/typingkit/arrays/#broadcasting) are checked about 17 times faster.
+  They took up to 20 µs, and not a few microseconds as the documentation said.
+- Functions with arrays or `Sized` containers inside of a `list`, `tuple`, `dict`, `set` or `deque` are checked 6 to 15 times faster.
+
 ## 0.6.1
 
 - Add shapes with [any number of dimensions](https://ashrithsagar.github.io/typingkit/arrays/#any-number-of-dimensions): `tuple[*Batch, N]`, where all sizes of `Batch` have to be the same in a call, and `tuple[*tuple[int, ...], N]`.

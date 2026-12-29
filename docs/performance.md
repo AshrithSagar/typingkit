@@ -37,9 +37,11 @@ The first call reads the annotations, which takes about 0.3 ms, and the next 15 
 Then typingkit writes Python code for the function, as `dataclasses` does, which takes up to 0.4 ms once.
 That code only accepts what is right for sure, and everything else goes through the same checks as before.
 
-These still take a few microseconds in each call:
+A size that has to be broadcast, or a `list` with 3 arrays, makes that about 1 µs.
 
-- Functions with arrays or containers inside of a `list`, computed sizes such as `Add[N, Literal[1]]`, sizes that have to be broadcast, or a union of several arrays.
+These aren't faster after the first calls, and take 5 to 20 µs each:
+
+- Functions with computed sizes such as `Add[N, Literal[1]]`, or a union of several arrays.
 - `async` functions, and those with an annotation on `*args` or `**kwargs`.
 - Any other checker than the builtin one.
 

@@ -10,7 +10,7 @@ call random functions both ways, with arguments that are mostly right.
 # mypy: disable-error-code="misc, valid-type"
 
 from collections import UserDict, deque
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import make_dataclass
 from random import Random
 from typing import Any, Generic, Literal, TypeVarTuple, Unpack
@@ -75,6 +75,29 @@ def array(*dims: Any) -> Make:
     return make
 
 
+def stretched(*dims: Any) -> Make:
+    """Like ``array``, but some sizes are 1 instead, and the first ones may be missing."""
+
+    def make(rng: Random, sizes: dict[Any, Any]) -> Any:
+        shape: list[int] = []
+        for dim in dims:
+            size = sizes.get(dim, dim)
+            shape.extend(size if isinstance(size, tuple) else (size,))
+        if rng.random() < 0.4:
+            shape = [1 if rng.random() < 0.4 else size for size in shape]
+        if Batch in dims and rng.random() < 0.3:
+            shape = shape[rng.randint(0, len(shape)) :]
+        return array(*shape)(rng, sizes)
+
+    return make
+
+
+def several(make: Make, build: Callable[[list[Any]], Any]) -> Make:
+    return lambda rng, sizes: build(
+        [make(rng, sizes) for _ in range(rng.randint(0, 3))]
+    )
+
+
 def sized(dim: Any, item: Any, cls: Any) -> Make:
     """Make a builtin container with that many items, or one that is ``Sized``."""
 
@@ -121,9 +144,28 @@ KINDS: list[tuple[Any, Make]] = [
     (A[tuple[*Batch], F64], array(Batch)),
     (A[tuple[Unpack[tuple[int, ...]], N]], array(1, 2, N)),
     (A[tuple[Unpack[tuple[N, ...]]]], array(N, N)),
-    (A[tuple[*Broadcast[*Batch], N]], array(Batch, N)),
-    (A[tuple[*Broadcast[*Batch, N], M | Literal[1]], F64], array(Batch, N, M)),
-    (A[tuple[N | Literal[1]]], array(N)),
+    (A[tuple[*Broadcast[*Batch], N]], stretched(Batch, N)),
+    (A[tuple[*Broadcast[*Batch]]], stretched(Batch)),
+    (A[tuple[M, *Broadcast[*Batch]]] | None, stretched(M, Batch)),
+    (A[tuple[*Broadcast[*Batch, N], M | Literal[1]], F64], stretched(Batch, N, M)),
+    (A[tuple[N | Literal[1]]], stretched(N)),
+    (A[tuple[N | Literal[1], M]], stretched(N, M)),
+    (A[tuple[N | Literal[1], N]], stretched(N, N)),
+    (list[A[tuple[*Batch, N]]], several(array(Batch, N), list)),
+    (list[A[tuple[N | Literal[1]]]], several(stretched(N), list)),
+    (Sequence[A[tuple[N]] | None], several(array(N), tuple)),
+    (tuple[A[tuple[N]], ...], several(array(N), tuple)),
+    (dict[str, A[tuple[M]]], several(array(M), lambda v: dict(zip("abc", v)))),
+    (dict[int, list[A[tuple[M]]]], several(array(M), lambda v: {1: v})),
+    (list[SizedList[N, int]], several(sized(N, 1, SizedList), list)),
+    (
+        tuple[A[tuple[N]], int, N],
+        lambda r, s: (array(N)(r, s), r.choice([1, "a"]), s[N]),
+    ),
+    (tuple[A[tuple[N]], list[int]], lambda r, s: (array(N)(r, s), [1])),
+    (tuple[A[tuple[*Batch]], A[tuple[*Batch]]], lambda r, s: (array(Batch)(r, s),) * 2),
+    (tuple[A[tuple[N]], A[tuple[N]]], several(array(N), tuple)),
+    (deque[A[tuple[N]]], several(array(N), deque)),
     (A[tuple[*Broadcast[*Batch], N]], array(1, N)),
     (A[tuple[*Broadcast[*Batch]]], array()),
     (A[tuple[M | Literal[1], N]], array(1, N)),

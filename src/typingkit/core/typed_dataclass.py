@@ -323,7 +323,8 @@ def _read_fields(cls: Any, alias: Any = None) -> _Read:
             if check is not None or checked.is_checkable
         )
         if is_known
-        else ()
+        else (),
+        getattr(check, "fits_by_type", None),
     )
     return _Read(with_sizes, has_more_sizes, read, check, refusals, quick)
 

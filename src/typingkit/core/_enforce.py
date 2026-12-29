@@ -408,6 +408,7 @@ class Function:
             len(self.positional),
             None if self.result is None else (self.result, known.get("return")),
             self.defined_in if self.is_method else None,
+            getattr(self.check, "fits_by_type", None),
             slowly,
             finish,
         )

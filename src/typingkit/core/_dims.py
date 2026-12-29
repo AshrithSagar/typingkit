@@ -170,6 +170,19 @@ def _single_dim(dim: Any) -> Any:
     return dim
 
 
+def quick_dims(dims: tuple[Any, ...]) -> tuple[Any, ...]:
+    """The flat ``dims``, with only the kinds of broadcasting that ``_quick`` knows."""
+    quick: list[Any] = []
+    for dim in dims:
+        if not isinstance(dim, BroadcastTo):
+            quick.append(dim)
+        elif len(dim.dims) == 1 and isinstance(dim.dims[0], TypeVarTuple):
+            quick.append(Broadcasting(dim.dims[0]))
+        else:
+            quick.extend(exact_dims(dim.dims))
+    return tuple(quick)
+
+
 def exact_dims(dims: tuple[Any, ...]) -> tuple[Any, ...]:
     """The flat ``dims`` for an array that needs no broadcasting."""
     exact: list[Any] = []
@@ -185,9 +198,13 @@ def broadcasts_to(size: Size, target: Size) -> bool:
     """Whether NumPy can broadcast ``size`` to ``target``."""
     if not isinstance(size, tuple) or not isinstance(target, tuple):
         return size == 1 or size == target
-    return len(size) <= len(target) and all(
-        map(broadcasts_to, reversed(size), reversed(target))
-    )
+    extra = len(target) - len(size)
+    if extra < 0:
+        return False
+    for own, other in zip(size, target[extra:]):  # A loop, as this is a hot path
+        if own != 1 and own != other:
+            return False
+    return True
 
 
 def broadcast(first: Size, second: Size) -> Size | None:
@@ -197,9 +214,13 @@ def broadcast(first: Size, second: Size) -> Size | None:
     if len(first) < len(second):
         first, second = second, first
     extra = len(first) - len(second)
-    both = [broadcast(a, b) for a, b in zip(first[extra:], second)]
-    sizes = [size for size in both if isinstance(size, int)]
-    return (*first[:extra], *sizes) if len(sizes) == len(both) else None
+    sizes = list(first)
+    for index, size in enumerate(second, extra):
+        if sizes[index] == 1:
+            sizes[index] = size
+        elif size != 1 and size != sizes[index]:
+            return None
+    return tuple(sizes)
 
 
 class CantBroadcast(Exception):
