@@ -641,11 +641,11 @@ def enforce_types(
         check_arguments(checker, rules)
         if IS_DISABLED:
             return func
-        original: Any = getattr(target, _HOOKED, None)
-        if original is not None and getattr(target, "__wrapped__", None) is original:
-            func = cast(
-                Any, original
-            )  # What this says counts, rather than the import hook
+        hooked: Any = target
+        original = getattr(hooked, _HOOKED, None)
+        if original is not None and hooked.__wrapped__ is original:
+            # What this says counts, rather than the import hook
+            func = hooked.__wrapped__
         names = NamesAround(defined_function(func))
 
         def read(args: tuple[Any, ...]) -> Function:

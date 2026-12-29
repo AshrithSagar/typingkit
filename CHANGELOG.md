@@ -11,6 +11,8 @@ Changes that may break code are marked with **Breaking**.
   With `TYPINGKIT_DISABLE=1`, nothing is checked, and `enforce_types` returns the function as it is.
 - Add `current_sizes`, which gives the sizes that are known in a function while it runs.
 - Fix methods with `enforce_types` in a class that extends `NamedTuple`, which raised a `TypeError`.
+- Fix functions whose result has a size that no argument has, and that may be broadcast, as in `tuple[N | Literal[1], N]`.
+  After 16 calls, they refused some results that are right.
 - Functions with sizes that have to be [broadcast](https://ashrithsagar.github.io/typingkit/arrays/#broadcasting) are checked about 17 times faster.
   They took up to 20 µs, and not a few microseconds as the documentation said.
 - Functions with arrays or `Sized` containers inside of a `list`, `tuple`, `dict`, `set` or `deque` are checked 6 to 15 times faster.

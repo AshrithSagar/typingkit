@@ -470,7 +470,9 @@ def quick_function(
     sizes = ", ".join(f"{code.given(v)}: {name}" for v, name in code.sizes.items())
     _write_call(code, run, sizes, method_of is not None)
     if result is not None:
-        ends = f"return {code.given(finish)}(args, {{{sizes}}}, result)"
+        # Not the sizes of the result itself, which may be bound to the wrong one of them
+        known = "own_sizes" if sizes else "{}"
+        ends = f"return {code.given(finish)}(args, {known}, result)"
         length = len(code.lines)
         if code.check(1, "result", *result, ends):
             code.check_broadcast(1, ends)
@@ -558,7 +560,8 @@ def _write_call(code: _Code, run: str, sizes: str, is_method: bool) -> None:
     of_class = "around" if is_method else code.given(_NO_SIZES)
     code.add(
         indent,
-        f"own_token = {set_own}({{{sizes}}})",
+        f"own_sizes = {{{sizes}}}",
+        f"own_token = {set_own}(own_sizes)",
         f"class_token = {set_class}({of_class})",
         f"try: {call}",
         "finally:",

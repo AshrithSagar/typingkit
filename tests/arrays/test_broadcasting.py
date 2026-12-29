@@ -261,3 +261,22 @@ def test_dataclasses() -> None:
     two[Literal[4]](ones(1), ones(4))
     with pytest.raises((SizeError, ShapeError)):
         two[Literal[4]](ones(3), ones(1))
+
+
+@pytest.mark.parametrize(
+    ("annotation", "result"),
+    [
+        (A[tuple[N | One, N]], ones(1, 2)),
+        (list[A[tuple[N | One]]], [ones(1), ones(2)]),
+    ],
+)
+def test_size_first_seen_in_the_result(annotation: Any, result: Any) -> None:
+    @enforce_types
+    def f(x: A[tuple[N]] | None = None) -> annotation:
+        return result
+
+    for _ in range(_quick.CALLS_BEFORE + 2):
+        assert f() is result
+        assert f(ones(2)) is result
+        with pytest.raises(DimensionError):
+            f(ones(3))
