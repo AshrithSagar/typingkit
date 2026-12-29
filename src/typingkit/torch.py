@@ -94,10 +94,10 @@ else:
             TypedTensor[tuple[Literal[3]], np.dtype[np.float32]](torch.zeros(3))
         """
 
-        _array_type_: Any = torch.Tensor
+        array_type: Any = torch.Tensor
 
         @classmethod
-        def _numpy_dtype(cls, array: Any) -> Any:
+        def numpy_dtype(cls, array: Any) -> Any:
             dtype = _DTYPES.get(array.dtype)
             if dtype is None:  # Such as the quantized ones
                 dtype = _DTYPES[array.dtype] = OtherDType(str(array.dtype), np.generic)

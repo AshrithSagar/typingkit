@@ -337,7 +337,8 @@ def test_registered_pytrees() -> None:
 
     from torch.utils import _pytree
 
-    _pytree.register_pytree_node(Layer, flatten, lambda c, name: Layer(*c, name))
+    make: Any = Layer
+    _pytree.register_pytree_node(Layer, flatten, lambda c, name: make(*c, name))
     tree: Any = PyTree
     fits: Any = fits_type
     assert fits([Layer(1, "a"), Layer([2], "b")], tree[int])

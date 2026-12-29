@@ -181,6 +181,8 @@ Config("a")  # Raises: AnnotationError
   With `@enforce_types` on the function, sizes are compared to its arguments, and new ones are kept for the rest of the call.
   `fits_type` gives a `bool` instead.
   Don't use `isinstance`, which fails for such types.
+- For TensorFlow and MLX there are `typingkit.tensorflow` and `typingkit.mlx`.
+  For another library, subclass `ArrayCheck[ShapeT, DTypeT]` from `typingkit.arrays`, with `array_type = library.Array`.
 - For nested containers of arrays, such as parameters and gradients, use `PyTree[Leaf, S]` from `typingkit.core`.
   Those with the same `S` have the same structure, and `TypedNDArray[tuple[*PerLeaf[*Shape]]]` gives each leaf a shape of its own.
 - A generator is checked while it runs.

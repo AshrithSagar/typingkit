@@ -175,7 +175,7 @@ def test_checks_inside_functions_under_jit() -> None:
     check: Any = check_type
 
     @enforce_types
-    @jax.jit
+    @jax.jit  # type: ignore[untyped-decorator, unused-ignore]
     def f(x: A[tuple[N]], y: Any) -> Any:
         check(y, A[tuple[N]])
         return x + y
@@ -201,7 +201,7 @@ def test_pytrees() -> None:
     S = TypeVar("S")
     Shape = TypeVarTuple("Shape")
     tree: Any = PyTree
-    params = tree[A[tuple[*PerLeaf[*Shape]]], S]  # type: ignore[valid-type]
+    params: Any = tree[A[tuple[*PerLeaf[*Shape]]], S]  # type: ignore[valid-type]
 
     @enforce_types
     def step(x: params, gradients: params) -> params:  # type: ignore[valid-type]
@@ -215,9 +215,9 @@ def test_pytrees() -> None:
         step(x, {**x, "b": [jnp.zeros(3)]})
 
     # Those of the instance under jax.grad and jax.jit have it too
-    @jax.jit
+    @jax.jit  # type: ignore[untyped-decorator, unused-ignore]
     @enforce_types
-    def loss(x: params) -> jax.Array:  # type: ignore[valid-type]
+    def loss(x: Any) -> Any:
         return x["w"].sum() + x["b"][0].sum()
 
     step(x, jax.grad(loss)(x))
@@ -236,7 +236,8 @@ def test_registered_pytrees() -> None:
 
         @classmethod
         def tree_unflatten(cls, name: str, children: Any) -> Any:
-            return cls(*children, name)
+            make: Any = cls
+            return make(*children, name)
 
     S = TypeVar("S")
     tree: Any = PyTree

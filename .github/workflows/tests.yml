@@ -110,3 +110,29 @@ jobs:
           uv run --no-sync ty check src tests/other_libraries/*_static.py
           uv run --no-sync pyrefly check src tests/other_libraries/*_static.py
           uv run --no-sync zuban check src tests/other_libraries/*_static.py
+
+  # Each has its own environment, as it may need other versions than the lock file has
+  tensorflow-and-mlx:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - library: tensorflow
+            packages: 'tensorflow-cpu "numpy<2.5"' # Its 2.22 can't be imported with a newer one
+          - library: mlx
+            packages: '"mlx[cpu]"'
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+
+      - run: |
+          uv venv --clear
+          uv pip install -e ".[numpy]" pytest ${{ matrix.packages }}
+
+      - run: uv run --no-sync pytest tests/other_libraries/test_${{ matrix.library }}.py

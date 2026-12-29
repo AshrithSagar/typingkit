@@ -91,7 +91,7 @@ incompatible-property-override = "ignore"
 invalid-generic-class = "ignore" # Arrays are covariant, but RuntimeGeneric can't be
 
 [tool.ty.analysis]
-allowed-unresolved-imports = ["jax.**", "torch.**"]
+allowed-unresolved-imports = ["jax.**", "mlx.**", "tensorflow.**", "torch.**"]
 
 [[tool.ty.overrides]]
 include = ["src/typingkit/numpy/_typed/ndarray.py"]
@@ -103,7 +103,9 @@ invalid-type-variable-default = "ignore"
 [tool.pyrefly]
 project-includes = ["src", "tests/arrays/test_static.py"]
 search-path = ["src"]
-ignore-missing-imports = ["jax", "jax.*", "torch", "torch.*"]
+ignore-missing-imports = [
+    "jax", "jax.*", "mlx", "mlx.*", "tensorflow", "tensorflow.*", "torch", "torch.*",
+]
 
 [tool.pyrefly.errors]
 bad-override = false

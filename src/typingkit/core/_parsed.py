@@ -60,6 +60,8 @@ class QuickShape(NamedTuple):
     dims: tuple[Any, ...]
     is_one: Callable[[type], bool] | None = None
     """Whether all objects of a class are such an array."""
+    shape_of: Callable[[Any], Any] | None = None
+    """Gives the shape of one, if that isn't just its ``shape``."""
 
 
 class QuickContainer(NamedTuple):

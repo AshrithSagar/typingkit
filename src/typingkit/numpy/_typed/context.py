@@ -22,7 +22,7 @@ from typingkit.core.generics import (
     is_specialised,
     unwrap_annotation,
 )
-from typingkit.numpy._typed._arrays import ArrayCheck
+from typingkit.numpy._typed._arrays import ArrayCheck, known_part
 from typingkit.numpy._typed.ndarray import (
     DimensionError,
     DTypeSpec,
@@ -58,6 +58,10 @@ def _evaluate_dimexpr(dim: Any) -> Any:
     if isinstance(origin, type) and issubclass(origin, DimExpr):
         return _resolve_dim(dim)
     return dim
+
+
+def _function(method: Any) -> Any:
+    return method.__func__
 
 
 _ARRAYS: frozenset[type] = frozenset({np.ndarray, TypedNDArray})
@@ -106,7 +110,12 @@ class _Array(Parsed):
             return None
         dims = quick_dims(self.shape.dims)
         if self.is_array_check:
-            return QuickShape(None, self.dtype, dims, self.origin._is_array_class)
+            origin = self.origin
+            if self.dtype is not None and not hasattr(origin.array_type, "dtype"):
+                return None  # It may call that something else
+            is_usual = _function(origin.shape_of) is _function(ArrayCheck.shape_of)
+            shape_of = None if is_usual else origin.shape_of
+            return QuickShape(None, self.dtype, dims, origin.is_array_class, shape_of)
         return QuickShape(_ARRAYS, self.dtype, dims)
 
     @override
@@ -130,10 +139,15 @@ class _Array(Parsed):
 
     @override
     def check(self, value: Any) -> Iterable[Found]:
-        try:
-            shape = value.shape
-        except AttributeError:
-            return ()
+        shape: Any
+        is_array_check = self.is_array_check and self.accepts(value)
+        if is_array_check:
+            shape = self.origin.shape_of(value)
+        else:
+            try:
+                shape = value.shape
+            except AttributeError:
+                return ()
         check_shape = check_dtype = True
         if self.has_options:
             options = self.origin.__runtime_generic_options__()
@@ -142,13 +156,16 @@ class _Array(Parsed):
         if check_dtype and self.dtype is not None:
             if isinstance(value, (np.ndarray, np.generic)):
                 self.dtype.validate(cast(np.ndarray, value).dtype)
-            elif self.is_array_check and self.accepts(value):
-                self.dtype.validate(self.origin._numpy_dtype(value))
-                self.dtype.saw(value.dtype)
+            elif is_array_check:
+                self.dtype.validate(self.origin.numpy_dtype(value))
+                self.dtype.saw(getattr(value, "dtype", None))
         if not check_shape:
             return ()
-        self.shape.validate(shape)
-        return self.shape.sizes_in(shape)
+        spec = self.shape
+        if is_array_check:
+            spec, shape = known_part(spec, shape)
+        spec.validate(shape)
+        return spec.sizes_in(shape)
 
 
 def read_array(annotation: Any) -> _Array | None:

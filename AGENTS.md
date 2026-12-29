@@ -55,7 +55,8 @@ They try few by default, and many with:
 HYPOTHESIS_PROFILE=stress uv run pytest tests/stress
 ```
 
-The tests of `typingkit.torch` and `typingkit.jax` are skipped unless those are installed:
+The tests of other libraries are skipped unless those are installed.
+TensorFlow and MLX need an environment of their own, as they may lack a version for the newest Python or NumPy:
 
 ```shell
 uv run --with torch --with jax pytest tests/other_libraries
@@ -94,6 +95,7 @@ uv run --with torch --with jax basedpyright --warnings src tests/other_libraries
 | `src/typingkit/numpy/_typed/_static.pyi`   | What type checkers see for operations on arrays                                           |
 | `src/typingkit/numpy/_typed/_static_*.pyi` | The same for PyTorch and JAX. Change the rules in all of them                             |
 | `src/typingkit/torch.py`, `jax.py`         | Checks for tensors of other libraries. They share `numpy/_typed/_arrays.py`               |
+| `src/typingkit/tensorflow.py`, `mlx.py`    | The same, without rules for type checkers. `arrays.py` is for any other library           |
 | `src/typingkit/numpy/dims.py`              | The public dimension operators                                                            |
 | `src/typingkit/_compat.py`                 | Differences between Python versions                                                       |
 | `docs/`, `zensical.toml`                   | The docs site. `docs/reference/` lists each public name                                   |
@@ -106,7 +108,7 @@ The tests have a folder for each part, and a file for each topic:
 | `tests/core/`            | `RuntimeGeneric`, options, annotations, `enforce_types` and the `Sized` containers |
 | `tests/arrays/`          | `TypedNDArray`, sizes in functions, and dimension operators                        |
 | `tests/checkers/`        | The checkers, their rules and settings                                             |
-| `tests/other_libraries/` | PyTorch and JAX                                                                    |
+| `tests/other_libraries/` | PyTorch, JAX, ...                                                                  |
 | `tests/stress/`          | Random operations, threads, memory and limits                                      |
 | `tests/mypy_plugin/`     | The mypy plugin. Not part of pytest                                                |
 | `tests/*.py`             | The package as a whole: examples in the docs, and public names                     |

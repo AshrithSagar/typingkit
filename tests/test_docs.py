@@ -36,7 +36,10 @@ def _examples(markdown: str) -> Iterator[tuple[str, bool]]:
             yield source, EXPECTED_TO_RAISE.search(source) is not None
 
 
-@pytest.mark.parametrize("module", ["checkers", "core", "numpy", "torch", "jax"])
+@pytest.mark.parametrize(
+    "module",
+    "checkers core numpy torch jax tensorflow mlx arrays".split(),
+)
 def test_reference_has_every_public_name(module: str) -> None:
     source = ROOT / "src/typingkit" / module
     source = source / "__init__.py" if source.is_dir() else source.with_suffix(".py")

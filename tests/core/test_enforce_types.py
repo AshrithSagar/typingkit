@@ -104,7 +104,7 @@ class Defined: ...
 
 
 class Tensor(ArrayCheck[_ShapeT_co, _DTypeT_co]):
-    _array_type_ = deque
+    array_type = deque
 
 
 class Box(RuntimeGeneric[T]): ...

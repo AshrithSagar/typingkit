@@ -244,6 +244,11 @@ class _Code:
         types, add = self.given(accepted.types), self.given(accepted.add)
         return f"type({name}) in {types} or {add}(type({name}))"
 
+    def _shape(self, name: str, shape: QuickShape) -> str:
+        if shape.shape_of is None:
+            return f"{name}.shape"
+        return f"{self.given(shape.shape_of)}({name})"
+
     def _knows_dims(self, dims: tuple[Any, ...], depth: int) -> bool:
         # The items of a container are many, so what is computed for each isn't kept
         return all(_can_be_computed(d) and not depth for d in dims if is_computed(d))
@@ -260,14 +265,17 @@ class _Code:
         """Check the dtype and shape of what is known to be an array."""
         if shape.dtype is not None:
             dtype = self.given(shape.dtype)
-            self.add(
-                indent,
-                f"if {name}.dtype is not {dtype}.seen"
-                + f" and {name}.dtype is not {dtype}.seen_before: {refuse}",
+            wrong = (
+                f"{name}.dtype is not {dtype}.seen"
+                + f" and {name}.dtype is not {dtype}.seen_before"
             )
+            if shape.types is None:
+                # Some libraries make a new one each time. To NumPy, None is float64
+                wrong += f" and ({dtype}.seen is None or {name}.dtype != {dtype}.seen)"
+            self.add(indent, f"if {wrong}: {refuse}")
         # The items of a container are many, so aren't kept to broadcast them
         dims = exact_dims(shape.dims) if depth else shape.dims
-        self._check_shape(indent, name, dims, refuse, is_certain)
+        self._check_shape(indent, self._shape(name, shape), dims, refuse, is_certain)
 
     def _check_union(
         self, indent: int, name: str, checked: Checked, refuse: str, depth: int
@@ -312,7 +320,9 @@ class _Code:
             self.add(indent, f"if {name} is not None:")
             indent += 1
         is_array = self._is_array(name, first)
-        self.add(indent, f"if {is_array}:", f"    rank = len({name}.shape)")
+        self.add(
+            indent, f"if {is_array}:", f"    rank = len({self._shape(name, first)})"
+        )
         for rank, shape in shapes.items():
             self.add(indent + 1, f"if rank == {rank}:")
             self._check_array(indent + 2, name, shape, refuse, False, depth)
@@ -415,11 +425,12 @@ class _Code:
     def _check_shape(
         self,
         indent: int,
-        name: str,
+        actual: str,
         dims: tuple[Any, ...],
         refuse: str,
         is_certain: bool,
     ) -> None:
+        """``actual`` is an expression for the shape."""
         at = next(
             (
                 i
@@ -430,7 +441,7 @@ class _Code:
         )
         if len(dims) == 1 and isinstance(dims[0], Repeated):
             return  # Any shape
-        self.add(indent, f"shape = {name}.shape")
+        self.add(indent, f"shape = {actual}")
         if at is None:
             self.add(indent, f"if len(shape) != {len(dims)}: {refuse}")
         elif len(dims) > 1:
