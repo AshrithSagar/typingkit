@@ -41,6 +41,7 @@ from typingkit.core._dims import Size, sizes_by_argument
 from typingkit.core._enforce import AnnotationError, _find_sizes, _how_to_define
 from typingkit.core._parsed import has_sizes
 from typingkit.core._plain import Scope, by_name
+from typingkit.core._quick import QuickFields
 from typingkit.core.dataclass import (
     CheckedDataclass,
     _checked_fields,
@@ -124,6 +125,13 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
         self._check_fields(_read_fields(cast(Any, type(self))))
 
     def _check_fields(self, read: "_Read") -> None:
+        accept = read.quick.accept
+        if accept is not None and accept(self):
+            return
+        self._check_slowly(read)
+        read.quick.count()
+
+    def _check_slowly(self, read: "_Read") -> None:
         if read.check is not None:
             self._check_types(read, read.check)
         if not (read.with_sizes or read.has_more_sizes):
@@ -162,7 +170,7 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
         default: Any,
         known: Known,
     ) -> None:
-        if value is default or plain is Any or plain is object or value in known:
+        if value is default or _is_anything(plain) or value in known:
             return
         try:
             check(value, plain)
@@ -266,6 +274,7 @@ class _Read(NamedTuple):
     and what the checker has accepted."""
     check: Checker | None
     refusals: tuple[type[Exception], ...]
+    quick: QuickFields
 
 
 @lru_cache(maxsize=256)
@@ -306,7 +315,21 @@ def _read_fields(cls: Any, alias: Any = None) -> _Read:
     check, refusals = (None, ()) if backend is None else backend
     direct = {name for name, hint in with_sizes if not _is_choice(hint)}
     has_more_sizes = any(c.is_checkable and name not in direct for name, c, *_ in read)
-    return _Read(with_sizes, has_more_sizes, read, check, refusals)
+    is_known = check is None or hasattr(check, "fits_by_type")
+    quick = QuickFields(
+        tuple(
+            (name, checked, None if check is None or _is_anything(plain) else known)
+            for name, checked, plain, _, known in read
+            if check is not None or checked.is_checkable
+        )
+        if is_known
+        else ()
+    )
+    return _Read(with_sizes, has_more_sizes, read, check, refusals, quick)
+
+
+def _is_anything(plain: Any) -> bool:
+    return plain is Any or plain is object
 
 
 def _is_choice(annotation: Any) -> bool:

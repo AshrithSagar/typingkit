@@ -71,6 +71,7 @@ uv run --with torch --with jax basedpyright --warnings src tests/other_libraries
 | `src/typingkit/core/_enforce.py`           | `enforce_types`: reads a function's signature, and checks each call                        |
 | `src/typingkit/core/_binding.py`           | What each annotation says, and the sizes that one call binds                               |
 | `src/typingkit/core/_parsed.py`            | Finds the sizes in typingkit's own types, and registers readers of others                  |
+| `src/typingkit/core/_quick.py`             | Writes code for functions and dataclasses that are checked often, to accept what is right  |
 | `src/typingkit/core/_dims.py`              | Parts of a shape with any number of dimensions, such as `*Batch`                           |
 | `src/typingkit/core/_instances.py`         | The sizes that an instance keeps between calls of its methods                              |
 | `src/typingkit/core/_plain.py`             | Replaces typingkit's own types in an annotation, for the checker                           |
@@ -124,6 +125,9 @@ To add a check, override that method, not `__runtime_generic_post_init__`.
   Everything else is private.
   Add them to `docs/reference/` too, which shows their docstrings as Markdown.
 - Checks must respect `RuntimeOptions`, including `scoped()`.
+- `_quick.py` may only accept what the other checks accept, as nothing else looks at that again.
+  What it doesn't know has to go to those, which raise all errors.
+  When you change what they accept, run `HYPOTHESIS_PROFILE=stress uv run pytest tests/stress/test_quick.py`, which compares the two for random functions.
 - Constructors are a hot path.
   Run the benchmarks before and after changing `generics.py`, or what it calls.
 

@@ -96,7 +96,7 @@ from typingkit.core.generics import (
     AliasInfo,
     RuntimeGeneric,
     alias_info,
-    get_runtime_args,
+    remember_checked,
     typevar_bound,
     unwrap_annotation,
 )
@@ -418,13 +418,15 @@ class ShapeSpec:
                 for found in match_dims(self.dims, shape) or ()
                 if is_variable(found[0]) or is_computed(found[0])
             ]
-        rank = len(shape)
-        return [
-            (dim, tuple(shape[i]), None)  # From a torch.Size too
-            if isinstance(i, slice)
-            else (dim, shape[i], i % rank)
-            for i, dim in (*self.typevars, *self.computed)
-        ]
+        found: list[Found] = []
+        for i, dim in self.typevars:
+            size: Any = cast(Any, shape)[i]
+            if isinstance(i, slice):
+                found.append((dim, tuple(size), None))  # From a torch.Size too
+            else:
+                found.append((dim, size, i % len(shape)))
+        found.extend((dim, shape[i], i % len(shape)) for i, dim in self.computed)
+        return found
 
     def validate(self, shape: _Shape) -> None:
         """Raise a ``ShapeError`` unless ``shape`` fits."""
@@ -444,17 +446,31 @@ class ShapeSpec:
 class DTypeSpec:
     """The dtype an array has to have. Remembers the last one that was accepted."""
 
-    __slots__: tuple[str, ...] = ("expected", "accepted")
+    __slots__: tuple[str, ...] = (
+        "expected",
+        "accepted",
+        "seen",
+        "seen_before",
+    )
 
     def __init__(self, expected: Any) -> None:
         self.expected: Any = expected
         self.accepted: np.dtype | None = None
+        # The same, but as the array has it, which may be of another library
+        self.seen: Any = None
+        self.seen_before: Any = None
 
     def validate(self, dtype: np.dtype) -> None:
         """Raise a ``DTypeError`` unless ``dtype`` fits."""
         if dtype is not self.accepted:
             _validate_dtype(self.expected, dtype)
             self.accepted = dtype
+            self.saw(dtype)
+
+    def saw(self, dtype: Any) -> None:
+        """Remember ``dtype``, which was accepted, along with the one before."""
+        if dtype is not self.seen:
+            self.seen_before, self.seen = self.seen, dtype
 
 
 def _shape_spec(info: AliasInfo) -> ShapeSpec:
@@ -562,6 +578,22 @@ class TypedNDArray(  # type: ignore[type-var]
         for elem in cast(Any, self):
             yield elem, item_type
 
+    @staticmethod
+    def __runtime_generic_quick_call__(alias: Any, info: AliasInfo, value: Any) -> Any:
+        """
+        What calling ``alias`` with only ``value`` does, if nothing else is going on.
+        None if that isn't known here.
+        """
+        array: Any = np.array(value).view(TypedNDArray)
+        if array.dtype.hasobject:  # What is in it may have to be checked too
+            return None
+        spec, shape = _shape_spec(info), array.shape
+        spec.validate(shape)
+        spec.validate_in_context(shape)
+        _dtype_spec(info).validate(array.dtype)
+        remember_checked(array, alias)
+        return array
+
     @override
     def __runtime_generic_validate__(self, alias: GenericAlias) -> None:
         """
@@ -611,7 +643,10 @@ class TypedNDArray(  # type: ignore[type-var]
     def __runtime_generic_sizes__(
         self, alias: GenericAlias
     ) -> Iterable[tuple[Any, Size]]:
-        dims = shape_dims(get_runtime_args(alias)[0])
+        info = alias_info(alias)
+        dims = info.prepared.get("dims")
+        if dims is None:
+            dims = info.prepared["dims"] = shape_dims(info.args[0])
         # Otherwise validation raises RankError
         for dim, size, _ in match_dims(dims, self.shape) or ():
             yield dim, size

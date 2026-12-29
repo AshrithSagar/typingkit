@@ -213,7 +213,7 @@ A check adds a few microseconds to creating a small container, and more with mor
 Two things help in a hot loop:
 
 - Make an alias once, outside of the loop, as in `Vector3 = TypedNDArray[tuple[Literal[3]]]`.
-  Subscripting the type each time makes it about 1.5 times slower.
+  Subscripting the type each time adds up to 1 µs.
 - Enter `scoped(validate=False)` once, around the loop.
 
 [Performance](performance.md) has numbers, also for functions and dataclasses.

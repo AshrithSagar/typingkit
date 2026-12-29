@@ -117,9 +117,18 @@ class RuntimeOptions:
     @staticmethod
     def is_overridden() -> bool:
         """Whether anything but the options of a class counts now."""
-        return global_default_runtime_options is not _INITIAL_GLOBAL_DEFAULT or bool(
+        return global_default_runtime_options is not INITIAL_DEFAULT or bool(
             _scoped_overrides.get()
         )
+
+    @staticmethod
+    def is_turned_off() -> bool:
+        """Whether ``validate`` is off for what has no options, such as a function."""
+        is_on = global_default_runtime_options.validate
+        for options_cls, overrides in _scoped_overrides.get():
+            if options_cls is RuntimeOptions:  # Others are for some classes only
+                is_on = overrides.get("validate", is_on)
+        return not is_on
 
     @staticmethod
     def resolve(class_options: RuntimeOptions) -> RuntimeOptions:
@@ -130,7 +139,7 @@ class RuntimeOptions:
         class-level options, but only for the options that were passed to it.
         """
         if (
-            global_default_runtime_options is _INITIAL_GLOBAL_DEFAULT
+            global_default_runtime_options is INITIAL_DEFAULT
             and not _scoped_overrides.get()
         ):
             return class_options  # Nothing overrides them
@@ -204,8 +213,8 @@ class _RuntimeOptionsScopedCtx:
 
 # ── Global default ────────────────────────────────────────────────────────────
 
-_INITIAL_GLOBAL_DEFAULT = RuntimeOptions()
-global_default_runtime_options: RuntimeOptions = _INITIAL_GLOBAL_DEFAULT
+INITIAL_DEFAULT = RuntimeOptions()
+global_default_runtime_options: RuntimeOptions = INITIAL_DEFAULT
 
 
 def set_global_default_runtime_options(options: RuntimeOptions) -> None:
@@ -217,4 +226,4 @@ def set_global_default_runtime_options(options: RuntimeOptions) -> None:
 def reset_global_default_runtime_options() -> None:
     """Undo ``set_global_default_runtime_options``."""
     global global_default_runtime_options
-    global_default_runtime_options = _INITIAL_GLOBAL_DEFAULT
+    global_default_runtime_options = INITIAL_DEFAULT

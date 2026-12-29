@@ -15,7 +15,7 @@ import numpy as np
 from typingkit.core._dimexpr import DimExpr, _resolve_dim
 from typingkit.core._dims import Found, map_dims
 from typingkit.core._options import RuntimeOptions
-from typingkit.core._parsed import Parsed, register_reader
+from typingkit.core._parsed import Parsed, QuickShape, register_reader
 from typingkit.core.generics import (
     RuntimeGeneric,
     _get_class_options,
@@ -96,6 +96,16 @@ class _Array(Parsed):
         )
 
     @override
+    def quick_shape(self) -> QuickShape | None:
+        if not self.shape.is_simple or self.shape.computed:
+            return None
+        if self.is_quick:
+            return QuickShape(_ARRAYS, self.dtype, self.shape.dims)
+        if self.is_array_check and self._checks_everything():
+            return QuickShape(None, self.dtype, self.shape.dims)
+        return None
+
+    @override
     def shape_if_right(self, value: Any) -> tuple[int, ...] | None:
         if (
             not self.is_quick
@@ -130,6 +140,7 @@ class _Array(Parsed):
                 self.dtype.validate(cast(np.ndarray, value).dtype)
             elif self.is_array_check and self.accepts(value):
                 self.dtype.validate(self.origin._numpy_dtype(value))
+                self.dtype.saw(value.dtype)
         if not check_shape:
             return ()
         self.shape.validate(shape)

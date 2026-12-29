@@ -72,9 +72,11 @@ from typing import TypeVarTuple
 Batch = TypeVarTuple("Batch")
 D = TypeVar("D", bound=int)
 
+
 @enforce_types
 def mean(x: TypedNDArray[tuple[*Batch, D]]) -> TypedNDArray[tuple[*Batch]]:
     return TypedNDArray(x.mean(axis=-1))
+
 
 mean(TypedNDArray(np.ones((8, 5, 3))))  # Passes
 ```

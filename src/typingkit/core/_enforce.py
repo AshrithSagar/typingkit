@@ -23,6 +23,7 @@ from typing import (
 
 from typing_extensions import TypeVar
 
+import typingkit.core._quick as _quick
 from typingkit.checkers._backends import Known
 from typingkit.checkers._rules import Checker, Rules
 from typingkit.checkers._settings import (
@@ -48,6 +49,7 @@ from typingkit.core._plain import (
     resolved_bound,
     unwrap_quoted,
 )
+from typingkit.core._quick import Parameter, quick_function
 from typingkit.core._sizes import class_sizes, method_sizes
 from typingkit.core.generics import (
     is_unpacked,
@@ -70,8 +72,6 @@ class AnnotationError(TypeError):
     the checker that refused it is the ``__cause__``.
     """
 
-
-_BASE_OPTIONS = RuntimeOptions()
 
 _KINDS: tuple[Callable[[Any], bool], ...] = (
     inspect.iscoroutinefunction,
@@ -98,6 +98,7 @@ class Function:
         "extra_kwargs",
         "result",
         "is_simple",
+        "optional",
         "names",
         "own_signature",
         "expected",
@@ -153,6 +154,9 @@ class Function:
             p.name
             for p in parameters
             if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)
+        )
+        self.optional: frozenset[str] = frozenset(
+            p.name for p in parameters if p.default is not p.empty
         )
         # By name, with the default, and what to call it in errors. The default of a
         # required one is None: the call itself raises the usual error if it is missing.
@@ -367,6 +371,46 @@ class Function:
             call.check_computed()
         self.check_simple_result(result)
 
+    def quick(
+        self, slowly: Callable[..., Any], finish: Callable[..., Any]
+    ) -> Callable[..., Any] | None:
+        """``slowly``, but faster for what is mostly given. See ``_quick``."""
+        if self.var_args is not None or self.var_kwargs is not None:
+            return None
+        if self.check is None:
+            known = dict[str, Known]()
+        elif hasattr(self.check, "fits_by_type"):
+            known = {name: expected[2] for name, expected in self.expected.items()}
+        elif self.expected:
+            return None  # Has to be called for each value
+        else:
+            known = {}
+        positions = {name: i for i, name in enumerate(self.positional)}
+        names = dict.fromkeys((*self.positional, *sorted(self.keywords)))
+        parameters: list[Parameter] = []
+        for name in names:
+            checked, default, _ = self.parameters.get(name, (None, None, ""))
+            if checked is not None or name in known:
+                parameters.append(
+                    Parameter(
+                        name,
+                        positions.get(name),
+                        checked,
+                        known.get(name),
+                        name in self.optional,
+                        default,
+                    )
+                )
+        return quick_function(
+            self.func,
+            parameters,
+            len(self.positional),
+            None if self.result is None else (self.result, known.get("return")),
+            self.defined_in if self.is_method else None,
+            slowly,
+            finish,
+        )
+
     def _check_type(
         self, check: Checker, value: Any, plain: Any, where: str, known: Known
     ) -> None:
@@ -451,7 +495,7 @@ def _with_checks(
         # Its body runs, and returns, only when awaited. So check it all then.
         @wraps(func)
         async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
-            if not RuntimeOptions.resolve(_BASE_OPTIONS).validate:
+            if RuntimeOptions.is_turned_off():
                 return await func(*args, **kwargs)
             call, checks = start(args, kwargs)
             with call:
@@ -462,9 +506,35 @@ def _with_checks(
 
         return cast(Callable[P, R], async_wrapper)
 
+    quick: Callable[..., Any] | None = None
+    calls = 0
+
+    def finish(args: tuple[Any, ...], sizes: dict[Any, Any], result: Any) -> Any:
+        """Check a result, once the arguments are known to have those ``sizes``."""
+        assert checks is not None and checks.result is not None
+        owner = args[0] if checks.is_method else None
+        call = Call(checks.name, owner, checks.defined_in)
+        call.method_context.update(
+            {typevar: size for typevar, size in sizes.items() if size is not None}
+        )
+        call.run(checks.check_result, call, result, checks.result)
+        return result
+
     @wraps(func)
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-        if not RuntimeOptions.resolve(_BASE_OPTIONS).validate:
+        nonlocal quick, calls
+        if quick is not None:
+            result: R = quick(*args, **kwargs)
+            return result
+        result = slowly(*args, **kwargs)
+        if calls <= _quick.CALLS_BEFORE and checks is not None:
+            calls += 1
+            if calls == _quick.CALLS_BEFORE:
+                quick = checks.quick(slowly, finish)
+        return result
+
+    def slowly(*args: P.args, **kwargs: P.kwargs) -> R:
+        if RuntimeOptions.is_turned_off():
             return func(*args, **kwargs)
         if (
             checks is not None

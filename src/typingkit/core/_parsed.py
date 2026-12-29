@@ -11,10 +11,18 @@ modules register a reader for their own types, such as ``typingkit.numpy`` for a
 import importlib
 import sys
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import fields
 from functools import lru_cache
-from typing import Any, ClassVar, TypeVarTuple, get_args, get_origin, override
+from typing import (
+    Any,
+    ClassVar,
+    NamedTuple,
+    TypeVarTuple,
+    get_args,
+    get_origin,
+    override,
+)
 
 from typing_extensions import NoDefault, TypeVar
 
@@ -33,6 +41,16 @@ from typingkit.core.generics import (
     typevar_bound,
     unwrap_annotation,
 )
+
+
+class QuickShape(NamedTuple):
+    """What an array has to be, if that is all there is to it. See ``_quick``."""
+
+    types: Collection[type] | None
+    """The classes it is mostly of. None for those that the checker has accepted."""
+    dtype: Any
+    """Has the dtype that was accepted before as ``seen``. None if it can be any."""
+    dims: tuple[Any, ...]
 
 
 class Parsed(ABC):
@@ -59,6 +77,10 @@ class Parsed(ABC):
         The shape of ``value``, if ``check`` accepts it and only gives the sizes of
         ``typevars``. None if that isn't known quickly.
         """
+        return None
+
+    def quick_shape(self) -> QuickShape | None:
+        """What to check, if that can be done quickly."""
         return None
 
     @property

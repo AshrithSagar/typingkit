@@ -17,6 +17,7 @@ from typing import Any, cast
 from typingkit.core._dims import Size
 from typingkit.core._sizes import (
     SizeConstraint,
+    SizesOfBase,
     default_sizes,
     describe_sizes,
     is_size_allowed,
@@ -154,6 +155,31 @@ def sizes_of_instance(instance: Any) -> InstanceSizes:
         with known.lock:
             known.read(instance)
     return known
+
+
+type _Known = tuple[Mapping[Any, Any], Mapping[Any, Size], Mapping[Any, Size]]
+
+
+def known_sizes(instance: Any, defined_in: tuple[str, str]) -> _Known | None:
+    """
+    For a method from ``defined_in``: the keys of the TypeVars of its class, the sizes that
+    ``instance`` has by those keys, and by the TypeVars. None if there may be news.
+    """
+    cls = cast(Any, type(instance))
+    keys = keys_of_class(cls, defined_in)
+    if not keys:
+        return keys, keys, keys
+    known = _instance_sizes.get(id(instance))
+    if (
+        known is None
+        or known.may_have_defaults
+        or known.source is not (_alias_of(instance) or _UNKNOWN)
+    ):
+        return None
+    sizes = known.sizes
+    if keys is sizes_of_class(cls).keys[cls]:
+        return keys, sizes, sizes
+    return keys, sizes, SizesOfBase(sizes, keys)
 
 
 def _check_made(instance: Any, alias: Any) -> None:

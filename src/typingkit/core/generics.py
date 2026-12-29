@@ -372,7 +372,7 @@ def _resolve_each(args: tuple[Any, ...], ctx: dict[Any, Any]) -> tuple[Any, ...]
     """``args`` for ``_resolve_runtime_ctx``, with those of a TypeVarTuple one by one."""
     resolved: list[Any] = []
     for arg in args:
-        types = ctx.get(get_args(arg)[0]) if get_origin(arg) is Unpack else None
+        types: Any = ctx.get(get_args(arg)[0]) if get_origin(arg) is Unpack else None
         if isinstance(types, tuple):
             resolved.extend(cast(Any, types))
         else:
@@ -481,6 +481,7 @@ class AliasInfo:
         "checks_bare_calls",
         "is_within_bounds",
         "call",
+        "quick_call",
     )
 
     def __init__(
@@ -492,6 +493,10 @@ class AliasInfo:
         self.prepared: dict[str, Any] = {}
         # What calling the alias does instead of making an object, if anything
         self.call: Any = getattr(origin, "__runtime_generic_call__", None)
+        # A quicker way to make one, for this class only, as others may do more
+        self.quick_call: Any = cast(Any, vars(origin)).get(
+            "__runtime_generic_quick_call__"
+        )
         self.is_within_bounds: bool = False  # Until that is checked
         self.checks_bare_calls: bool = "_runtime_checked_bare_" in vars(origin)
 
@@ -864,7 +869,10 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
         # See https://docs.python.org/3/reference/datamodel.html#the-purpose-of-class-getitem
 
         item = _resolve_runtime_ctx(item)
-        return _RuntimeGenericAlias(cls, item)
+        try:
+            return _made_alias(cast(Any, cls), item)
+        except TypeError:  # Not hashable, or wrong arguments, which raise again
+            return _RuntimeGenericAlias(cls, item)
 
     @classmethod
     def __runtime_generic_pending_alias__(cls) -> GenericAlias | None:
@@ -1046,7 +1054,12 @@ class _RuntimeGenericAlias(GenericAlias):
     def __getitem__(self, typeargs: Any) -> Self:
         """Support progressive binding: ``MyClass[T][int]`` -> ``MyClass[int]``."""
         typeargs = _resolve_runtime_ctx(typeargs)
-        return type(self).from_generic_alias(super().__getitem__(typeargs))
+        subscripted: Self
+        try:
+            subscripted = _subscripted_alias(self, typeargs)
+        except TypeError:  # As for ``__class_getitem__``
+            subscripted = _subscripted_alias.__wrapped__(self, typeargs)
+        return subscripted
 
     @override
     def __getattribute__(self, name: str, /) -> Any:
@@ -1088,6 +1101,18 @@ class _RuntimeGenericAlias(GenericAlias):
         if info.call is not None:
             return info.call(self, *args, **kwargs)
 
+        if (
+            info.quick_call is not None
+            and info.is_within_bounds
+            and len(args) == 1
+            and not kwargs
+            and not RuntimeOptions.is_overridden()
+            and _runtime_alias_ctx.get() is None  # Else another one is being made
+        ):
+            obj = info.quick_call(self, info, args[0])
+            if obj is not None:
+                return obj
+
         opts = RuntimeOptions.resolve(_get_class_options(origin))
         if not opts.validate:
             return cast(Any, super()).__call__(*args, **kwargs)
@@ -1113,6 +1138,18 @@ class _RuntimeGenericAlias(GenericAlias):
         return obj
 
 
+# ``typed``, as sizes such as 1 and True are equal
+@lru_cache(maxsize=1024, typed=True)
+def _made_alias(cls: type, item: Any) -> GenericAlias:
+    return _RuntimeGenericAlias(cls, item)
+
+
+@lru_cache(maxsize=1024, typed=True)
+def _subscripted_alias(alias: Any, typeargs: Any) -> Any:
+    subscripted = GenericAlias.__getitem__(alias, typeargs)
+    return cast(Any, type(alias)).from_generic_alias(subscripted)
+
+
 # ``GenericAlias`` looks up other attributes on the class it is of, so go around that
 _info_slot: Any = _RuntimeGenericAlias.__dict__["_info"]
 _get_info = _info_slot.__get__
@@ -1125,6 +1162,13 @@ _set_info = _info_slot.__set__
 def _remember_alias(obj: Any, alias: Any) -> None:
     """Keep ``alias`` where Python does when one is called to make an object."""
     cast(Any, vars(obj)).setdefault("__orig_class__", alias)
+
+
+def remember_checked(obj: Any, alias: Any) -> None:
+    """Keep that ``obj``, which is new, was made by ``alias`` and is right."""
+    attributes: dict[str, Any] = cast(Any, vars(obj))
+    attributes["__orig_class__"] = alias
+    attributes[_RuntimeValidatedDescriptor.KEY] = True
 
 
 def is_being_made(cls: type) -> bool:
@@ -1257,5 +1301,7 @@ def clear_runtime_caches() -> None:
     Not needed in normal usage — useful for test isolation when many distinct
     specialisations are constructed and you want to reclaim memory between runs.
     """
+    _made_alias.cache_clear()
+    _subscripted_alias.cache_clear()
     _cached_alias_info.cache_clear()
     _collect_inherited_bindings.cache_clear()

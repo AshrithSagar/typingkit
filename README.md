@@ -117,8 +117,9 @@ See the [documentation](https://ashrithsagar.github.io/typingkit/) for more, suc
 
 ### Speed
 
-Checking an array takes the same time for ten numbers as for a billion, about 3 µs, and nothing is skipped.
-That is less than half of what jaxtyping takes, and under 1% of a function that takes 10 ms. See [performance](https://ashrithsagar.github.io/typingkit/performance/) for a comparison, and for when checks aren't worth it.
+Checking a call with two arrays takes 0.7 µs, the same for ten numbers as for a billion, and nothing is skipped.
+That is as fast as checks written by hand, and 16 times faster than jaxtyping.
+See [performance](https://ashrithsagar.github.io/typingkit/performance/) for a comparison, and for when checks aren't worth it.
 
 ### With coding agents
 
