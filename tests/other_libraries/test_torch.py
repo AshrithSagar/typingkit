@@ -6,18 +6,22 @@ Skipped if PyTorch isn't installed.
 # tests/other_libraries/test_torch.py
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, TypeVarTuple
 
 import numpy as np
 import pytest
 from typing_extensions import TypeVar
 
 from typingkit.core import (
+    PerLeaf,
+    PyTree,
     RuntimeOptions,
     SizedList,
     SizeError,
+    StructureError,
     TypedDataclass,
     check_type,
+    fits_type,
 )
 
 torch: Any = pytest.importorskip("torch")
@@ -302,3 +306,39 @@ def test_checks_around_a_compiled_function() -> None:
     assert compiled(torch.ones(3)).shape == (3,)
     with pytest.raises(DimensionError):
         compiled(torch.ones(4))
+
+
+def test_pytrees() -> None:
+    S = TypeVar("S")
+    Shape = TypeVarTuple("Shape")
+    tree: Any = PyTree
+    params = tree[T[tuple[*PerLeaf[*Shape]]], S]  # type: ignore[valid-type]
+
+    @enforce_types
+    def step(x: params, gradients: params) -> params:  # type: ignore[valid-type]
+        return x
+
+    x = {"w": torch.zeros((2, 3)), "b": (torch.zeros(3),)}
+    step(x, x)
+    with pytest.raises(DimensionError, match=r"at \['b'\]\[0\]"):
+        step(x, {**x, "b": (torch.zeros(4),)})
+    with pytest.raises(StructureError):
+        step(x, {**x, "b": [torch.zeros(3)]})
+
+
+def test_registered_pytrees() -> None:
+    class Layer:
+        def __init__(self, weights: Any, name: str) -> None:
+            self.weights: Any = weights
+            self.name: str = name
+
+    def flatten(layer: Any) -> Any:
+        return [layer.weights], layer.name
+
+    from torch.utils import _pytree
+
+    _pytree.register_pytree_node(Layer, flatten, lambda c, name: Layer(*c, name))
+    tree: Any = PyTree
+    fits: Any = fits_type
+    assert fits([Layer(1, "a"), Layer([2], "b")], tree[int])
+    assert not fits([Layer("a", "a")], tree[int])

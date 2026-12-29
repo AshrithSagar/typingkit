@@ -39,6 +39,7 @@ from typingkit.core._parsed import (
     _is_numpy_array,
     _parse,
 )
+from typingkit.core._tree import PyTree
 from typingkit.core.generics import (
     _ALIAS_TYPES,
     RuntimeGeneric,
@@ -70,6 +71,9 @@ _BOOLEANS: tuple[Any, ...] = (
 # An alias that contains itself with ever longer type arguments never repeats. So stop
 # after this many of the same one inside each other.
 _MAX_DEPTH = 5
+
+
+_PYTREE: Any = PyTree  # To type checkers, it isn't a class
 
 
 @dataclass(frozen=True)
@@ -153,6 +157,11 @@ class PlainTypes:
             return tp if plain is inner else subscript_origin(Unpack, (plain,))
         cls = tp if origin is None else origin
         if isinstance(cls, type):
+            if cls is _PYTREE:
+                # Its leaves are checked one by one
+                if origin is not None:
+                    self._replace_own(tp, cls)
+                return Any
             if cls is SizedSequence or cls is SizedMapping:
                 return Any  # Can't be checked at runtime
             if issubclass(cls, (DimExpr, SizeRange)):

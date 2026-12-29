@@ -181,6 +181,10 @@ Config("a")  # Raises: AnnotationError
   With `@enforce_types` on the function, sizes are compared to its arguments, and new ones are kept for the rest of the call.
   `fits_type` gives a `bool` instead.
   Don't use `isinstance`, which fails for such types.
+- For nested containers of arrays, such as parameters and gradients, use `PyTree[Leaf, S]` from `typingkit.core`.
+  Those with the same `S` have the same structure, and `TypedNDArray[tuple[*PerLeaf[*Shape]]]` gives each leaf a shape of its own.
+- A generator is checked while it runs.
+  A `TypeVar` is one size in all items of `Iterator[...]`, so write `int` for one that differs.
 - To see which sizes are known in a function, print `current_sizes()` from `typingkit.core`.
 - Checks cost time.
   In a hot loop, use plain arrays, or `with RuntimeOptions.scoped(validate=False):`.

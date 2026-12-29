@@ -12,6 +12,7 @@ nav = [
     { "Checking functions" = "checking-functions.md" },
     { "Type checkers" = "type-checkers.md" },
     { "PyTorch and JAX" = "pytorch-and-jax.md" },
+    { "PyTrees" = "pytrees.md" },
     { "Runtime generics" = "runtime-generics.md" },
     { "Performance" = "performance.md" },
     { "Limitations" = "limitations.md" },

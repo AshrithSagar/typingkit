@@ -6,13 +6,21 @@ Skipped if JAX isn't installed.
 # tests/other_libraries/test_jax.py
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, TypeVarTuple
 
 import numpy as np
 import pytest
 from typing_extensions import TypeVar
 
-from typingkit.core import SizeError, TypedDataclass, check_type
+from typingkit.core import (
+    PerLeaf,
+    PyTree,
+    SizeError,
+    StructureError,
+    TypedDataclass,
+    check_type,
+    fits_type,
+)
 
 jax: Any = pytest.importorskip("jax")
 jnp: Any = pytest.importorskip("jax.numpy")
@@ -187,3 +195,61 @@ def test_dataclass() -> None:
     make(jnp.ones((3, 2)), jnp.ones(3))
     with pytest.raises(SizeError):
         make(jnp.ones((3, 2)), jnp.ones(4))
+
+
+def test_pytrees() -> None:
+    S = TypeVar("S")
+    Shape = TypeVarTuple("Shape")
+    tree: Any = PyTree
+    params = tree[A[tuple[*PerLeaf[*Shape]]], S]  # type: ignore[valid-type]
+
+    @enforce_types
+    def step(x: params, gradients: params) -> params:  # type: ignore[valid-type]
+        return x
+
+    x = {"w": jnp.zeros((2, 3)), "b": (jnp.zeros(3),)}
+    step(x, x)
+    with pytest.raises(DimensionError, match=r"at \['b'\]\[0\]"):
+        step(x, {**x, "b": (jnp.zeros(4),)})
+    with pytest.raises(StructureError):
+        step(x, {**x, "b": [jnp.zeros(3)]})
+
+    # Those of the instance under jax.grad and jax.jit have it too
+    @jax.jit
+    @enforce_types
+    def loss(x: params) -> jax.Array:  # type: ignore[valid-type]
+        return x["w"].sum() + x["b"][0].sum()
+
+    step(x, jax.grad(loss)(x))
+
+
+def test_registered_pytrees() -> None:
+    @jax.tree_util.register_pytree_with_keys_class
+    class Layer:
+        def __init__(self, weights: Any, name: str) -> None:
+            self.weights: Any = weights
+            self.name: str = name
+
+        def tree_flatten_with_keys(self) -> Any:
+            key = jax.tree_util.GetAttrKey("weights")
+            return ((key, self.weights),), self.name
+
+        @classmethod
+        def tree_unflatten(cls, name: str, children: Any) -> Any:
+            return cls(*children, name)
+
+    S = TypeVar("S")
+    tree: Any = PyTree
+    fits: Any = fits_type
+    assert fits([Layer(1, "a"), Layer([2, None], "b")], tree[int])
+    assert not fits(object(), tree[int])
+
+    @enforce_types
+    def f(x: tree[int, S], y: tree[int, S]) -> None: ...  # type: ignore[valid-type]
+
+    f(Layer([1], "a"), Layer([2], "a"))
+    for other in Layer([1], "b"), Layer((1,), "a"), 1:
+        with pytest.raises(StructureError):
+            f(Layer([1], "a"), other)
+    with pytest.raises(Exception, match=r"at \.weights\[0\]"):
+        f(Layer(["a"], "a"), 1)

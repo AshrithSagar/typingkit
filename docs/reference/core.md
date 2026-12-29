@@ -41,6 +41,12 @@ For an introduction, see [Containers](../containers.md), [Checking functions](..
 
 ::: typingkit.core.current_sizes
 
+::: typingkit.core.PyTree
+
+::: typingkit.core.PerLeaf
+
+::: typingkit.core.register_pytree_node
+
 ## Protocols
 
 ::: typingkit.core.SizedSequence
@@ -96,5 +102,7 @@ For an introduction, see [Containers](../containers.md), [Checking functions](..
 ::: typingkit.core.ItemError
 
 ::: typingkit.core.SizeError
+
+::: typingkit.core.StructureError
 
 ::: typingkit.core.AnnotationError

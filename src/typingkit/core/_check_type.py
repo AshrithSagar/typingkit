@@ -242,6 +242,7 @@ def refusal_in(
 def _refusal_of(
     call: Call, value: Any, expected: _Expected, types: BodyTypes, where: str
 ) -> Exception | None:
+    call.checker = Backend(types.check, types.refusals)
     is_right_size = False
 
     def check() -> None:

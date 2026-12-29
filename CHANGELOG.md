@@ -7,6 +7,9 @@ Changes that may break code are marked with **Breaking**.
 
 - Add `check_type` and `fits_type` to `typingkit.core`, to [check a value inside of a function](https://ashrithsagar.github.io/typingkit/checking-functions/#inside-a-function).
   Its sizes are compared to those of the arguments, and new ones are kept for the rest of the call.
+- Add [`PyTree`](https://ashrithsagar.github.io/typingkit/pytrees/), for nested containers such as the parameters of a model.
+  `PyTree[Leaf]` checks each leaf, `PyTree[Leaf, S]` also compares the structure, and `*PerLeaf[...]` compares the shape of each leaf to that of the same one in other trees.
+  Works without JAX, and knows what is registered with JAX, with PyTorch, or with `register_pytree_node`.
 - Check generators while they run: the sizes of the call are in effect in the body, and what is yielded, sent and returned is checked against `Iterator[...]` or `Generator[...]`.
   Also for `async` generators, and with the import hook.
   **Breaking**: a generator that yields something else than it says raises an error now, and a `TypeVar` is one size in all of its items.

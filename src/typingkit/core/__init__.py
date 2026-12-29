@@ -13,7 +13,13 @@ from typingkit.core._options import (
     set_global_default_runtime_options,
 )
 from typingkit.core._sizes import current_sizes
-from typingkit.core._validators import ItemError, LengthError, SizeError
+from typingkit.core._tree import PerLeaf, PyTree, register_pytree_node
+from typingkit.core._validators import (
+    ItemError,
+    LengthError,
+    SizeError,
+    StructureError,
+)
 from typingkit.core.deque import SizedDeque, SizedDequeOptions
 from typingkit.core.dict import SizedDict, SizedDictOptions
 from typingkit.core.frozendict import SizedFrozenDict, SizedFrozenDictOptions
@@ -69,11 +75,15 @@ __all__ = [
     "check_type",
     "fits_type",
     "current_sizes",
+    "PyTree",
+    "PerLeaf",
+    "register_pytree_node",
     "AtLeast",
     "AtMost",
     "Between",
     "ItemError",
     "LengthError",
     "SizeError",
+    "StructureError",
     "AnnotationError",
 ]

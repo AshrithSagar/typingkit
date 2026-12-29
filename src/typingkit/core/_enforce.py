@@ -28,7 +28,7 @@ import typingkit.core._generators as _generators
 import typingkit.core._quick as _quick
 from typingkit._compat import signature_of
 from typingkit._environment import IS_DISABLED
-from typingkit.checkers._backends import Known
+from typingkit.checkers._backends import Backend, Known
 from typingkit.checkers._rules import Checker, ConfigError, Rules
 from typingkit.checkers._settings import (
     UNSET,
@@ -107,6 +107,7 @@ class Function:
         "packed_args",
         "check",
         "refusals",
+        "backend",
         "by_position",
         "codes",
         "body_types",
@@ -198,6 +199,7 @@ class Function:
         # After that, which says more if a name in an annotation is missing
         self.own_signature: inspect.Signature | None = _own_signature(func)
         backend = backend_for(func, checker, rules)
+        self.backend: Backend | None = backend
         self.check: Checker | None = None
         self.refusals: tuple[type[Exception], ...] = ()
         if backend is not None:
@@ -491,6 +493,7 @@ def _with_checks(
             checks = read(args)
         owner = args[0] if checks.is_method and args else None
         call = Call(checks.name, owner, checks.defined_in)
+        call.checker = checks.backend
         call.run(checks.check_arguments, call, args, kwargs)
         if checks.codes:
             call.running = Running(checks, owner, call.method_context, call.numbers)
@@ -541,6 +544,7 @@ def _with_checks(
         assert checks is not None and checks.result is not None
         owner = args[0] if checks.is_method else None
         call = Call(checks.name, owner, checks.defined_in)
+        call.checker = checks.backend
         call.start_with(sizes)
         call.run(checks.check_result, call, result, checks.result)
         return result

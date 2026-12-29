@@ -44,6 +44,10 @@ class SizeError(Exception):
     """Raised when sizes that share a TypeVar differ."""
 
 
+class StructureError(Exception):
+    """Raised when a ``PyTree`` doesn't have the same structure as another."""
+
+
 # The allowed lengths, as inclusive (lowest, highest) ranges. A highest of None means
 # no limit, and a constraint of None that any length is allowed.
 type LengthConstraint = tuple[tuple[int, int | None], ...] | None
