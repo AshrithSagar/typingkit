@@ -144,7 +144,7 @@ Config("a")  # Raises: AnnotationError
 - A class of your own that extends `RuntimeGeneric` is checked when subscripted, as in `Curve[int](...)`.
   A bare `Curve2D(...)` is checked only if it fixes a type argument, as in `class Curve2D(Curve[Literal[2]])`.
 - `TypedDataclass` needs the `@dataclass` decorator.
-  Setting a field later isn't checked, so use `frozen=True`.
+  Setting a field later checks its type, but doesn't compare its size to other fields.
 - An alias made with `type Vector[N] = ...` works in annotations, but can't be called.
   Use `Vector = TypedNDArray[tuple[N]]` for that.
 - Computed sizes such as `Add[N, Literal[1]]`, from `typingkit.numpy.dims`, are checked only at runtime.

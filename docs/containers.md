@@ -128,7 +128,7 @@ from typingkit.core import TypedDataclass
 
 T = TypeVar("T", default=Any)
 
-@dataclass(frozen=True)
+@dataclass
 class Config(TypedDataclass):
     rate: float
     layers: list[int] = field(default_factory=list)
@@ -172,8 +172,17 @@ Batch[Literal[3]](obs, TypedNDArray(np.zeros(4)))  # Fails: N is 4, not 3
 
 ### When fields are checked
 
-Fields are checked when an instance is created, not when they are set later.
-So prefer `frozen=True`, and `dataclasses.replace` to make a changed copy.
+Fields are checked when an instance is created, and when one is set later:
+
+```python
+config = Config(0.1)
+config.rate = "fast"  # Raises: AnnotationError
+```
+
+A size is then compared only to those that the type arguments give, as in `Batch[Literal[4]](...)`, and not to those of other fields.
+So you can replace two arrays that share a size one after the other.
+Changes inside of a value, such as `config.layers.append("a")`, aren't seen.
+Make the field a `SizedList` for that.
 A `__post_init__` of your own has to call `super().__post_init__()`.
 
 ### Moving from `SizedDataclass`
@@ -200,14 +209,9 @@ with RuntimeOptions.scoped(validate=False):  # For everything
 
 ## What checks cost
 
-A check adds a few microseconds to creating an array or a small container, and about 5 to 15 to calling a function under `enforce_types`.
-For arrays it doesn't depend on their size.
-Containers take longer with more items, mostly for nested ones such as `list[int]`.
-
+A check adds a few microseconds to creating a small container, and more with more items.
 Two things help in a hot loop:
 
 - Make an alias once, outside of the loop, as in `Vector3 = TypedNDArray[tuple[Literal[3]]]`.
   Subscripting the type each time makes it about 1.5 times slower.
 - Enter `scoped(validate=False)` once, around the loop.
-
-`benchmarks/run.py` in the repository times all of these.

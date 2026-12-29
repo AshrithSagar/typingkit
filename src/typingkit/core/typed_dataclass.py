@@ -7,13 +7,23 @@ Dataclasses that check the type of each field.
 
 # pyright: reportPrivateUsage = false
 
+import inspect
 import sys
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextvars import ContextVar
-from dataclasses import MISSING, fields
+from dataclasses import MISSING, fields, is_dataclass
 from functools import lru_cache
 from types import GenericAlias
-from typing import Any, NamedTuple, Unpack, cast, get_args, get_origin, override
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    NamedTuple,
+    Unpack,
+    cast,
+    get_args,
+    get_origin,
+    override,
+)
 
 from typing_extensions import TypeVar, TypeVarTuple
 
@@ -71,8 +81,8 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
       have another type
     - Without type arguments, as in ``Pair(1, "a")``, a TypeVar can be anything within its
       bound
-    - Checks run when an instance is created, not when a field is set, so prefer
-      ``frozen=True``
+    - A field that is set later is checked too, but its sizes aren't compared to those of
+      other fields. Changes inside of a value, such as ``pair.left.append``, aren't seen
     - A ``__post_init__`` has to call ``super().__post_init__()``
 
     ``class Pair(TypedDataclass[T], checker="beartype", rules=Rules(...))`` chooses what
@@ -127,8 +137,7 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
 
     def _bind(self, read: "_Read") -> Mapping[TypeVar, int]:
         """Check the sizes in all fields, also those inside of others. Returns them."""
-        call = _TypesCall(type(self).__name__, None, ("", ""))
-        call.own_level = "field"
+        call = self._new_call()
         for name, checked, _, _ in read.fields:
             value = getattr(self, name, MISSING)
             if value is not MISSING and checked.is_checkable:
@@ -139,16 +148,60 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
     def _check_types(self, read: "_Read", check: Checker) -> None:
         for name, _, plain, default in read.fields:
             value = getattr(self, name, MISSING)
-            # It isn't set yet if it isn't in __init__
-            if value is MISSING or value is default or plain is Any or plain is object:
-                continue
-            try:
-                check(value, plain)
-            except read.refusals as error:
-                reason = str(error) or repr(error)
-                raise AnnotationError(
-                    f"In {type(self).__name__}(...), field `{name}`: {reason}"
-                ) from error
+            if value is not MISSING:  # As it isn't in __init__, and not set yet
+                self._check_type(read, check, name, value, plain, default)
+
+    def _check_type(
+        self,
+        read: "_Read",
+        check: Checker,
+        name: str,
+        value: Any,
+        plain: Any,
+        default: Any,
+    ) -> None:
+        if value is default or plain is Any or plain is object:
+            return
+        try:
+            check(value, plain)
+        except read.refusals as error:
+            reason = str(error) or repr(error)
+            raise AnnotationError(
+                f"In {type(self).__name__}(...), field `{name}`: {reason}"
+            ) from error
+
+    if not TYPE_CHECKING:  # Else type checkers would allow any attribute to be set
+
+        def __setattr__(self, name: str, value: Any) -> None:
+            is_set = _setters(type(self)).get(name)
+            # While __init__ runs, __post_init__ is still to come, which checks all
+            if is_set is not None and is_set(self, name):
+                self._check_change(name, value)
+            super().__setattr__(name, value)
+
+    def _check_change(self, name: str, value: Any) -> None:
+        """
+        Check a new value for a field by itself. Sizes aren't compared to other fields, as
+        those may be about to change too.
+        """
+        options = self.__runtime_generic_options__()
+        if not (options.validate and getattr(options, "validate_mutation", True)):
+            return
+        alias = vars(self).get("__orig_class__")
+        read: _Read = _hashed_or_not(_read_fields, type(self), alias)
+        for field_name, checked, plain, default in read.fields:
+            if field_name == name:
+                if read.check is not None:
+                    self._check_type(read, read.check, name, value, plain, default)
+                if checked.is_checkable:
+                    call = self._new_call()
+                    call.check(value, checked, f"field `{name}`")
+                    call.check_computed()
+
+    def _new_call(self) -> _TypesCall:
+        call = _TypesCall(type(self).__name__, None, ("", ""))
+        call.own_level = "field"
+        return call
 
     @override
     def __runtime_generic_sizes__(
@@ -161,6 +214,39 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
         for typevar, annotation in mapping_from_alias(alias, cls).items():
             if typevar in sizes:
                 yield annotation, sizes[typevar]
+
+
+type _IsSet = Callable[[Any, str], bool]
+
+
+@lru_cache(maxsize=1024)
+def _setters(cls: Any) -> dict[str, _IsSet]:
+    """
+    How to know that a new value for a field is not the one that ``__init__`` sets: if it
+    has one already, or isn't set there at all.
+    """
+    if not is_dataclass(cls):
+        return {}
+    return {
+        field.name: _always
+        if not field.init
+        else _has_slot_value
+        if inspect.ismemberdescriptor(getattr(cls, field.name, None))
+        else _has_value
+        for field in fields(cls)
+    }
+
+
+def _always(_: Any, __: str) -> bool:
+    return True
+
+
+def _has_value(instance: Any, name: str) -> bool:
+    return name in vars(instance)
+
+
+def _has_slot_value(instance: Any, name: str) -> bool:
+    return hasattr(instance, name)
 
 
 class _Read(NamedTuple):

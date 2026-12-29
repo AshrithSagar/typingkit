@@ -11,7 +11,15 @@ import pickle
 import sys
 import weakref
 from collections.abc import Callable
-from dataclasses import KW_ONLY, InitVar, dataclass, field, fields, replace
+from dataclasses import (
+    KW_ONLY,
+    FrozenInstanceError,
+    InitVar,
+    dataclass,
+    field,
+    fields,
+    replace,
+)
 from types import ModuleType
 from typing import Any, ClassVar, Literal, TypedDict
 
@@ -486,6 +494,136 @@ class TestCheckers:
         with RuntimeOptions.scoped(validate=False):
             config("a")
             pair[int]("a", "b")
+
+
+class TestSettingFields:
+    """The type is checked, and sizes only against those that the type arguments give."""
+
+    def test_type(self) -> None:
+        made = config(1.0)
+        made.rate = 2
+        made.layers = [1]
+        for name, wrong in (("rate", "a"), ("layers", ["a"]), ("name", None)):
+            before = getattr(made, name)
+            with pytest.raises(AnnotationError, match=f"field `{name}`"):
+                setattr(made, name, wrong)
+            assert getattr(made, name) is before
+
+    def test_type_argument(self) -> None:
+        @dataclass
+        class Box(TypedDataclass[T]):
+            value: T
+
+        box: Any = Box
+        made = box[int](1)
+        made.value = 2
+        with pytest.raises(AnnotationError):
+            made.value = "a"
+        box(1).value = "a"  # Can be anything
+
+        @dataclass
+        class Ints(Box[int]): ...
+
+        ints: Any = Ints(1)
+        with pytest.raises(AnnotationError):
+            ints.value = "a"
+
+    def test_sizes(self) -> None:
+        @dataclass
+        class Rows(TypedDataclass[N]):
+            x: TypedNDArray[tuple[N, Literal[2]], np.dtype[np.float64]]
+            y: Vector[N]
+            more: "list[Vector[N]] | None" = None
+
+        rows: Any = Rows
+        made = rows(np.zeros((4, 2)), np.zeros(4))
+        made.x = np.zeros((5, 2))  # One after the other
+        made.y = np.zeros(5)
+        with pytest.raises(DimensionError):
+            made.x = np.zeros((5, 3))
+        with pytest.raises(DTypeError):
+            made.x = np.zeros((5, 2), int)
+        with pytest.raises(DimensionError):
+            made.more = [np.zeros(1), np.zeros(2)]
+
+        given = rows[Literal[4]](np.zeros((4, 2)), np.zeros(4))
+        given.y = np.ones(4)
+        with pytest.raises(DimensionError):
+            given.y = np.zeros(5)
+
+    @pytest.mark.parametrize("slots", [False, True])
+    def test_own_post_init(self, slots: bool) -> None:
+        class Computed(TypedDataclass):
+            x: list[int]
+            y: int = field(init=False)
+            z: int = field(init=False)
+
+            def __post_init__(self) -> None:
+                self.x = list(self.x)  # May have been a tuple
+                self.y = len(self.x)
+                TypedDataclass.__post_init__(self)
+
+        decorate: Any = dataclass
+        cls = decorate(slots=slots)(Computed)
+        made = cls((1, 2))
+        assert (made.x, made.y) == ([1, 2], 2)
+        for name in ("x", "y", "z"):  # The last one has no value yet
+            with pytest.raises(AnnotationError):
+                setattr(made, name, "a")
+        made.z = 1
+
+    @pytest.mark.parametrize("slots", [False, True])
+    def test_copies(self, slots: bool) -> None:
+        cls: Any = dataclass(slots=slots)(type("Point", (TypedDataclass,), {
+            "__annotations__": {"x": int}, "__module__": __name__,
+        }))  # fmt: skip
+        for made in (copy.copy(cls(1)), copy.deepcopy(cls(1))):
+            with pytest.raises(AnnotationError):
+                made.x = "a"
+
+    def test_nothing_is_added_to_the_object(self) -> None:
+        """So ``Config(**vars(config))`` works."""
+        made = config(1.0)
+        made.rate = 2.0
+        assert vars(made) == {"rate": 2.0, "name": "a", "layers": []}
+
+    def test_other_attributes(self) -> None:
+        made = config(1.0)
+        made.other = "a"
+        assert made.other == "a"
+
+    def test_default(self) -> None:
+        @dataclass
+        class Optional(TypedDataclass):
+            value: int = None  # type: ignore[assignment]  # pyright: ignore
+
+        made: Any = Optional(1)
+        made.value = None
+
+    def test_frozen(self) -> None:
+        made = pair[int](1, 2)
+        with pytest.raises(FrozenInstanceError):
+            made.left = 3
+
+    def test_rules_and_checker(self) -> None:
+        @dataclass
+        class Strict(TypedDataclass, rules=Rules(bool_as_int=False)):
+            x: int
+
+        @dataclass
+        class Nothing(TypedDataclass, checker=None):
+            x: int
+
+        made: Any = Strict(1)
+        with pytest.raises(AnnotationError):
+            made.x = True
+        made = Nothing(1)
+        made.x = "a"
+
+    def test_turned_off(self) -> None:
+        made = config(1.0)
+        with RuntimeOptions.scoped(validate=False):
+            made.rate = "a"
 
 
 HEADER = """

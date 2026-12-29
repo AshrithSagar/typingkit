@@ -6,6 +6,7 @@ Changes that may break code are marked with **Breaking**.
 ## Unreleased
 
 - Add `TypedDataclass`, a base for dataclasses that [checks every field](https://ashrithsagar.github.io/typingkit/containers/#dataclasses), such as `rate: float`, or `left: T` in `Pair[int](1, 2)`.
+  Fields that are set later are checked too, though sizes aren't compared to other fields then.
 - Deprecate `SizedDataclass`, which will be removed in 0.6.0.
   Use `TypedDataclass` instead, or with `checker=None`, which is the closest to it.
 - Fix a `SizedDataclass` that uses a TypeVar of the one it extends for something else, as in `class Swapped(Parent[N, M])`, which refused correct sizes.
