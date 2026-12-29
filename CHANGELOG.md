@@ -3,7 +3,7 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
-## Unreleased
+## 0.5.2
 
 - Fix `enforce_types` for annotations in quotes, or with `from __future__ import annotations`, that use the type parameters of a class or names inside of a function.
   They raised a `NameError`, or meant something else of the same name in the module.
