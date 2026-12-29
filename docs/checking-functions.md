@@ -211,6 +211,32 @@ It keeps sizes only if the value fits.
 - Each takes about 1 µs once a type has been checked a few times.
   Functions that don't use them aren't slower.
 
+## Generators
+
+A generator runs after its call, whenever an item is asked for.
+The sizes of the call are in effect then, and what it yields is checked:
+
+```python
+from collections.abc import Iterator
+
+
+@enforce_types
+def batches(x: TypedNDArray[tuple[M, N]], size: int) -> Iterator[TypedNDArray[tuple[int, N]]]:
+    for start in range(0, len(x), size):
+        yield TypedNDArray(x[start : start + size])
+
+
+for batch in batches(TypedNDArray(np.ones((5, 3))), 2):
+    batch.shape  # (2, 3), (2, 3), then (1, 3)
+```
+
+The arguments are checked in the call itself, before the first item.
+With `Generator[Item, Sent, Result]`, what is sent to it and what it returns are checked too.
+`async` generators work the same.
+
+A `TypeVar` is one size in the whole call, so also in every item.
+If items may differ, as the last batch above does, write `int` for that size.
+
 ## Other rules
 
 - A value in a union may be of any of its types.
@@ -388,7 +414,7 @@ These are left out:
 - What has `@typing.no_type_check`, for a function or a whole class.
 - Functions inside of other functions, as those are made again in each call.
   Use `@enforce_types` for them.
-- `async` generators, and functions that Numba compiles, such as with `@njit`.
+- Functions that Numba compiles, such as with `@njit`.
 - Annotations that can't be read, such as with a name that is imported only under `if TYPE_CHECKING`.
   The other parameters are still checked, and there is one warning for each module.
 

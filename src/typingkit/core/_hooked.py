@@ -9,7 +9,7 @@ wasn't written with typingkit in mind.
 # pyright: reportPrivateUsage = false
 
 import inspect
-from collections.abc import Callable, Generator
+from collections.abc import AsyncGenerator, Callable, Generator
 from dataclasses import is_dataclass
 from functools import wraps
 from typing import Any, cast
@@ -25,11 +25,11 @@ def make_decorators(
     """The decorators for functions and for dataclasses."""
 
     def decorate(func: Any) -> Any:
-        if inspect.isasyncgenfunction(func):
-            return func  # A wrapper can't pass on all that is done with one
         checked: Any = checked_if_readable(func, checker, rules)
         if inspect.isgeneratorfunction(func):
             checked = _as_generator(func, checked)
+        elif inspect.isasyncgenfunction(func):
+            checked = _as_async_generator(func, checked)
         setattr(checked, _HOOKED, func)
         return checked
 
@@ -59,5 +59,33 @@ def _as_generator(func: Any, checked: Any) -> Any:
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         items: Generator[Any, Any, Any] = checked(*args, **kwargs)
         return (yield from items)
+
+    return wrapper
+
+
+def _as_async_generator(func: Any, checked: Any) -> Any:
+    """The same for an ``async`` one, for which there is no ``yield from``."""
+
+    @wraps(func)
+    async def wrapper(*args: Any, **kwargs: Any) -> Any:
+        items: AsyncGenerator[Any, Any] = checked(*args, **kwargs)
+        step: Any = items.asend
+        value: Any = None
+        try:
+            while True:
+                try:
+                    item = await step(value)
+                except StopAsyncIteration:
+                    return
+                try:
+                    value = yield item  # pyright: ignore[reportUnknownVariableType]
+                except GeneratorExit:
+                    raise
+                except BaseException as error:
+                    step, value = items.athrow, error
+                else:
+                    step = items.asend
+        finally:
+            await items.aclose()
 
     return wrapper

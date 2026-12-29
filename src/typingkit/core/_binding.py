@@ -36,6 +36,7 @@ from typingkit.core._dims import (
     Size,
     broadcast_all,
     is_variable,
+    variables_in,
 )
 from typingkit.core._instances import keys_of_class, sizes_of_instance
 from typingkit.core._matching import (
@@ -88,6 +89,13 @@ def outside_constructors() -> Generator[None]:
         yield
     finally:
         _runtime_typevar_ctx.reset(token)
+
+
+class AnnotationError(TypeError):
+    """
+    Raised when a value doesn't fit the annotation of a parameter or result. The error of
+    the checker that refused it is the ``__cause__``.
+    """
 
 
 _INTEGER: Any = Integral  # Type checkers don't know that a bool is one too
@@ -347,6 +355,30 @@ class Checked:
             *((key, keys) for key in contents),
             *((item, values_of_keys) for item in contents.values()),
         ]
+
+
+def find_sizes(found: Iterable[Checked], scope: Scope) -> Sizes:
+    """
+    The TypeVars of single numbers in a signature that are a size: of an array or
+    container in it, or maybe of the instance, which is only known in a call.
+    """
+    numbers = {typevar for checked in found for typevar in checked.reads.numbers}
+    if not numbers:
+        return {}
+    in_signature = set[Any]()
+    for checked in found:
+        for parsed in checked.reads.parsed:
+            if parsed.is_certain:
+                for dim in parsed.dims:
+                    in_signature.update(variables_in((dim,)))
+                    if is_computed(dim):
+                        in_signature.update(dim.__parameters__)
+    return {
+        typevar: typevar in in_signature
+        for typevar in numbers
+        if typevar in in_signature
+        or unwrap_quoted(resolved_bound(typevar, scope), scope) is int
+    }
 
 
 # Others may be lazy, or used up by iterating

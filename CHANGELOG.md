@@ -7,6 +7,10 @@ Changes that may break code are marked with **Breaking**.
 
 - Add `check_type` and `fits_type` to `typingkit.core`, to [check a value inside of a function](https://ashrithsagar.github.io/typingkit/checking-functions/#inside-a-function).
   Its sizes are compared to those of the arguments, and new ones are kept for the rest of the call.
+- Check generators while they run: the sizes of the call are in effect in the body, and what is yielded, sent and returned is checked against `Iterator[...]` or `Generator[...]`.
+  Also for `async` generators, and with the import hook.
+  **Breaking**: a generator that yields something else than it says raises an error now, and a `TypeVar` is one size in all of its items.
+  Use `int` for a size that differs, such as that of the last batch.
 - Functions with tensors of PyTorch or arrays of JAX are checked about 10 times faster.
   They didn't get faster after the first calls before, as those with NumPy arrays do.
 - Functions with computed sizes such as `Add[N, Literal[1]]`, or a union of arrays with different numbers of dimensions, are checked about 20 times faster.

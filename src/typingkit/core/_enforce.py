@@ -11,7 +11,7 @@ types and binds their sizes, and a checker from ``typingkit.checkers`` checks th
 import inspect
 import sys
 import warnings
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from functools import wraps
 from typing import (
     Any,
@@ -24,6 +24,7 @@ from typing import (
 
 from typing_extensions import TypeVar
 
+import typingkit.core._generators as _generators
 import typingkit.core._quick as _quick
 from typingkit._compat import signature_of
 from typingkit._environment import IS_DISABLED
@@ -36,22 +37,19 @@ from typingkit.checkers._settings import (
     defined_function,
 )
 from typingkit.core._binding import (
+    AnnotationError,
     Annotations,
     Call,
     Checked,
-    Sizes,
+    find_sizes,
     outside_constructors,
 )
-from typingkit.core._dimexpr import is_computed
-from typingkit.core._dims import variables_in
 from typingkit.core._instances import keys_of_class
 from typingkit.core._names import NamesAround
 from typingkit.core._options import RuntimeOptions
 from typingkit.core._plain import (
     Scope,
     by_name,
-    resolved_bound,
-    unwrap_quoted,
 )
 from typingkit.core._quick import Parameter, quick_function
 from typingkit.core._running import Running, codes_with_checks
@@ -70,13 +68,6 @@ __all__ = [
 
 P = ParamSpec("P")  # ParamSpec for function parameters
 R = TypeVar("R")  # TypeVar for return type
-
-
-class AnnotationError(TypeError):
-    """
-    Raised when a value doesn't fit the annotation of a parameter or result. The error of
-    the checker that refused it is the ``__cause__``.
-    """
 
 
 _KINDS: tuple[Callable[[Any], bool], ...] = (
@@ -119,6 +110,8 @@ class Function:
         "by_position",
         "codes",
         "body_types",
+        "result_type",
+        "scope",
     )
 
     def __init__(
@@ -150,6 +143,9 @@ class Function:
             codes_with_checks(func) if is_checked else frozenset()
         )
         self.body_types: Any = None  # Once it is used
+        # The annotation of the result, for a generator
+        self.result_type: Any = Any
+        self.scope: Scope = Scope({}, {})
         self.name: str
         hints: dict[str, Checked]
         self.name, hints = self._read(func) if is_checked else ("", {})
@@ -254,6 +250,7 @@ class Function:
                 type_params,
             )
         )
+        self.result_type, self.scope = hints.get("return", Any), annotations.scope
         checked: dict[str, Checked] = {}
         parameters = signature_of(func).parameters
         for name, hint in hints.items():
@@ -476,30 +473,6 @@ def _own_signature(func: Any) -> inspect.Signature | None:
         return None
 
 
-def find_sizes(found: Iterable[Checked], scope: Scope) -> Sizes:
-    """
-    The TypeVars of single numbers in a signature that are a size: of an array or
-    container in it, or maybe of the instance, which is only known in a call.
-    """
-    numbers = {typevar for checked in found for typevar in checked.reads.numbers}
-    if not numbers:
-        return {}
-    in_signature = set[Any]()
-    for checked in found:
-        for parsed in checked.reads.parsed:
-            if parsed.is_certain:
-                for dim in parsed.dims:
-                    in_signature.update(variables_in((dim,)))
-                    if is_computed(dim):
-                        in_signature.update(dim.__parameters__)
-    return {
-        typevar: typevar in in_signature
-        for typevar in numbers
-        if typevar in in_signature
-        or unwrap_quoted(resolved_bound(typevar, scope), scope) is int
-    }
-
-
 def _with_checks(
     func: Callable[P, R],
     read: Callable[[tuple[Any, ...]], Function],
@@ -537,6 +510,28 @@ def _with_checks(
             return result
 
         return cast(Callable[P, R], async_wrapper)
+
+    is_async = inspect.isasyncgenfunction(func)
+    if is_async or inspect.isgeneratorfunction(func):
+        # Its body runs whenever an item is asked for
+        @wraps(func)
+        def generator_wrapper(*args: Any, **kwargs: Any) -> Any:
+            if RuntimeOptions.is_turned_off():
+                return func(*args, **kwargs)
+            call, checks = start(args, kwargs)
+            if call.running is None:
+                owner = args[0] if checks.is_method and args else None
+                call.running = Running(checks, owner, call.method_context, call.numbers)
+            types = _generators.read_steps(checks.result_type, checks.scope)
+            run: Any = (
+                _generators.run_async_steps if is_async else _generators.run_steps
+            )
+            result = run(call, call.running, func(*args, **kwargs), types)
+            if checks.result is not None:
+                call.run(checks.check_result, call, result, checks.result)
+            return result
+
+        return cast(Callable[P, R], generator_wrapper)
 
     quick: Callable[..., Any] | None = None
     calls = 0

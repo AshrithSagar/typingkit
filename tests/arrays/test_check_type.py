@@ -11,7 +11,7 @@ import asyncio
 import gc
 import threading
 import weakref
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from typing import Any, Literal, TypeVarTuple
 
 import numpy as np
@@ -367,20 +367,6 @@ def test_async_functions() -> None:
             await f(ones(3), ones(2, 5))
 
     asyncio.run(run())
-
-
-def test_generators_compare_within_a_value_only() -> None:
-    @enforce_types
-    def items(x: A[tuple[N]]) -> Iterator[int]:
-        check(ones(9), A[tuple[N]])  # The call is over by now
-        yield 1
-
-    @enforce_types
-    def f(x: A[tuple[N]]) -> None:
-        check(x, A[tuple[N]])
-        list(items(ones(2)))
-
-    f(ones(3))
 
 
 def test_threads() -> None:

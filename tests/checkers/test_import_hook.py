@@ -6,6 +6,7 @@ Packages whose functions are checked without a decorator, also by pytest and in 
 # tests/checkers/test_import_hook.py
 
 import ast
+import asyncio
 import importlib
 import inspect
 import os
@@ -244,11 +245,17 @@ def test_numba_is_left_out(load: Load) -> None:
 
 def test_functions_stay_what_they_are(load: Load) -> None:
     module = load("""
-        from collections.abc import Generator
+        from collections.abc import AsyncGenerator, Generator
         def generate(x: int) -> Generator[int, str, str]:
             got = yield x
             return got
         async def later(x: int) -> int: return x
+        async def each(x: int) -> AsyncGenerator[int, str]:
+            try:
+                got = yield x
+            except KeyError:
+                got = -1
+            yield got
         def plain(x: int, y: str = "a") -> int:
             '''Says something.'''
             return x
@@ -262,6 +269,20 @@ def test_functions_stay_what_they_are(load: Load) -> None:
     with pytest.raises(AnnotationError):
         next(module.generate("a"))
     assert inspect.iscoroutinefunction(module.later)
+    assert inspect.isasyncgenfunction(module.each)
+
+    async def run() -> None:
+        items = module.each(1)
+        assert await anext(items) == 1
+        assert await items.athrow(KeyError()) == -1
+        items = module.each(1)
+        await anext(items)
+        with pytest.raises(AnnotationError, match="yielded item"):
+            await items.asend("a")
+        with pytest.raises(AnnotationError):
+            await anext(module.each("a"))
+
+    asyncio.run(run())
     assert module.plain.__doc__ == "Says something."
     assert str(inspect.signature(module.plain)) == "(x: int, y: str = 'a') -> int"
     assert inspect.getsource(module.plain).startswith("def plain(")

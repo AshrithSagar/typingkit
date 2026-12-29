@@ -20,8 +20,14 @@ import typingkit.core._quick as _quick
 from typingkit.checkers._backends import Backend, Known
 from typingkit.checkers._rules import Checker
 from typingkit.checkers._settings import UNSET, backend_for
-from typingkit.core._binding import Annotations, Call, Checked, outside_constructors
-from typingkit.core._enforce import AnnotationError, find_sizes
+from typingkit.core._binding import (
+    AnnotationError,
+    Annotations,
+    Call,
+    Checked,
+    find_sizes,
+    outside_constructors,
+)
 from typingkit.core._options import RuntimeOptions, turned_on
 from typingkit.core._plain import Scope
 from typingkit.core._running import Running, running_with
@@ -149,6 +155,23 @@ def _types_of_module(module: _Module) -> BodyTypes:
 def _nothing() -> None: ...
 
 
+class _AcceptAll:
+    """A checker for what no checker is for, so that only sizes are checked."""
+
+    def __call__(self, value: Any, expected: Any, /) -> None: ...
+
+    def fits_by_type(self, value_type: type, expected: Any, /) -> bool:
+        return True
+
+
+def types_of_annotations(found: Running) -> BodyTypes:
+    """For what the annotations of the function say, rather than ``check_type``."""
+    types = found.function.body_types or _types_of(found)
+    if found.function.check is not None:
+        return types
+    return BodyTypes(types.names, Backend(_AcceptAll(), ()))
+
+
 def _types_of(found: Running) -> BodyTypes:
     function = found.function
     if function.body_types is None:
@@ -169,36 +192,62 @@ def _refusal(
     doesn't fit, give the error, and add nothing.
     """
     found = running_with(code)
-    if found is None:
-        types = _types_of_module(_Module(names, code.co_filename))
-        expected = types.get(tp, {})
-        if expected.quick is not None:
-            if expected.quick(value, {}, None, _NOWHERE) is not None:
-                return None
-        name = "check_type" if code.co_name.startswith("<") else code.co_name
-        call = Call(name, None, _NOWHERE)
-    else:
-        function = found.function
-        types = function.body_types or _types_of(found)
-        expected = types.get(tp, found.sizes)
-        if expected.quick is not None:
-            where = function.defined_in
-            has_new = expected.quick(value, found.sizes, found.owner, where)
-            if has_new is not None:
-                found.has_new = found.has_new or has_new
-                return None
-        call = Call(function.name, found.owner, function.defined_in)
-        call.start_with(found.sizes)
-        if expected.unsized:  # The instance may have it
-            sizes = {**call.class_context, **call.method_context}
-            expected = types.get(tp, sizes)
+    if found is not None:
+        return refusal_in(found, value, tp)
+    types = _types_of_module(_Module(names, code.co_filename))
+    expected = types.get(tp, {})
+    if expected.quick is not None:
+        if expected.quick(value, {}, None, _NOWHERE) is not None:
+            return None
+    name = "check_type" if code.co_name.startswith("<") else code.co_name
+    return _refusal_of(Call(name, None, _NOWHERE), value, expected, types, _WHERE)
 
+
+def refusal_in(
+    found: Running,
+    value: Any,
+    tp: Any,
+    where: str = _WHERE,
+    types: BodyTypes | None = None,
+) -> Exception | None:
+    """
+    Check ``value`` as part of the call ``found``, and add its sizes to that. If it
+    doesn't fit, give the error, and add nothing. ``where`` is what to call it in that,
+    and ``types`` are others than those of ``check_type``.
+    """
+    function = found.function
+    if types is None:
+        known: BodyTypes | None = function.body_types
+        types = _types_of(found) if known is None else known
+    expected = types.get(tp, found.sizes)
+    if expected.quick is not None:
+        has_new = expected.quick(value, found.sizes, found.owner, function.defined_in)
+        if has_new is not None:
+            found.has_new = found.has_new or has_new
+            return None
+    call = Call(function.name, found.owner, function.defined_in)
+    call.start_with(found.sizes)
+    if expected.unsized:  # The instance may have it
+        expected = types.get(tp, {**call.class_context, **call.method_context})
+    error = _refusal_of(call, value, expected, types, where)
+    if error is None:
+        for typevar, size in call.method_context.items():
+            if found.sizes.get(typevar) is None:
+                found.sizes[typevar] = size
+                found.has_new = True
+        found.numbers.update(call.numbers)
+    return error
+
+
+def _refusal_of(
+    call: Call, value: Any, expected: _Expected, types: BodyTypes, where: str
+) -> Exception | None:
     is_right_size = False
 
     def check() -> None:
         nonlocal is_right_size
         if expected.checked.is_checkable:
-            call.check(value, expected.checked, _WHERE)
+            call.check(value, expected.checked, where)
             call.check_computed()
         is_right_size = True
         known = expected.known
@@ -210,7 +259,7 @@ def _refusal(
         except types.refusals as error:
             reason = str(error) or repr(error)
             raise AnnotationError(
-                f"In {call.func_name}(...), {_WHERE}: {reason}"
+                f"In {call.func_name}(...), {where}: {reason}"
             ) from error
         known.add(types.check, value, plain)
 
@@ -224,12 +273,6 @@ def _refusal(
         if is_right_size and not isinstance(error, AnnotationError):
             raise  # Of the checker itself
         return error
-    if found is not None:
-        for typevar, size in call.method_context.items():
-            if found.sizes.get(typevar) is None:
-                found.sizes[typevar] = size
-                found.has_new = True
-        found.numbers.update(call.numbers)
     expected.count(types.check)
     return None
 

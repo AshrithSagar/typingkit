@@ -32,13 +32,15 @@ from typingkit.checkers._backends import Known
 from typingkit.checkers._rules import Checker, Rules
 from typingkit.checkers._settings import UNSET, backend_for, check_arguments
 from typingkit.core._binding import (
+    AnnotationError,
     Annotations,
     Call,
     Checked,
+    find_sizes,
     outside_constructors,
 )
 from typingkit.core._dims import Size, sizes_by_argument
-from typingkit.core._enforce import AnnotationError, _how_to_define, find_sizes
+from typingkit.core._enforce import _how_to_define
 from typingkit.core._parsed import has_sizes
 from typingkit.core._plain import Scope, by_name
 from typingkit.core._quick import QuickFields

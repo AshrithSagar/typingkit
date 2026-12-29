@@ -151,15 +151,14 @@ An `InitVar` isn't checked, as it isn't a field.
 
 It checks what a function is given and returns, but not:
 
-- The items of iterators and generators, as looking at them would use them up.
+- The items of iterators that a function is given, as looking at them would use them up.
+  Those that a [generator](checking-functions.md#generators) yields are checked.
 - The result of a function whose decorator returns something else, such as `@contextmanager`.
 - Sizes in a tuple of varying length, as in `tuple[Vector[N], *tuple[int, ...]]`.
   So `shape: tuple[*Batch, N]` takes any numbers.
 - Whether an `int` is the size in `Add[N, Literal[1]]` or `AtMost[Literal[3]]`.
   A parameter with such an annotation takes any `int`.
 - `Self`, `P.args` and `P.kwargs`.
-- Sizes inside of a generator, as its call is over before it runs.
-  [`check_type`](checking-functions.md#inside-a-function) compares them within one value only there.
 - `SizedSequence` and `SizedMapping`, which are for type checkers.
 - The sizes of arrays and containers inside a `TypedDict`.
   A plain array is refused there, so make it a `TypedNDArray`.
