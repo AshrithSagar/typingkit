@@ -41,7 +41,7 @@ Use `torch.Tensor` for that.
 
 ## Functions and dataclasses
 
-[`enforce_types`](checking-functions.md) and `SizedDataclass` work as they do for NumPy, and can mix all of these:
+[`enforce_types`](checking-functions.md) and [`TypedDataclass`](containers.md#dataclasses) work as they do for NumPy, and can mix all of these:
 
 ```python
 class Linear(torch.nn.Module):

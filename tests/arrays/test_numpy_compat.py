@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 from typing_extensions import TypeVar
 
-from typingkit.core import SizedDataclass
+from typingkit.core import TypedDataclass
 from typingkit.numpy import DTypeError, RankError, TypedNDArray, enforce_types
 
 N = TypeVar("N", bound=int, default=int)
@@ -176,7 +176,7 @@ class TestScalars:
 
     def test_dataclass(self) -> None:
         @dataclass
-        class Loss(SizedDataclass[N]):
+        class Loss(TypedDataclass[N]):
             each: TypedNDArray[tuple[N]]
             total: TypedNDArray[tuple[()]]
 

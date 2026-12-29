@@ -43,7 +43,7 @@ from typingkit.core._validators import (
     describe_lengths,
     is_length_allowed,
 )
-from typingkit.core.dataclass import SizedDataclass, _checked_fields, _hints_of
+from typingkit.core.dataclass import CheckedDataclass, _checked_fields, _hints_of
 from typingkit.core.generics import (
     RuntimeGeneric,
     _substitute,
@@ -152,7 +152,9 @@ def _is_container(annotation: Any) -> bool:
     return (
         isinstance(origin, type)
         and issubclass(origin, RuntimeGeneric)
-        and (origin._runtime_view_of_ is not None or issubclass(origin, SizedDataclass))
+        and (
+            origin._runtime_view_of_ is not None or issubclass(origin, CheckedDataclass)
+        )
     )
 
 
@@ -209,7 +211,7 @@ def _without_defaults(annotation: Any) -> Any:
 
 def _container_dims(annotation: Any) -> tuple[Any, ...]:
     """The type arguments of a container or dataclass that are sizes."""
-    if not is_specialised(annotation, SizedDataclass):
+    if not is_specialised(annotation, CheckedDataclass):
         return (unwrap_annotation(get_runtime_args(annotation)[0]),)
     origin: Any = get_origin(annotation)
     return _arguments_for(annotation, _size_typevars(origin))
@@ -231,7 +233,7 @@ def _size_typevars(cls: Any) -> set[TypeVar]:
         before = count
         for owner, sizes in tuple(found.items()):
             for member in _field_members(owner):
-                if is_specialised(member, SizedDataclass):
+                if is_specialised(member, CheckedDataclass):
                     inner = found.setdefault(get_origin(member), set())
                     dims = _arguments_for(member, inner)
                 else:

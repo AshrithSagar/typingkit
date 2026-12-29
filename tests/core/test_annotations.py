@@ -20,11 +20,11 @@ from typingkit.core import (
     ItemError,
     LengthError,
     RuntimeGeneric,
-    SizedDataclass,
     SizedDict,
     SizedList,
     SizedListOptions,
     SizeError,
+    TypedDataclass,
 )
 from typingkit.core.generics import describes_generic, unwrap_annotation
 from typingkit.numpy import DimensionError, DTypeError, TypedNDArray, enforce_types
@@ -127,7 +127,7 @@ class TestContainers:
         N = TypeVar("N", bound=int, default=int)
 
         @dataclass
-        class Table(SizedDataclass[N]):
+        class Table(TypedDataclass[N]):
             row: Row
             maybe: MaybeRow
             named: Annotated[SizedList[N, str], "note"]
@@ -242,7 +242,7 @@ class TestArrays:
 
     def test_dataclass(self) -> None:
         @dataclass
-        class Batch(SizedDataclass[N]):
+        class Batch(TypedDataclass[N]):
             a: Vector[N]
             b: TypedNDArray[tuple[Annotated[N, "same"]]]
 
@@ -337,7 +337,7 @@ class TestUnions:
 
     def test_different_types(self) -> None:
         @dataclass
-        class Table(SizedDataclass[N]):
+        class Table(TypedDataclass[N]):
             index: TypedNDArray[tuple[N]]
             names: TypedNDArray[tuple[N]] | SizedList[N, str] | None
 

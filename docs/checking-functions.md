@@ -55,7 +55,7 @@ multiply(matrix, Vector(np.ones(4)))  # Raises: DimensionError, as N is 3 alread
 Inside the function, `M` and `N` stand for these sizes.
 A bare `Vector` has size `N` there, as that is how the alias is written, so the result needs `Vector[M]`.
 
-This works for arrays, `Sized` containers and each `SizedDataclass`, which can share sizes.
+This works for arrays, `Sized` containers and each `TypedDataclass`, which can share sizes.
 Their dtypes and items are checked too:
 
 ```python

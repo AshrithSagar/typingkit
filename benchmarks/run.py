@@ -21,9 +21,9 @@ from typing_extensions import TypeVar
 from typingkit.core import (
     RuntimeGeneric,
     RuntimeOptions,
-    SizedDataclass,
     SizedDict,
     SizedList,
+    TypedDataclass,
 )
 from typingkit.numpy import TypedNDArray, enforce_shapes, enforce_types  # pyright: ignore[reportDeprecated]
 
@@ -77,7 +77,7 @@ class Model(RuntimeGeneric[N]):
 
 
 @dataclass
-class Batch(SizedDataclass[N]):
+class Batch(TypedDataclass[N]):
     a: TypedNDArray[tuple[N]]
     b: TypedNDArray[tuple[N]]
 

@@ -21,12 +21,12 @@ from typingkit.core import (
     LengthError,
     RuntimeGeneric,
     RuntimeOptions,
-    SizedDataclass,
     SizedDict,
     SizedFrozenDict,
     SizedFrozenSet,
     SizedList,
     SizedTuple,
+    TypedDataclass,
     get_runtime_args,
 )
 from typingkit.numpy import DimensionError, DTypeError, RankError, TypedNDArray
@@ -261,7 +261,7 @@ class TestDataclasses:
 
     def test_sized_dataclass(self) -> None:
         @dataclass
-        class Batch(SizedDataclass[N]):
+        class Batch(TypedDataclass[N]):
             a: TypedNDArray[tuple[N]]
             b: TypedNDArray[tuple[N]]
 

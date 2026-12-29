@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from typing_extensions import TypeVar
 
-from typingkit.core import RuntimeOptions, SizedDataclass, SizedList, SizeError
+from typingkit.core import RuntimeOptions, SizedList, SizeError, TypedDataclass
 
 torch: Any = pytest.importorskip("torch")
 
@@ -179,7 +179,7 @@ class TestEnforceTypes:
 
 def test_dataclass() -> None:
     @dataclass
-    class Batch(SizedDataclass[N]):
+    class Batch(TypedDataclass[N]):
         x: TypedTensor[tuple[N, Literal[2]], F32]
         y: TypedTensor[tuple[N]] | None = None
 
@@ -191,7 +191,7 @@ def test_dataclass() -> None:
         make(x, torch.ones(4))
     with pytest.raises(DTypeError):
         make(x.double())
-    with pytest.raises(TypeError, match="Field 'x'"):
+    with pytest.raises(TypeError, match="field `x`: expected 'Tensor'"):
         make(np.ones((3, 2)))
 
 

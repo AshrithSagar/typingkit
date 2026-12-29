@@ -32,7 +32,7 @@ from typingkit.core._enforce import (
 )
 from typingkit.core._plain import Scope, by_name
 from typingkit.core.dataclass import (
-    SizedDataclass,
+    CheckedDataclass,
     _checked_fields,
     _hashed_or_not,
     _hints_of,
@@ -54,7 +54,7 @@ Ts = TypeVarTuple("Ts", default=Unpack[tuple[()]])
 _is_inside: ContextVar[bool] = ContextVar("_is_inside", default=False)
 
 
-class TypedDataclass(SizedDataclass[Unpack[Ts]]):
+class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
     """
     Base for dataclasses that check each field against its annotation:
 
@@ -167,7 +167,7 @@ class _Read(NamedTuple):
     """What to check in the fields of a class."""
 
     with_sizes: tuple[tuple[str, Any], ...]
-    """As ``SizedDataclass`` has it."""
+    """The fields that ``CheckedDataclass`` checks."""
     has_more_sizes: bool
     """Whether others have sizes too, such as numbers, or arrays in a list."""
     fields: tuple[tuple[str, _Checked, Any, Any], ...]

@@ -17,10 +17,10 @@ from typing_extensions import TypeVar
 
 from typingkit.core import (
     RuntimeGeneric,
-    SizedDataclass,
     SizedDict,
     SizedList,
     SizeError,
+    TypedDataclass,
     _binding,
 )
 from typingkit.core._binding import Checked, Function, with_checks
@@ -38,25 +38,25 @@ type Columns[X] = TypedNDArray[tuple[X]] | None  # type: ignore[type-var]
 
 
 @dataclass
-class Table(SizedDataclass[M, N, T]):
+class Table(TypedDataclass[M, N, T]):
     rows: SizedDict[M, str, T]
     columns: Columns[N]
     child: "Table[M, N, T] | None" = None
 
 
 @dataclass
-class Swap(SizedDataclass[M, N]):
+class Swap(TypedDataclass[M, N]):
     a: SizedList[M, int]
     child: "Swap[N, M] | None" = None
 
 
 @dataclass
-class Ping(SizedDataclass[M, N]):
+class Ping(TypedDataclass[M, N]):
     pong: "Pong[N, M] | None" = None
 
 
 @dataclass
-class Pong(SizedDataclass[M, N]):
+class Pong(TypedDataclass[M, N]):
     a: SizedList[M, int]
     ping: "Ping[M, N] | None" = None
 

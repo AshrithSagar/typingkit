@@ -114,7 +114,7 @@ recent.append(3)  # Passes, and drops the 1
 assert list(recent) == [2, 3]
 ```
 
-## Fields that share a size
+## Dataclasses
 
 `TypedDataclass` checks the type of every field:
 
@@ -153,16 +153,13 @@ A default may have another type, as in `rate: float = None`.
 
 ### Fields that share a size
 
-`SizedDataclass` only checks arrays, `Sized` containers and others of these dataclasses, and ignores the other fields.
-Sizes that use the same TypeVar have to be equal, which needs no type arguments.
+Sizes that use the same TypeVar have to be equal, which needs no type arguments:
 
 ```python
-from typingkit.core import SizedDataclass
-
 N = TypeVar("N", bound=int, default=int)
 
 @dataclass(frozen=True)
-class Batch(SizedDataclass[N]):
+class Batch(TypedDataclass[N]):
     obs: TypedNDArray[tuple[N, Literal[2]]]
     act: TypedNDArray[tuple[N]]
 
@@ -175,9 +172,16 @@ Batch[Literal[3]](obs, TypedNDArray(np.zeros(4)))  # Fails: N is 4, not 3
 
 ### When fields are checked
 
-Fields of both are checked when an instance is created, not when they are set later.
+Fields are checked when an instance is created, not when they are set later.
 So prefer `frozen=True`, and `dataclasses.replace` to make a changed copy.
 A `__post_init__` of your own has to call `super().__post_init__()`.
+
+### Moving from `SizedDataclass`
+
+`SizedDataclass` is deprecated, and will be removed in 0.6.0.
+It ignored every field without a size, such as `name: str`.
+`class Batch(TypedDataclass[N], checker=None)` is the closest to it.
+That still compares a few sizes that `SizedDataclass` didn't, such as those of numbers, as in `n: N`, and of arrays inside a `list`.
 
 ## Turning checks off
 

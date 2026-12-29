@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from typing_extensions import TypeVar
 
-from typingkit.core import SizedDataclass, SizeError
+from typingkit.core import SizeError, TypedDataclass
 
 jax: Any = pytest.importorskip("jax")
 jnp: Any = pytest.importorskip("jax.numpy")
@@ -104,7 +104,7 @@ def test_enforce_types_under_jit() -> None:
 
 def test_dataclass() -> None:
     @dataclass
-    class Batch(SizedDataclass[N]):
+    class Batch(TypedDataclass[N]):
         x: TypedArray[tuple[N, Literal[2]]]
         y: TypedArray[tuple[N]]
 

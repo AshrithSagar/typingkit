@@ -59,9 +59,9 @@ from typingkit.core import (
     LengthError,
     RuntimeGeneric,
     RuntimeOptions,
-    SizedDataclass,
     SizedList,
     SizeError,
+    TypedDataclass,
     _enforce,
     enforce_types,
 )
@@ -766,7 +766,7 @@ class TestNumbers:
 
 
 @dataclass
-class Batch(SizedDataclass[N]):
+class Batch(TypedDataclass[N]):
     a: Vector[N]
 
 

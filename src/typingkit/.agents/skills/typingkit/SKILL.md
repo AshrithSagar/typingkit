@@ -16,7 +16,6 @@ from typing_extensions import TypeVar
 
 from typingkit.core import (
     AtLeast,
-    SizedDataclass,
     SizedList,
     SizedTuple,
     TypedDataclass,
@@ -35,8 +34,7 @@ M = TypeVar("M", bound=int, default=int)
 | An array with a known shape                   | `TypedNDArray[tuple[N, Literal[3]]]`                    |
 | Its dtype too                                 | `TypedNDArray[tuple[N], np.dtype[np.float64]]`          |
 | Arguments and results of a function           | `@enforce_types`                                        |
-| Fields of a dataclass, whatever their types   | `TypedDataclass`, or `TypedDataclass[T]`                |
-| Fields of a dataclass that share a size       | `SizedDataclass[N]`                                     |
+| Fields of a dataclass, which may share a size | `TypedDataclass`, or `TypedDataclass[T]`                |
 | A list, dict, set or deque with checks        | `SizedList`, `SizedDict`, `SizedSet`, `SizedDeque`      |
 | The same, but immutable                       | `SizedTuple`, `SizedFrozenDict`, `SizedFrozenSet`       |
 | A range of sizes                              | `AtLeast`, `AtMost`, `Between`                          |
@@ -113,7 +111,7 @@ A list with a fixed length can't grow or shrink, but its items can be replaced.
 
 ```python
 @dataclass(frozen=True)
-class Batch(SizedDataclass[N]):
+class Batch(TypedDataclass[N]):
     obs: TypedNDArray[tuple[N, Literal[2]]]
     act: TypedNDArray[tuple[N]]
 
@@ -122,7 +120,7 @@ Batch(TypedNDArray(np.zeros((4, 2))), TypedNDArray(np.zeros(4)))  # Passes
 Batch(TypedNDArray(np.zeros((4, 2))), TypedNDArray(np.zeros(5)))  # Raises: SizeError
 ```
 
-`TypedDataclass` also checks the other fields:
+Fields without a size are checked too:
 
 ```python
 @dataclass(frozen=True)
@@ -145,7 +143,7 @@ Config("a")  # Raises: AnnotationError
 - Results of NumPy operations aren't checked at runtime, unless wrapped or returned from an `@enforce_types` function.
 - A class of your own that extends `RuntimeGeneric` is checked when subscripted, as in `Curve[int](...)`.
   A bare `Curve2D(...)` is checked only if it fixes a type argument, as in `class Curve2D(Curve[Literal[2]])`.
-- `SizedDataclass` and `TypedDataclass` need the `@dataclass` decorator.
+- `TypedDataclass` needs the `@dataclass` decorator.
   Setting a field later isn't checked, so use `frozen=True`.
 - An alias made with `type Vector[N] = ...` works in annotations, but can't be called.
   Use `Vector = TypedNDArray[tuple[N]]` for that.
@@ -153,7 +151,7 @@ Config("a")  # Raises: AnnotationError
 - `TypedList` and `TypedDict` were the names of `SizedList` and `SizedDict` before 0.3.0.
   They are gone now.
   Don't use them.
-- `enforce_shapes` is deprecated.
+- `enforce_shapes` and `SizedDataclass` are deprecated.
   Use `enforce_types`, or `enforce_types(checker=None)` to check only arrays, `Sized` containers and sizes.
 - Under `jax.jit`, numbers are tracers, so put `@enforce_types` above `@jax.jit`.
 - Checks cost time.

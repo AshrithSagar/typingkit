@@ -5,7 +5,9 @@ Tests for SizedDataclass
 
 import copy
 import pickle
+import warnings
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import numpy as np
@@ -20,6 +22,7 @@ from typingkit.core import (
     SizedDict,
     SizedList,
     SizeError,
+    TypedDataclass,
 )
 from typingkit.core import dataclass as dataclass_module
 from typingkit.numpy import (
@@ -30,6 +33,8 @@ from typingkit.numpy import (
     enforce_types,
 )
 from typingkit.numpy.dims import Add
+
+pytestmark = pytest.mark.filterwarnings("ignore:SizedDataclass will be removed")
 
 N = TypeVar("N", bound=int, default=int)
 M = TypeVar("M", bound=int, default=int)
@@ -238,6 +243,40 @@ def test_copy_and_pickle() -> None:
 def test_validation_can_be_turned_off() -> None:
     with RuntimeOptions.scoped(validate=False):
         assert B(z((4, 2)), z(5)).act.shape == (5,)
+
+
+def test_is_deprecated() -> None:
+    with pytest.warns(DeprecationWarning) as caught:
+
+        @dataclass(slots=True)  # Which makes the class twice
+        class Points(SizedDataclass[N]):
+            x: SizedList[N, int]
+
+        @dataclass
+        class Named(Points[N]):
+            name: str
+
+    (warning,) = caught
+    assert str(warning.message) == (
+        "SizedDataclass will be removed in 0.6.0. Use TypedDataclass instead,"
+        " or TypedDataclass with checker=None for the closest behaviour."
+    )
+    source = Path(__file__).read_text(encoding="utf-8").splitlines()
+    assert warning.filename == __file__
+    assert "Points" in "".join(source[warning.lineno - 1 : warning.lineno + 1])
+    named: Any = Named
+    named([1], "a")
+
+
+def test_typed_dataclass_does_not_warn() -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+
+        @dataclass(slots=True)
+        class Points(TypedDataclass[N]):
+            x: SizedList[N, int]
+
+        assert not issubclass(Points, SizedDataclass)
 
 
 def test_annotations_are_read_once(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -21,8 +21,8 @@ from typingkit.core import (
     ItemError,
     LengthError,
     RuntimeGeneric,
-    SizedDataclass,
     SizedList,
+    TypedDataclass,
     _binding,
 )
 from typingkit.numpy import DimensionError, TypedNDArray, enforce_types
@@ -34,7 +34,7 @@ S: Any = SizedList
 
 
 @dataclass
-class Batch(SizedDataclass[N]):
+class Batch(TypedDataclass[N]):
     a: TypedNDArray[tuple[N]]
     b: TypedNDArray[tuple[N]]
 

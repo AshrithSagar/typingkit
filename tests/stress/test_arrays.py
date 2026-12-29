@@ -17,7 +17,7 @@ from hypothesis import strategies as st
 from hypothesis.extra import numpy as hnp
 from typing_extensions import TypeVar
 
-from typingkit.core import AtLeast, AtMost, Between, SizedDataclass, SizeError
+from typingkit.core import AtLeast, AtMost, Between, SizeError, TypedDataclass
 from typingkit.numpy import DimensionError, RankError, TypedNDArray, enforce_types
 from typingkit.numpy.dims import Add, Mul, Sub
 
@@ -125,7 +125,7 @@ def test_arrays_that_share_sizes(
     cls: Any = dataclasses.make_dataclass(
         "Batch",
         list(annotations.items()),
-        bases=(SizedDataclass[params],),
+        bases=(TypedDataclass[params],),
     )
     assert passes(lambda: cls(*arrays)) == fits
 

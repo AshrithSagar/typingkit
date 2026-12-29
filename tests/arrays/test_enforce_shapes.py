@@ -29,11 +29,11 @@ from typingkit.core import (
     LengthError,
     RuntimeGeneric,
     RuntimeOptions,
-    SizedDataclass,
     SizedList,
     SizedListOptions,
     SizedTuple,
     SizeError,
+    TypedDataclass,
     _binding,
     enforce_types,
     reset_global_default_runtime_options,
@@ -339,7 +339,7 @@ class TestFailedCalls:
 
 
 @dataclass(frozen=True)
-class Batch(SizedDataclass[N]):
+class Batch(TypedDataclass[N]):
     obs: TypedNDArray[tuple[N, Literal[2]]]
     act: TypedNDArray[tuple[N]]
 

@@ -8,6 +8,7 @@ Dataclasses whose fields share sizes.
 # pyright: reportPrivateUsage = false
 
 import sys
+import warnings
 from collections.abc import Iterable, Iterator
 from dataclasses import MISSING, fields, is_dataclass
 from functools import lru_cache
@@ -24,7 +25,7 @@ from typing import (
     override,
 )
 
-from typing_extensions import TypeVar
+from typing_extensions import TypeVar, deprecated
 
 from typingkit.core._names import NamesAroundClass
 from typingkit.core._validators import SizeError
@@ -41,6 +42,7 @@ from typingkit.core.generics import (
 )
 
 __all__ = [
+    "CheckedDataclass",
     "SizedDataclass",
     "SizeError",
 ]
@@ -50,26 +52,10 @@ Ts = TypeVarTuple("Ts")
 _LITERAL: Any = Literal  # For building Literals at runtime
 
 
-class SizedDataclass(RuntimeGeneric[Unpack[Ts]]):
+class CheckedDataclass(RuntimeGeneric[Unpack[Ts]]):
     """
-    Base for dataclasses whose fields share sizes. Sizes that use the same TypeVar have
-    to be equal:
-
-        @dataclass(frozen=True)
-        class Batch(SizedDataclass[N]):
-            obs: TypedNDArray[tuple[N, Literal[2]]]
-            act: TypedNDArray[tuple[N]]
-
-        Batch(np.zeros((4, 2)), np.zeros(4))  # Passes, N is 4
-        Batch(np.zeros((4, 2)), np.zeros(5))  # SizeError
-
-    This needs no type arguments. With them, as in ``Batch[Literal[4]](...)``, the sizes
-    are checked against those too.
-
-    Fields annotated with an array, a ``Sized`` container, another one of these, or one of
-    these or None, are checked, and may hold the plain array or builtin. Checks run when
-    an instance is created, not when a field is set, so prefer ``frozen=True``. A
-    ``__post_init__`` has to call ``super().__post_init__()``.
+    What ``TypedDataclass`` and the deprecated ``SizedDataclass`` share: the checks of the
+    fields that have sizes.
     """
 
     _runtime_checks_bare_calls_: bool = False  # ``__post_init__`` does
@@ -166,6 +152,48 @@ class SizedDataclass(RuntimeGeneric[Unpack[Ts]]):
         for typevar, annotation in mapping_from_alias(alias, get_origin(alias)).items():
             if typevar in sizes:
                 yield annotation, sizes[typevar]
+
+
+# In one string, as Mypy doesn't read others. Warns below, only once for each class
+@deprecated(
+    "SizedDataclass will be removed in 0.6.0. Use TypedDataclass instead, or TypedDataclass with checker=None for the closest behaviour.",
+    category=None,
+)
+class SizedDataclass(CheckedDataclass[Unpack[Ts]]):
+    """
+    Deprecated: use ``TypedDataclass``, which checks every field. With ``checker=None``, it
+    is the closest to this one.
+
+    Base for dataclasses whose fields share sizes. Sizes that use the same TypeVar have
+    to be equal:
+
+        @dataclass(frozen=True)
+        class Batch(SizedDataclass[N]):
+            obs: TypedNDArray[tuple[N, Literal[2]]]
+            act: TypedNDArray[tuple[N]]
+
+        Batch(np.zeros((4, 2)), np.zeros(4))  # Passes, N is 4
+        Batch(np.zeros((4, 2)), np.zeros(5))  # SizeError
+
+    This needs no type arguments. With them, as in ``Batch[Literal[4]](...)``, the sizes
+    are checked against those too.
+
+    Fields annotated with an array, a ``Sized`` container, another one of these, or one of
+    these or None, are checked, and may hold the plain array or builtin. Checks run when
+    an instance is created, not when a field is set, so prefer ``frozen=True``. A
+    ``__post_init__`` has to call ``super().__post_init__()``.
+    """
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        # Not for those that extend one of these, nor for the one that slots=True makes
+        is_direct = SizedDataclass in cls.__bases__  # pyright: ignore[reportDeprecated]
+        if is_direct and "_names_around_" not in vars(cls):
+            warnings.warn(
+                cast(Any, cls).__deprecated__,
+                DeprecationWarning,
+                stacklevel=2,
+            )
+        super().__init_subclass__(**kwargs)
 
 
 type _Fields = tuple[tuple[str, Any], ...]

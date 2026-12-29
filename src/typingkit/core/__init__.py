@@ -12,7 +12,9 @@ from typingkit.core._options import (
     set_global_default_runtime_options,
 )
 from typingkit.core._validators import ItemError, LengthError, SizeError
-from typingkit.core.dataclass import SizedDataclass
+from typingkit.core.dataclass import (
+    SizedDataclass,  # pyright: ignore[reportDeprecated]
+)
 from typingkit.core.deque import SizedDeque, SizedDequeOptions
 from typingkit.core.dict import SizedDict, SizedDictOptions
 from typingkit.core.frozendict import SizedFrozenDict, SizedFrozenDictOptions
