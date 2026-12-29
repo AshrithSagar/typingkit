@@ -187,7 +187,7 @@ A `__post_init__` of your own has to call `super().__post_init__()`.
 
 ### Moving from `SizedDataclass`
 
-`SizedDataclass` is deprecated, and will be removed in 0.6.0.
+`SizedDataclass` was removed in 0.6.0.
 It ignored every field without a size, such as `name: str`.
 `class Batch(TypedDataclass[N], checker=None)` is the closest to it.
 That still compares a few sizes that `SizedDataclass` didn't, such as those of numbers, as in `n: N`, and of arrays inside a `list`.

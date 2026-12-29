@@ -318,7 +318,7 @@ with RuntimeOptions.scoped(validate=False):
 
 ## Moving from `enforce_shapes`
 
-`enforce_shapes` is deprecated, and will be removed in 0.6.0.
+`enforce_shapes` was removed in 0.6.0.
 It ignored every annotation that isn't about arrays or `Sized` containers.
 `enforce_types(checker=None)` is the closest to it:
 

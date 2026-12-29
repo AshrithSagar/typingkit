@@ -77,7 +77,7 @@ uv run --with torch --with jax basedpyright --warnings src tests/other_libraries
 | `src/typingkit/core/_sizes.py`             | The sizes in effect while a checked function runs, and those of inherited TypeVars         |
 | `src/typingkit/core/`                      | The `Sized` containers, one file each, and their shared `_` modules                        |
 | `src/typingkit/checkers/`                  | The checkers that can check values, and the rules they follow                              |
-| `src/typingkit/numpy/_typed/`              | `TypedNDArray`, the deprecated `enforce_shapes`, and how arrays are read for `_binding.py` |
+| `src/typingkit/numpy/_typed/`              | `TypedNDArray`, and how arrays are read for `_binding.py`                                  |
 | `src/typingkit/numpy/_typed/_static.pyi`   | What type checkers see for operations on arrays                                            |
 | `src/typingkit/numpy/_typed/_static_*.pyi` | The same for PyTorch and JAX. Change the rules in all of them                              |
 | `src/typingkit/torch.py`, `jax.py`         | Checks for tensors of other libraries. They share `numpy/_typed/_arrays.py`                |
@@ -91,7 +91,7 @@ The tests have a folder for each part, and a file for each topic:
 | Path                     | Contents                                                                           |
 | ------------------------ | ---------------------------------------------------------------------------------- |
 | `tests/core/`            | `RuntimeGeneric`, options, annotations, `enforce_types` and the `Sized` containers |
-| `tests/arrays/`          | `TypedNDArray`, `enforce_shapes` and dimension operators                           |
+| `tests/arrays/`          | `TypedNDArray`, sizes in functions, and dimension operators                        |
 | `tests/checkers/`        | The checkers, their rules and settings                                             |
 | `tests/other_libraries/` | PyTorch and JAX                                                                    |
 | `tests/stress/`          | Random operations, threads, memory and limits                                      |
@@ -151,14 +151,14 @@ When a result can't be known, say `tuple[Any, ...]` rather than guess.
 
 While everything is experimental, the size of a change decides, and not whether it breaks something:
 
-| Change                                                                       | Version, from 0.5.0 |
+| Change                                                                       | Version, from 0.6.0 |
 | ---------------------------------------------------------------------------- | ------------------- |
-| Fixes, docs, additions, and small changes, also those marked **Breaking**    | 0.5.1               |
-| Large changes, such as a new part of the API, or removing a deprecated one   | 0.6.0               |
+| Fixes, docs, additions, and small changes, also those marked **Breaking**    | 0.6.1               |
+| Large changes, such as a new part of the API, or removing a deprecated one   | 0.7.0               |
 | The API is stable, which the maintainer decides                              | 1.0.0               |
 
 - Mark each breaking change with **Breaking** in `CHANGELOG.md`, as the version doesn't show it.
 - Stricter checks are breaking, at runtime and in type checkers, even if the code they refuse was wrong.
 - Group changes, rather than release each one.
-- To release, rename `## Unreleased` in `CHANGELOG.md` to the version, and commit that with the bump as `chore: bump to v0.5.1`.
-  Then make an annotated tag, `git tag -a v0.5.1 -m v0.5.1`.
+- To release, rename `## Unreleased` in `CHANGELOG.md` to the version, and commit that with the bump as `chore: bump to v0.6.1`.
+  Then make an annotated tag, `git tag -a v0.6.1 -m v0.6.1`.

@@ -50,7 +50,7 @@ from typingkit.core._validators import (
     describe_lengths,
     is_length_allowed,
 )
-from typingkit.core.dataclass import CheckedDataclass, _checked_fields, _hints_of
+from typingkit.core.dataclass import CheckedDataclass, _hints_of
 from typingkit.core.generics import (
     RuntimeGeneric,
     _substitute,
@@ -262,21 +262,9 @@ def _size_typevars(cls: Any) -> set[TypeVar]:
 
 
 def _field_members(cls: Any) -> Iterable[Any]:
-    """The annotations of the fields that may have sizes, each type in a union apart."""
-    if cls._checks_every_field_:
-        yield from _types_with_sizes(_hints_of(cls)[f.name] for f in fields(cls))
-        return
-    for _, field in _checked_fields(cls):
-        field = unwrap_annotation(field)
-        if is_union_origin(get_origin(field)):
-            yield from union_members(field)
-        else:
-            yield field
-
-
-def _types_with_sizes(annotations: Iterable[Any]) -> Iterable[Any]:
-    """The types in ``annotations`` that may have sizes, also those inside of others."""
-    todo, seen = list(annotations), list[Any]()
+    """The types in the fields that may have sizes, also those inside of others."""
+    hints = _hints_of(cls)
+    todo, seen = [hints[field.name] for field in fields(cls)], list[Any]()
     while todo:
         tp = todo.pop()
         if any(tp is other for other in seen):  # Aliases may contain themselves

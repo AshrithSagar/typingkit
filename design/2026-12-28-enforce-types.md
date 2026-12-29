@@ -1,6 +1,7 @@
 # `enforce_types`, checkers and rules
 
 Status: built, for 0.5.0.
+`enforce_shapes` was removed in 0.6.0, and `TypedDataclass` replaced `SizedDataclass`.
 The steps are in the [plan](2026-12-28-enforce-types-plan.md).
 This page says what was built, where that differs from the plan.
 
@@ -160,7 +161,7 @@ A library that wants its settings to apply for its users has to call `configure`
 It keeps its current behaviour, on the same code, and warns that it is deprecated, at runtime and in type checkers.
 It isn't an alias, as `enforce_types` is stricter and would break code without a warning.
 Release this as 0.5.0, and remove `enforce_shapes` in 0.6.0.
-Once it is removed, `Checked`, `Function` and `Call` in `core/_binding.py` can be merged with the classes in `core/_enforce.py` that extend them.
+Now that it is removed, `Checked`, `Function` and `Call` in `core/_binding.py` can be merged with the classes in `core/_enforce.py` that extend them.
 
 ## Modules
 

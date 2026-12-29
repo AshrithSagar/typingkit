@@ -31,8 +31,6 @@ from typingkit.checkers import ConfigError, Rules
 from typingkit.core import (
     AnnotationError,
     RuntimeOptions,
-    SizedDataclass,
-    SizedList,
     SizeError,
     TypedDataclass,
     enforce_types,
@@ -321,20 +319,6 @@ class TestInheritance:
         with pytest.raises(AnnotationError):
             cls(1.0, "a")
 
-    def test_child_of_a_sized_dataclass(self) -> None:
-        @dataclass
-        class Sized(SizedDataclass[N]):
-            x: SizedList[N, int]
-
-        @dataclass
-        class Typed(Sized[N], TypedDataclass[N]):
-            y: str
-
-        cls: Any = Typed
-        cls([1], "a")
-        with pytest.raises(AnnotationError):
-            cls([1], 1)
-
     def test_sizes_of_methods(self) -> None:
         @dataclass
         class Model(TypedDataclass[N]):
@@ -393,7 +377,7 @@ class TestInsideOthers:
             call(pair(1, 2), make_batch(), np.zeros(5))
 
     def test_size_from_a_list_or_number(self) -> None:
-        """Other than for ``SizedDataclass``, any field may say it."""
+        """Any field may say it, also one with sizes inside."""
 
         @dataclass
         class Rows(TypedDataclass[N]):
@@ -642,10 +626,9 @@ def new_module(monkeypatch: pytest.MonkeyPatch, name: str) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("style", STYLES)
-@pytest.mark.parametrize("base", ["TypedDataclass", "SizedDataclass"])
 @pytest.mark.parametrize("slots", [True, False])
 def test_local_names_in_annotations(
-    style: str, base: str, slots: bool, monkeypatch: pytest.MonkeyPatch
+    style: str, slots: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     quote = '"' if style == "quoted" else ""
     future = "from __future__ import annotations" if style == "future" else ""
@@ -653,7 +636,7 @@ def test_local_names_in_annotations(
 def make():
     class Good: ...
     @dataclass(slots={slots})
-    class Parent[T: int]({base}[T]):
+    class Parent[T: int](TypedDataclass[T]):
         x: {quote}SizedList[T, Good]{quote}
         next: "Parent[T] | None" = None
     return Good, Parent

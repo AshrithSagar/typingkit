@@ -8,13 +8,13 @@ most of it, and this adds what it needs to know about arrays.
 
 # pyright: reportPrivateUsage = false
 
-from collections.abc import Callable, Iterable, Sequence
-from typing import Any, ClassVar, ParamSpec, cast, get_args, get_origin, override
+from collections.abc import Iterable, Sequence
+from typing import Any, ClassVar, cast, get_args, get_origin, override
 
 import numpy as np
-from typing_extensions import TypeVar, deprecated
+from typing_extensions import TypeVar
 
-from typingkit.core._binding import Parsed, register_reader, with_checks
+from typingkit.core._binding import Parsed, register_reader
 from typingkit.core._dimexpr import DimExpr, _resolve_dim
 from typingkit.core._options import RuntimeOptions
 from typingkit.core.generics import (
@@ -31,9 +31,6 @@ from typingkit.numpy._typed.ndarray import (
     TypedNDArray,
     shape_dims,
 )
-
-P = ParamSpec("P")  # ParamSpec for function parameters
-R = TypeVar("R")  # TypeVar for return type
 
 
 def _extract_shape_dims(annotation: Any) -> tuple[Any, ...] | None:
@@ -150,25 +147,3 @@ def read_array(annotation: Any) -> _Array | None:
 
 
 register_reader(read_array)
-
-
-# In one string, as Mypy doesn't read others
-@deprecated(
-    "enforce_shapes will be removed in 0.6.0. Use enforce_types instead, or enforce_types(checker=None) for the closest behaviour."
-)
-def enforce_shapes(func: Callable[P, R]) -> Callable[P, R]:
-    """
-    Deprecated: use ``enforce_types``, which checks every annotation. With
-    ``checker=None``, it is the closest to this one.
-
-    Decorator to automatically validate TypeVar shape bindings.
-
-    - Works on methods and on plain functions
-    - Checks arrays, ``Sized`` containers and dataclasses, which may share sizes
-    - Class-level TypeVars (from Generic[T]) are bound per-instance, persist across calls
-    - Method-level TypeVars are validated per-call only, local to single invocation
-    - Validates both parameter and return types, dtypes included
-    - Checks nothing while ``RuntimeOptions`` has ``validate=False``
-    """
-
-    return with_checks(func)

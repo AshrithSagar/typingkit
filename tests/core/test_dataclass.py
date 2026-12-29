@@ -1,13 +1,14 @@
 """
-Tests for SizedDataclass
+Sizes in dataclasses
+=======
+How the fields of a ``TypedDataclass`` share sizes. ``test_typed_dataclass.py`` has the
+other checks.
 """
 # tests/core/test_dataclass.py
 
 import copy
 import pickle
-import warnings
 from dataclasses import dataclass, field, replace
-from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import numpy as np
@@ -18,7 +19,6 @@ from typingkit.core import (
     AtLeast,
     LengthError,
     RuntimeOptions,
-    SizedDataclass,
     SizedDict,
     SizedList,
     SizeError,
@@ -34,14 +34,12 @@ from typingkit.numpy import (
 )
 from typingkit.numpy.dims import Add
 
-pytestmark = pytest.mark.filterwarnings("ignore:SizedDataclass will be removed")
-
 N = TypeVar("N", bound=int, default=int)
 M = TypeVar("M", bound=int, default=int)
 
 
 @dataclass(frozen=True)
-class Batch(SizedDataclass[N]):
+class Batch(TypedDataclass[N]):
     obs: TypedNDArray[tuple[N, Literal[2]]]
     act: TypedNDArray[tuple[N]]
     names: SizedList[N, str] | None = None
@@ -49,7 +47,7 @@ class Batch(SizedDataclass[N]):
 
 
 @dataclass
-class Layer(SizedDataclass[M, N]):
+class Layer(TypedDataclass[M, N]):
     weights: TypedNDArray[tuple[M, N], np.dtype[np.float64]]
     bias: TypedNDArray[tuple[M]]
     extended: TypedNDArray[tuple[Add[N, Literal[1]]]] | None = None
@@ -122,7 +120,7 @@ class TestFields:
         assert batch.act is act and batch.names is names
 
     def test_wrong_kind_of_value(self) -> None:
-        with pytest.raises(TypeError, match="Field 'act' of Batch: expected an array"):
+        with pytest.raises(TypeError, match="field `act`: expected 'numpy.ndarray"):
             B(z((4, 2)), [0, 0, 0, 0])
 
     def test_optional(self) -> None:
@@ -130,7 +128,7 @@ class TestFields:
 
     def test_union_with_another_type(self) -> None:
         @dataclass
-        class Scaled(SizedDataclass[N]):
+        class Scaled(TypedDataclass[N]):
             values: TypedNDArray[tuple[N]]
             scale: TypedNDArray[tuple[N]] | float
 
@@ -142,7 +140,7 @@ class TestFields:
 
     def test_only_containers(self) -> None:
         @dataclass
-        class Columns(SizedDataclass[N]):
+        class Columns(TypedDataclass[N]):
             keys: SizedList[N, str]
             index: SizedDict[N, str, int]
             extra: list[int] = field(default_factory=list)
@@ -156,7 +154,7 @@ class TestFields:
         with pytest.raises(LengthError):
 
             @dataclass
-            class NotEmpty(SizedDataclass[N]):
+            class NotEmpty(TypedDataclass[N]):
                 items: SizedList[AtLeast[Literal[1]], int]
 
             make: Any = NotEmpty
@@ -176,7 +174,7 @@ class TestClasses:
 
     def test_nested(self) -> None:
         @dataclass
-        class Pair(SizedDataclass[M]):
+        class Pair(TypedDataclass[M]):
             first: Batch[M]
             second: Batch[M]
             weights: TypedNDArray[tuple[M]]
@@ -191,7 +189,7 @@ class TestClasses:
 
     def test_own_post_init(self) -> None:
         @dataclass
-        class Doubled(SizedDataclass[N]):
+        class Doubled(TypedDataclass[N]):
             a: SizedList[N, int]
             b: Any = None
 
@@ -203,7 +201,7 @@ class TestClasses:
         assert doubled([1]).b == [1, 1]
 
     def test_must_be_a_dataclass(self) -> None:
-        class Plain(SizedDataclass[N]): ...
+        class Plain(TypedDataclass[N]): ...
 
         plain: Any = Plain
         with pytest.raises(TypeError, match="needs the @dataclass"):
@@ -212,7 +210,7 @@ class TestClasses:
 
 def test_typevar_that_stands_for_something_else_in_the_parent() -> None:
     @dataclass
-    class Parent(SizedDataclass[M, N]):
+    class Parent(TypedDataclass[M, N]):
         x: SizedList[M, int]
         y: SizedList[N, int]
 
@@ -245,40 +243,6 @@ def test_validation_can_be_turned_off() -> None:
         assert B(z((4, 2)), z(5)).act.shape == (5,)
 
 
-def test_is_deprecated() -> None:
-    with pytest.warns(DeprecationWarning) as caught:
-
-        @dataclass(slots=True)  # Which makes the class twice
-        class Points(SizedDataclass[N]):
-            x: SizedList[N, int]
-
-        @dataclass
-        class Named(Points[N]):
-            name: str
-
-    (warning,) = caught
-    assert str(warning.message) == (
-        "SizedDataclass will be removed in 0.6.0. Use TypedDataclass instead,"
-        " or TypedDataclass with checker=None for the closest behaviour."
-    )
-    source = Path(__file__).read_text(encoding="utf-8").splitlines()
-    assert warning.filename == __file__
-    assert "Points" in "".join(source[warning.lineno - 1 : warning.lineno + 1])
-    named: Any = Named
-    named([1], "a")
-
-
-def test_typed_dataclass_does_not_warn() -> None:
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-
-        @dataclass(slots=True)
-        class Points(TypedDataclass[N]):
-            x: SizedList[N, int]
-
-        assert not issubclass(Points, SizedDataclass)
-
-
 def test_annotations_are_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
     B(z((4, 2)), z(4))
 
@@ -294,7 +258,7 @@ def test_annotations_are_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_annotations_that_are_not_hashable() -> None:
     @dataclass
-    class Labelled(SizedDataclass[N]):
+    class Labelled(TypedDataclass[N]):
         a: TypedNDArray[tuple[N], Annotated[np.dtype[np.float64], []]]
         b: TypedNDArray[tuple[N]]
 

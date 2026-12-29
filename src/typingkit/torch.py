@@ -37,7 +37,6 @@ from typingkit.numpy import (
     NDArrayOptions,
     RankError,
     ShapeError,
-    enforce_shapes,  # pyright: ignore[reportDeprecated]
     enforce_types,
 )
 from typingkit.numpy._typed._arrays import (
@@ -51,7 +50,6 @@ __all__ = [
     "TypedTensor",
     "bfloat16",
     "enforce_types",
-    "enforce_shapes",
     "NDArrayOptions",
     "ShapeError",
     "RankError",

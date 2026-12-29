@@ -31,8 +31,6 @@ For an introduction, see [Containers](../containers.md), [Checking functions](..
 
 ::: typingkit.core.TypedDataclass
 
-::: typingkit.core.SizedDataclass
-
 ## Functions
 
 ::: typingkit.core.enforce_types

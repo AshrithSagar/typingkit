@@ -1,10 +1,10 @@
 """
-Enforce shapes tests
+Tests of sizes in functions
 =======
-What ``enforce_shapes`` checks, and when. ``enforce_types`` has to check the same, so
-each test is written for that one, and runs with both.
+What ``enforce_types`` checks about sizes, and when. That doesn't depend on the checker,
+so each test also runs without one.
 """
-# tests/arrays/test_enforce_shapes.py
+# tests/arrays/test_sizes_in_functions.py
 
 import asyncio
 import inspect
@@ -44,16 +44,12 @@ from typingkit.numpy import (
     DTypeError,
     NDArrayOptions,
     TypedNDArray,
-    enforce_shapes,
 )
 from typingkit.numpy.dims import Add, Mul
 
 M = TypeVar("M", bound=int, default=int)
 N = TypeVar("N", bound=int, default=int)
 A: Any = TypedNDArray
-
-# The warning has a test of its own
-pytestmark = pytest.mark.filterwarnings("ignore:enforce_shapes will be removed")
 
 
 def decorated(owner: Any) -> Iterator[tuple[Any, str, Any]]:
@@ -68,10 +64,10 @@ def decorated(owner: Any) -> Iterator[tuple[Any, str, Any]]:
             yield owner, name, value
 
 
-@pytest.fixture(autouse=True, params=["enforce_shapes", "enforce_types"])
+@pytest.fixture(autouse=True, params=["no checker", "builtin"])
 def decorator(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Runs each test again with ``enforce_shapes`` in place of ``enforce_types``."""
-    if request.param == "enforce_types":
+    """Runs each test again with ``enforce_types(checker=None)``."""
+    if request.param == "builtin":
         stricter = request.node.get_closest_marker("stricter")
         if stricter is not None:
             (reason,) = stricter.args
@@ -79,30 +75,14 @@ def decorator(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -
                 pytest.mark.xfail(raises=AnnotationError, strict=True, reason=reason)
             )
         return
-    module = sys.modules[__name__]
+    module, without_checker = sys.modules[__name__], core.enforce_types(checker=None)
     for owner, name, value in decorated(module):
         function = getattr(value, "__func__", value)
-        replaced: Any = enforce_shapes(function.__wrapped__)
+        replaced: Any = without_checker(function.__wrapped__)
         if isinstance(value, staticmethod):
             replaced = staticmethod(replaced)
         monkeypatch.setattr(owner, name, replaced)
-    monkeypatch.setattr(module, "enforce_types", enforce_shapes)
-
-
-def test_is_deprecated() -> None:
-    with pytest.warns(DeprecationWarning) as caught:
-
-        @enforce_shapes
-        def f(a: TypedNDArray[tuple[N]]) -> None: ...
-
-    (warning,) = caught
-    assert str(warning.message) == (
-        "enforce_shapes will be removed in 0.6.0. Use enforce_types instead,"
-        " or enforce_types(checker=None) for the closest behaviour."
-    )
-    function: Any = f
-    line = function.__wrapped__.__code__.co_firstlineno  # That of the decorator
-    assert (warning.filename, warning.lineno) == (__file__, line)
+    monkeypatch.setattr(module, "enforce_types", without_checker)
 
 
 def zeros(*shape: int) -> TypedNDArray[Any, Any]:

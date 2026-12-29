@@ -10,7 +10,6 @@ Times what checks cost, in microseconds, next to the same thing without them::
 
 import sys
 import timeit
-import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -25,7 +24,7 @@ from typingkit.core import (
     SizedList,
     TypedDataclass,
 )
-from typingkit.numpy import TypedNDArray, enforce_shapes, enforce_types  # pyright: ignore[reportDeprecated]
+from typingkit.numpy import TypedNDArray, enforce_types
 
 M = TypeVar("M", bound=int, default=int)
 N = TypeVar("N", bound=int, default=int)
@@ -55,9 +54,6 @@ def plain_add(a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]]) -> None: ...
 
 add = enforce_types(plain_add)
 add_without_checker = enforce_types(checker=None)(plain_add)
-with warnings.catch_warnings():
-    warnings.simplefilter("ignore", DeprecationWarning)
-    add_shapes_only = enforce_shapes(plain_add)  # pyright: ignore[reportDeprecated]
 
 
 @enforce_types
@@ -103,7 +99,6 @@ BENCHMARKS: dict[str, Callable[[], object]] = {
     "array, Literal and dtype": lambda: Vector3(raw),
     "array, subscripted each time": lambda: A[tuple[Literal[3]]](raw),
     "array, checks off": unchecked,
-    "enforce_shapes, two arrays": lambda: add_shapes_only(vector, vector),
     "enforce_types, two arrays": lambda: add(vector, vector),
     "enforce_types, checker=None": lambda: add_without_checker(vector, vector),
     "enforce_types, matvec": lambda: matvec(matrix, vector),

@@ -81,7 +81,6 @@ reportIgnoreCommentWithoutRule = false
 # Overrides that differ on purpose have a comment for Mypy and Pyright, which these two
 # don't read. So leave that to those.
 [tool.ty.rules]
-deprecated = "ignore" # As enforce_shapes is still exported. basedpyright reports others
 incompatible-attribute-override = "ignore"
 incompatible-method-override = "ignore"
 incompatible-mutable-override = "ignore"
@@ -105,7 +104,6 @@ ignore-missing-imports = ["jax", "jax.*", "torch", "torch.*"]
 
 [tool.pyrefly.errors]
 bad-override = false
-deprecated = false # The same as in ty
 invalid-variance = false # The same as invalid-generic-class in ty
 
 [[tool.pyrefly.sub-config]]
@@ -126,7 +124,7 @@ plugins = ["typingkit.mypy_plugin"]
 
 [tool.pytest.ini_options]
 norecursedirs = [".*", "tests/mypy_plugin"]
-markers = ["stricter(reason): enforce_types refuses what enforce_shapes allows here"]
+markers = ["stricter(reason): the builtin checker refuses what sizes alone allow here"]
 
 [tool.rumdl.MD013] # Line length
 line-length = 0

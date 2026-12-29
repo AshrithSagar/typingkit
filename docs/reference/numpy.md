@@ -7,8 +7,6 @@ For an introduction, see [Arrays](../arrays.md).
 
 ::: typingkit.numpy.TypedNDArray
 
-::: typingkit.numpy.enforce_shapes
-
 `enforce_types` is that of [typingkit.core](core.md#functions).
 
 ### `Shaped`

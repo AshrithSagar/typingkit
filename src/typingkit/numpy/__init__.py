@@ -13,7 +13,7 @@ except ModuleNotFoundError as error:
 
 from typingkit.core import enforce_types
 from typingkit.numpy import dims
-from typingkit.numpy._typed import TypedNDArray, enforce_shapes  # pyright: ignore[reportDeprecated]
+from typingkit.numpy._typed import TypedNDArray
 from typingkit.numpy._typed.factory import Shaped
 from typingkit.numpy._typed.ndarray import (
     DimensionError,
@@ -27,7 +27,6 @@ __all__ = [
     "numpy",
     "TypedNDArray",
     "enforce_types",
-    "enforce_shapes",
     "Shaped",
     "dims",
     "NDArrayOptions",

@@ -1,5 +1,5 @@
 """
-SizedDataclass
+CheckedDataclass
 =======
 Dataclasses whose fields share sizes.
 """
@@ -8,7 +8,6 @@ Dataclasses whose fields share sizes.
 # pyright: reportPrivateUsage = false
 
 import sys
-import warnings
 from collections.abc import Iterable, Iterator
 from dataclasses import MISSING, fields, is_dataclass
 from functools import lru_cache
@@ -25,7 +24,7 @@ from typing import (
     override,
 )
 
-from typing_extensions import TypeVar, deprecated
+from typing_extensions import TypeVar
 
 from typingkit.core._names import NamesAroundClass
 from typingkit.core._validators import SizeError
@@ -43,7 +42,6 @@ from typingkit.core.generics import (
 
 __all__ = [
     "CheckedDataclass",
-    "SizedDataclass",
     "SizeError",
 ]
 
@@ -54,12 +52,11 @@ _LITERAL: Any = Literal  # For building Literals at runtime
 
 class CheckedDataclass(RuntimeGeneric[Unpack[Ts]]):
     """
-    What ``TypedDataclass`` and the deprecated ``SizedDataclass`` share: the checks of the
-    fields that have sizes.
+    The part of ``TypedDataclass`` that checks the fields with sizes. It is apart, as what
+    checks the other fields needs it too.
     """
 
     _runtime_checks_bare_calls_: bool = False  # ``__post_init__`` does
-    _checks_every_field_: bool = False
     # For annotations of this class that are strings
     _names_around_: NamesAroundClass | None = None
 
@@ -154,48 +151,6 @@ class CheckedDataclass(RuntimeGeneric[Unpack[Ts]]):
                 yield annotation, sizes[typevar]
 
 
-# In one string, as Mypy doesn't read others. Warns below, only once for each class
-@deprecated(
-    "SizedDataclass will be removed in 0.6.0. Use TypedDataclass instead, or TypedDataclass with checker=None for the closest behaviour.",
-    category=None,
-)
-class SizedDataclass(CheckedDataclass[Unpack[Ts]]):
-    """
-    Deprecated: use ``TypedDataclass``, which checks every field. With ``checker=None``, it
-    is the closest to this one.
-
-    Base for dataclasses whose fields share sizes. Sizes that use the same TypeVar have
-    to be equal:
-
-        @dataclass(frozen=True)
-        class Batch(SizedDataclass[N]):
-            obs: TypedNDArray[tuple[N, Literal[2]]]
-            act: TypedNDArray[tuple[N]]
-
-        Batch(np.zeros((4, 2)), np.zeros(4))  # Passes, N is 4
-        Batch(np.zeros((4, 2)), np.zeros(5))  # SizeError
-
-    This needs no type arguments. With them, as in ``Batch[Literal[4]](...)``, the sizes
-    are checked against those too.
-
-    Fields annotated with an array, a ``Sized`` container, another one of these, or one of
-    these or None, are checked, and may hold the plain array or builtin. Checks run when
-    an instance is created, not when a field is set, so prefer ``frozen=True``. A
-    ``__post_init__`` has to call ``super().__post_init__()``.
-    """
-
-    def __init_subclass__(cls, **kwargs: Any) -> None:
-        # Not for those that extend one of these, nor for the one that slots=True makes
-        is_direct = SizedDataclass in cls.__bases__  # pyright: ignore[reportDeprecated]
-        if is_direct and "_names_around_" not in vars(cls):
-            warnings.warn(
-                cast(Any, cls).__deprecated__,
-                DeprecationWarning,
-                stacklevel=2,
-            )
-        super().__init_subclass__(**kwargs)
-
-
 type _Fields = tuple[tuple[str, Any], ...]
 
 
@@ -208,9 +163,7 @@ def _checked_fields(cls: type[Any], alias: Any = None) -> _Fields:
     """
     if not is_dataclass(cls):
         raise TypeError(
-            f"{cls.__name__} is a "
-            + ("TypedDataclass" if cls._checks_every_field_ else "SizedDataclass")
-            + ", so it needs the @dataclass decorator"
+            f"{cls.__name__} is a TypedDataclass, so it needs the @dataclass decorator"
         )
     hints = _hints_of(cls, alias)
     return tuple(

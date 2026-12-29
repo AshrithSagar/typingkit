@@ -151,7 +151,8 @@ Config("a")  # Raises: AnnotationError
 - `TypedList` and `TypedDict` were the names of `SizedList` and `SizedDict` before 0.3.0.
   They are gone now.
   Don't use them.
-- `enforce_shapes` and `SizedDataclass` are deprecated.
+- `enforce_shapes` and `SizedDataclass` were removed.
+  Use `enforce_types` and `TypedDataclass`.
   Use `enforce_types`, or `enforce_types(checker=None)` to check only arrays, `Sized` containers and sizes.
 - Under `jax.jit`, numbers are tracers, so put `@enforce_types` above `@jax.jit`.
 - Checks cost time.

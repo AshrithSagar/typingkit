@@ -91,7 +91,6 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
     it have the same, unless they choose again.
     """
 
-    _checks_every_field_: bool = True
     _checker_: Any = UNSET
     _rules_: Rules | None = None
 
