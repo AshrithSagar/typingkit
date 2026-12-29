@@ -37,7 +37,8 @@ else:
         return value
 
 
-from typingkit.jax import TypedArray, enforce_types
+from typingkit.jax import Key, ScalarLike, TypedArray, enforce_types
+from typingkit.jax import Scalar as AnyScalar
 
 F32: TypeAlias = np.dtype[np.float32]
 F16: TypeAlias = np.dtype[np.float16]
@@ -293,3 +294,20 @@ def test_transformations_still_work() -> None:
         return (x * 2) @ x
 
     assert jax.grad(f)(jnp.ones(3)).tolist() == [4, 4, 4]
+
+
+def test_keys_and_scalars() -> None:
+    @enforce_types
+    def noise[N: int](
+        key: Key[()], x: TypedArray[tuple[N], F32], by: ScalarLike
+    ) -> Any:
+        return x + by * jax.random.normal(key, x.shape)
+
+    key = Key[()](jax.random.key(0))
+    noise(key, TypedArray[tuple[L[3]], F32](jnp.ones(3)), 2.0)
+    noise(key, TypedArray[tuple[L[3]], F32](jnp.ones(3)), AnyScalar(jnp.ones(())))
+    assert_type(AnyScalar[F32](jnp.ones(())), Scalar)
+    if TYPE_CHECKING:
+        keys: Key[L[3]]
+        noise(keys, TypedArray[tuple[L[3]], F32](jnp.ones(3)), 1)  # type: ignore
+        noise(key, TypedArray[tuple[L[3]], F32](jnp.ones(3)), "a")  # type: ignore

@@ -10,6 +10,9 @@ Changes that may break code are marked with **Breaking**.
 - Add [`PyTree`](https://ashrithsagar.github.io/typingkit/pytrees/), for nested containers such as the parameters of a model.
   `PyTree[Leaf]` checks each leaf, `PyTree[Leaf, S]` also compares the structure, and `*PerLeaf[...]` compares the shape of each leaf to that of the same one in other trees.
   Works without JAX, and knows what is registered with JAX, with PyTorch, or with `register_pytree_node`.
+- Add `Batched` to `typingkit.numpy`, to [add dimensions to a type](https://ashrithsagar.github.io/typingkit/arrays/#adding-dimensions-to-a-type), as in `Batched[Image, N]`.
+- Add `Key`, `AnyKey`, `Scalar` and `ScalarLike` to `typingkit.jax`, for [random keys](https://ashrithsagar.github.io/typingkit/pytorch-and-jax/#random-keys) and numbers.
+- Fix `typingkit.jax` for the keys of `jax.random.key`, which raised an `AttributeError`.
 - Add `typingkit.tensorflow` and `typingkit.mlx`, and `typingkit.arrays` for [arrays of any other library](https://ashrithsagar.github.io/typingkit/other-arrays/).
 - Check generators while they run: the sizes of the call are in effect in the body, and what is yielded, sent and returned is checked against `Iterator[...]` or `Generator[...]`.
   Also for `async` generators, and with the import hook.

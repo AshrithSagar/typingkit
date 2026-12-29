@@ -26,12 +26,17 @@ jax: Any = pytest.importorskip("jax")
 jnp: Any = pytest.importorskip("jax.numpy")
 
 from typingkit.jax import (  # noqa: E402
+    AnyKey,
     DimensionError,
     DTypeError,
+    Key,
     RankError,
+    Scalar,
+    ScalarLike,
     TypedArray,
     enforce_types,
 )
+from typingkit.numpy import Batched  # noqa: E402
 from typingkit.numpy.dims import Add, Broadcast  # noqa: E402
 
 M = TypeVar("M", bound=int, default=int)
@@ -254,3 +259,72 @@ def test_registered_pytrees() -> None:
             f(Layer([1], "a"), other)
     with pytest.raises(Exception, match=r"at \.weights\[0\]"):
         f(Layer(["a"], "a"), 1)
+
+
+def test_random_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    key, raw = jax.random.key(0), jax.random.PRNGKey(0)
+    keys = jax.random.split(key, 3)
+    of_keys: Any = Key  # Shapes made at runtime aren't types to a type checker
+    of_any: Any = AnyKey
+    one, several = of_keys[()], of_keys[N]
+    either, either_several = of_any[()], of_any[N]
+    fits: Any = fits_type
+    assert A(key) is key
+    assert fits(key, one) and fits(keys, several)
+    assert fits(key, either) and fits(raw, either)
+    assert fits(keys, either_several)
+    assert fits(jax.random.split(raw, 3), either_several)
+    for wrong, tp in (
+        (keys, one),
+        (key, several),
+        (raw, one),
+        (keys, either),
+        (jnp.ones(2), either),
+        (jnp.ones((2,), jnp.uint32), one),
+        (key, A[tuple[()], F32]),
+    ):
+        assert not fits(wrong, tp)
+
+    @enforce_types
+    def sample(key: one, x: A[tuple[N]]) -> A[tuple[N]]:  # type: ignore[valid-type, unused-ignore]
+        return x + jax.random.normal(key, x.shape)
+
+    for _ in range(20):
+        sample(key, jnp.zeros(3))
+        with pytest.raises(RankError):
+            sample(keys, jnp.zeros(3))
+    assert jax.jit(sample)(key, jnp.zeros(3)).shape == (3,)
+    assert jax.vmap(sample, (0, None))(keys, jnp.zeros(4)).shape == (3, 4)
+    # From here on, only code that was written for it runs
+    monkeypatch.setattr("typingkit.core._enforce.Call", None)
+    sample(key, jnp.zeros(3))
+
+
+def test_scalars() -> None:
+    fits: Any = fits_type
+    of_float: Any = Scalar[F32]
+    for value in jnp.ones(()), jnp.float32(1):
+        assert fits(value, Scalar) and fits(value, of_float)
+    for value in 1, 1.5, 1j, True, np.float32(1), np.ones(()), jnp.ones(()):
+        assert fits(value, ScalarLike)
+    for value in "a", [1], np.ones(1), jnp.ones(1):
+        assert not fits(value, ScalarLike) and not fits(value, Scalar)
+    assert not fits(1.0, Scalar)
+    assert not fits(jnp.ones((), jnp.int32), of_float)
+
+    @jax.jit  # type: ignore[untyped-decorator, unused-ignore]
+    @enforce_types
+    def scale(x: A[tuple[N]], by: ScalarLike) -> A[tuple[N]]:  # type: ignore[valid-type]
+        return x * by
+
+    assert scale(jnp.ones(3), 2.0).shape == (3,)
+    with pytest.raises(RankError):
+        scale(jnp.ones(3), jnp.ones(3))
+
+
+def test_batched() -> None:
+    batched: Any = Batched
+    fits: Any = fits_type
+    assert fits(jnp.ones((5, 2, 3)), batched[Matrix, N])
+    assert not fits(jnp.ones((2, 3)), batched[Matrix, N])
+    assert fits(jax.random.split(jax.random.key(0), 3), batched[Key[()], N])

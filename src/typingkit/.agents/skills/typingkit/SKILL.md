@@ -183,6 +183,8 @@ Config("a")  # Raises: AnnotationError
   Don't use `isinstance`, which fails for such types.
 - For TensorFlow and MLX there are `typingkit.tensorflow` and `typingkit.mlx`.
   For another library, subclass `ArrayCheck[ShapeT, DTypeT]` from `typingkit.arrays`, with `array_type = library.Array`.
+- To reuse a shape with more dimensions in front, write `type Image[*Batch] = TypedNDArray[tuple[*Batch, H, W]]`, or `Batched[Image, N]` for a type that you can't change.
+- In `typingkit.jax`, `Key[()]` is a random key, and `ScalarLike` a number that `jax.jit` may trace.
 - For nested containers of arrays, such as parameters and gradients, use `PyTree[Leaf, S]` from `typingkit.core`.
   Those with the same `S` have the same structure, and `TypedNDArray[tuple[*PerLeaf[*Shape]]]` gives each leaf a shape of its own.
 - A generator is checked while it runs.

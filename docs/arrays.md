@@ -151,6 +151,36 @@ Colours(np.ones((8, 5, 4)))  # Raises: DimensionError
 Type checkers know the shape of the result, such as `tuple[Literal[8], Literal[5]]` for `dot`.
 See [Limitations](limitations.md#type-checkers-differ) for those that can't in some cases.
 
+### Adding dimensions to a type
+
+A type of your own can take the dimensions in front, which type checkers follow too:
+
+```python
+type Image[*Batch] = TypedNDArray[tuple[*Batch, Literal[28], Literal[28]], np.dtype[np.uint8]]
+
+
+@enforce_types
+def crop(single: Image[()], batch: Image[N], any_number: Image[*Batch]) -> Image[N]:
+    return batch
+
+
+crop(np.zeros((28, 28), np.uint8), np.zeros((5, 28, 28), np.uint8), np.zeros((2, 3, 28, 28), np.uint8))  # Passes
+```
+
+For a type that has a fixed shape, such as one from another package, use `Batched`:
+
+```python
+from typingkit.numpy import Batched
+
+Mask = TypedNDArray[tuple[Literal[28], Literal[28]], np.dtype[np.bool]]
+
+Batched[Mask, Literal[5]](np.zeros((5, 28, 28), np.bool))  # Passes
+Batched[Mask, Literal[5]](np.zeros((28, 28), np.bool))  # Raises: RankError
+```
+
+It takes any number of dimensions, as in `Batched[Mask, N, *Batch]`, and works for arrays of every library.
+Type checkers see `Any` for it.
+
 ## Broadcasting
 
 NumPy stretches dimensions of size 1, and adds missing ones at the front.

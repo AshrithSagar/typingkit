@@ -126,8 +126,41 @@ def scale(x: TypedArray[tuple[N]], by: float) -> TypedArray[tuple[N]]:
 scale(jnp.ones(3), 2.0)  # Raises: AnnotationError
 ```
 
-Put `@enforce_types` above `@jax.jit` instead, which checks each call.
-Or annotate the number as a `jax.Array`, or use `checker=None`.
+Annotate it as `ScalarLike` instead, which is a number, or an array without dimensions:
+
+```python
+from typingkit.jax import ScalarLike
+
+@jax.jit
+@enforce_types
+def scale_by(x: TypedArray[tuple[N]], by: ScalarLike) -> TypedArray[tuple[N]]:
+    return x * by
+
+scale_by(jnp.ones(3), 2.0)  # Passes
+```
+
+Or put `@enforce_types` above `@jax.jit`, which checks each call.
+`Scalar` is only an array without dimensions, and `Scalar[np.dtype[np.float32]]` also says its dtype.
+For numbers and arrays of any shape, there is `jax.typing.ArrayLike`.
+
+### Random keys
+
+`Key` stands for the keys of `jax.random.key`, with the dimensions that there are of them:
+
+```python
+from typingkit.jax import Key
+
+@enforce_types
+def noise(key: Key[()], x: TypedArray[tuple[N]]) -> TypedArray[tuple[N]]:
+    return x + jax.random.normal(key, x.shape)
+
+key = jax.random.key(0)
+
+noise(key, jnp.ones(3))  # Passes
+noise(jax.random.split(key, 2), jnp.ones(3))  # Raises: RankError, as that is a Key[N]
+```
+
+`AnyKey` also takes those of the older `jax.random.PRNGKey`, which are arrays of numbers.
 
 ## What doesn't work
 

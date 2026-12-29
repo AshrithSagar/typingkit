@@ -9,6 +9,8 @@ For an introduction, see [Arrays](../arrays.md).
 
 `enforce_types` is that of [typingkit.core](core.md#functions).
 
+::: typingkit.numpy.Batched
+
 ### `Shaped`
 
 Makes an array with sizes written as plain numbers, and an optional dtype.

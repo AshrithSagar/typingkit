@@ -14,6 +14,7 @@ except ModuleNotFoundError as error:
 from typingkit.core import enforce_types
 from typingkit.numpy import dims
 from typingkit.numpy._typed import TypedNDArray
+from typingkit.numpy._typed.batched import Batched
 from typingkit.numpy._typed.factory import Shaped
 from typingkit.numpy._typed.ndarray import (
     DimensionError,
@@ -28,6 +29,7 @@ __all__ = [
     "TypedNDArray",
     "enforce_types",
     "Shaped",
+    "Batched",
     "dims",
     "NDArrayOptions",
     "ShapeError",
