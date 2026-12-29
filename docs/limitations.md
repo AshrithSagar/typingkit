@@ -136,6 +136,13 @@ For classes that extend `Generic` and not `RuntimeGeneric`, this means:
 
 A copy of an instance has the size that this was made with, but not one that a method has set.
 
+### Dataclasses
+
+`dataclasses.replace(pair, right="a")` makes a new object without type arguments, also if `pair` was made by `Pair[int](...)`.
+So `right` may have any type that the class allows.
+
+An `InitVar` isn't checked, as it isn't a field.
+
 ### What `enforce_types` doesn't check
 
 It checks what a function is given and returns, but not:

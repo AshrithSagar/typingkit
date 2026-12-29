@@ -116,14 +116,47 @@ assert list(recent) == [2, 3]
 
 ## Fields that share a size
 
-Sizes that use the same TypeVar have to be equal in a dataclass that extends `SizedDataclass`.
-This needs no type arguments.
+`TypedDataclass` checks the type of every field:
 
 ```python
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 from typing_extensions import TypeVar
 
+from typingkit.core import TypedDataclass
+
+T = TypeVar("T", default=Any)
+
+@dataclass(frozen=True)
+class Config(TypedDataclass):
+    rate: float
+    layers: list[int] = field(default_factory=list)
+
+@dataclass(frozen=True)
+class Pair(TypedDataclass[T]):
+    left: T
+    right: T
+
+Config(0.1, [64, 64])  # Passes
+Config(0.1, ["a"])  # Raises: AnnotationError
+Pair[int](1, 2)  # Passes
+Pair[int](1, "a")  # Raises: AnnotationError
+Pair(1, "a")  # Passes, as T can be int | str
+```
+
+Fields are checked as [`enforce_types`](checking-functions.md) checks arguments, so sizes are compared too, and the same settings apply.
+To choose a checker for one class, write `class Config(TypedDataclass, checker="beartype")`, or `rules=Rules(...)`.
+Classes that extend it follow that.
+
+A default may have another type, as in `rate: float = None`.
+
+### Fields that share a size
+
+`SizedDataclass` only checks arrays, `Sized` containers and others of these dataclasses, and ignores the other fields.
+Sizes that use the same TypeVar have to be equal, which needs no type arguments.
+
+```python
 from typingkit.core import SizedDataclass
 
 N = TypeVar("N", bound=int, default=int)
@@ -140,7 +173,9 @@ Batch(obs, TypedNDArray(np.zeros(5)))  # Raises: SizeError
 Batch[Literal[3]](obs, TypedNDArray(np.zeros(4)))  # Fails: N is 4, not 3
 ```
 
-Fields are checked when an instance is created, not when they are set later.
+### When fields are checked
+
+Fields of both are checked when an instance is created, not when they are set later.
 So prefer `frozen=True`, and `dataclasses.replace` to make a changed copy.
 A `__post_init__` of your own has to call `super().__post_init__()`.
 

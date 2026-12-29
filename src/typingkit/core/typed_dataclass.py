@@ -1,0 +1,226 @@
+"""
+TypedDataclass
+=======
+Dataclasses that check the type of each field.
+"""
+# src/typingkit/core/typed_dataclass.py
+
+# pyright: reportPrivateUsage = false
+
+import sys
+from collections.abc import Iterable, Mapping
+from contextvars import ContextVar
+from dataclasses import MISSING, fields
+from functools import lru_cache
+from types import GenericAlias
+from typing import Any, NamedTuple, Unpack, cast, get_args, get_origin, override
+
+from typing_extensions import TypeVar, TypeVarTuple
+
+from typingkit._compat import is_union_origin
+from typingkit.checkers._rules import Checker, Rules
+from typingkit.checkers._settings import UNSET, backend_for, check_arguments
+from typingkit.core._binding import has_sizes
+from typingkit.core._enforce import (
+    AnnotationError,
+    _Annotations,
+    _Checked,
+    _find_sizes,
+    _how_to_define,
+    _outside_constructors,
+    _TypesCall,
+)
+from typingkit.core._plain import Scope, by_name
+from typingkit.core.dataclass import (
+    SizedDataclass,
+    _checked_fields,
+    _hashed_or_not,
+    _hints_of,
+)
+from typingkit.core.generics import (
+    mapping_from_alias,
+    union_members,
+    unwrap_annotation,
+)
+
+__all__ = [
+    "TypedDataclass",
+]
+
+# So that a class without type parameters can extend it without any
+Ts = TypeVarTuple("Ts", default=Unpack[tuple[()]])
+
+# Whether the fields of an instance are being checked, so others are inside of it
+_is_inside: ContextVar[bool] = ContextVar("_is_inside", default=False)
+
+
+class TypedDataclass(SizedDataclass[Unpack[Ts]]):
+    """
+    Base for dataclasses that check each field against its annotation:
+
+        @dataclass(frozen=True)
+        class Pair(TypedDataclass[T]):
+            left: T
+            right: T
+
+        Pair[int](1, 2)    # Passes
+        Pair[int](1, "a")  # AnnotationError: `right` should be an int
+
+    - Fields are checked as ``enforce_types`` checks arguments. So sizes with the same
+      TypeVar have to be equal, also inside of a ``list`` or ``dict``, and defaults may
+      have another type
+    - Without type arguments, as in ``Pair(1, "a")``, a TypeVar can be anything within its
+      bound
+    - Checks run when an instance is created, not when a field is set, so prefer
+      ``frozen=True``
+    - A ``__post_init__`` has to call ``super().__post_init__()``
+
+    ``class Pair(TypedDataclass[T], checker="beartype", rules=Rules(...))`` chooses what
+    checks the types that aren't typingkit's, as for ``enforce_types``. Classes that extend
+    it have the same, unless they choose again.
+    """
+
+    _checks_every_field_: bool = True
+    _checker_: Any = UNSET
+    _rules_: Rules | None = None
+
+    def __init_subclass__(
+        cls,
+        checker: Checker | str | None = UNSET,
+        rules: Rules | None = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init_subclass__(**kwargs)
+        check_arguments(checker, rules)
+        if checker is not UNSET:
+            # A function would become a method
+            cls._checker_ = staticmethod(checker) if callable(checker) else checker
+        if rules is not None:
+            cls._rules_ = rules
+
+    @override
+    def __runtime_generic_validate__(self, alias: GenericAlias) -> None:
+        if _is_inside.get() and self._is_checked_for(alias):
+            return  # Else each new part of a chain would check all of it
+        self._check_fields(_hashed_or_not(_read_fields, type(self), alias))
+
+    def _is_checked_for(self, alias: Any) -> bool:
+        """Whether creating this has checked all that ``alias`` says."""
+        return vars(self).get("__orig_class__") == alias or all(
+            arg is Any or isinstance(arg, TypeVar) for arg in get_args(alias)
+        )
+
+    @override
+    def _check_own(self) -> None:
+        self._check_fields(_read_fields(cast(Any, type(self))))
+
+    def _check_fields(self, read: "_Read") -> None:
+        token = _is_inside.set(True)
+        try:
+            if read.check is not None:
+                self._check_types(read, read.check)
+            super()._check(read.with_sizes)
+            if read.has_more_sizes:
+                self._bind(read)
+        finally:
+            _is_inside.reset(token)
+
+    def _bind(self, read: "_Read") -> Mapping[TypeVar, int]:
+        """Check the sizes in all fields, also those inside of others. Returns them."""
+        call = _TypesCall(type(self).__name__, None, ("", ""))
+        call.own_level = "field"
+        for name, checked, _, _ in read.fields:
+            value = getattr(self, name, MISSING)
+            if value is not MISSING and checked.is_checkable:
+                call.check(value, checked, f"field `{name}`")
+        call.check_computed()
+        return call.method_context
+
+    def _check_types(self, read: "_Read", check: Checker) -> None:
+        for name, _, plain, default in read.fields:
+            value = getattr(self, name, MISSING)
+            # It isn't set yet if it isn't in __init__
+            if value is MISSING or value is default or plain is Any or plain is object:
+                continue
+            try:
+                check(value, plain)
+            except read.refusals as error:
+                reason = str(error) or repr(error)
+                raise AnnotationError(
+                    f"In {type(self).__name__}(...), field `{name}`: {reason}"
+                ) from error
+
+    @override
+    def __runtime_generic_sizes__(
+        self, alias: GenericAlias
+    ) -> Iterable[tuple[Any, int]]:
+        cls = cast(Any, type(self))
+        if not has_sizes(cls):
+            return
+        sizes = self._bind(_read_fields(cls))
+        for typevar, annotation in mapping_from_alias(alias, cls).items():
+            if typevar in sizes:
+                yield annotation, sizes[typevar]
+
+
+class _Read(NamedTuple):
+    """What to check in the fields of a class."""
+
+    with_sizes: tuple[tuple[str, Any], ...]
+    """As ``SizedDataclass`` has it."""
+    has_more_sizes: bool
+    """Whether others have sizes too, such as numbers, or arrays in a list."""
+    fields: tuple[tuple[str, _Checked, Any, Any], ...]
+    """The name of each field, its annotation, what the checker gets, and the default."""
+    check: Checker | None
+    refusals: tuple[type[Exception], ...]
+
+
+@lru_cache(maxsize=256)
+def _read_fields(cls: Any, alias: Any = None) -> _Read:
+    """
+    Read the annotations of ``cls``. TypeVars are replaced by what ``alias`` binds them to,
+    as for ``_checked_fields``.
+    """
+    try:
+        with_sizes = _hashed_or_not(_checked_fields, cls, alias)
+        hints = _hints_of(cls, alias)
+        scope = Scope(
+            getattr(sys.modules.get(cls.__module__), "__dict__", {}),
+            by_name(getattr(cls, "__type_params__", ())),
+        )
+        with _outside_constructors():
+            annotations = _Annotations(scope)
+            read = tuple(
+                (
+                    field.name,
+                    checked := annotations.checked(hints[field.name], True),
+                    checked.plain,
+                    field.default,
+                )
+                for field in fields(cls)
+            )
+            annotations.sizes.update(_find_sizes([c for _, c, _, _ in read], scope))
+    except NameError as error:
+        error.add_note(f"In the fields of {cls.__name__}")
+        if error.name:
+            error.add_note(_how_to_define(error.name, "an instance is first made"))
+        raise
+    # The settings are for the module of the function
+    attributes: dict[str, Any] = dict(cast(Any, vars(cls)))
+    init = attributes.get("__init__", cls)
+    backend = backend_for(init, cls._checker_, cls._rules_)
+    check, refusals = (None, ()) if backend is None else backend
+    direct = {name for name, hint in with_sizes if not _is_choice(hint)}
+    has_more_sizes = any(
+        c.is_checkable and name not in direct for name, c, _, _ in read
+    )
+    return _Read(with_sizes, has_more_sizes, read, check, refusals)
+
+
+def _is_choice(annotation: Any) -> bool:
+    """Whether it has several types, apart from None."""
+    annotation = unwrap_annotation(annotation)
+    return (
+        is_union_origin(get_origin(annotation)) and len(union_members(annotation)) > 1
+    )

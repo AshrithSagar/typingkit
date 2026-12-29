@@ -27,7 +27,9 @@ For an introduction, see [Containers](../containers.md), [Checking functions](..
 
 ::: typingkit.core.Between
 
-## Fields that share a size
+## Dataclasses
+
+::: typingkit.core.TypedDataclass
 
 ::: typingkit.core.SizedDataclass
 

@@ -14,7 +14,13 @@ from typing import Literal
 import numpy as np
 from typing_extensions import TypeVar
 
-from typingkit.core import AtLeast, SizedDataclass, SizedList, SizedTuple
+from typingkit.core import (
+    AtLeast,
+    SizedDataclass,
+    SizedList,
+    SizedTuple,
+    TypedDataclass,
+)
 from typingkit.numpy import TypedNDArray, enforce_types
 
 # Sizes are TypeVars, always with this bound and default
@@ -29,6 +35,7 @@ M = TypeVar("M", bound=int, default=int)
 | An array with a known shape                   | `TypedNDArray[tuple[N, Literal[3]]]`                    |
 | Its dtype too                                 | `TypedNDArray[tuple[N], np.dtype[np.float64]]`          |
 | Arguments and results of a function           | `@enforce_types`                                        |
+| Fields of a dataclass, whatever their types   | `TypedDataclass`, or `TypedDataclass[T]`                |
 | Fields of a dataclass that share a size       | `SizedDataclass[N]`                                     |
 | A list, dict, set or deque with checks        | `SizedList`, `SizedDict`, `SizedSet`, `SizedDeque`      |
 | The same, but immutable                       | `SizedTuple`, `SizedFrozenDict`, `SizedFrozenSet`       |
@@ -115,6 +122,19 @@ Batch(TypedNDArray(np.zeros((4, 2))), TypedNDArray(np.zeros(4)))  # Passes
 Batch(TypedNDArray(np.zeros((4, 2))), TypedNDArray(np.zeros(5)))  # Raises: SizeError
 ```
 
+`TypedDataclass` also checks the other fields:
+
+```python
+@dataclass(frozen=True)
+class Config(TypedDataclass):
+    rate: float
+    name: str = ""
+
+
+Config(0.1, "a")  # Passes
+Config("a")  # Raises: AnnotationError
+```
+
 ## Common mistakes
 
 - An annotation alone checks nothing.
@@ -125,7 +145,7 @@ Batch(TypedNDArray(np.zeros((4, 2))), TypedNDArray(np.zeros(5)))  # Raises: Size
 - Results of NumPy operations aren't checked at runtime, unless wrapped or returned from an `@enforce_types` function.
 - A class of your own that extends `RuntimeGeneric` is checked when subscripted, as in `Curve[int](...)`.
   A bare `Curve2D(...)` is checked only if it fixes a type argument, as in `class Curve2D(Curve[Literal[2]])`.
-- `SizedDataclass` needs the `@dataclass` decorator.
+- `SizedDataclass` and `TypedDataclass` need the `@dataclass` decorator.
   Setting a field later isn't checked, so use `frozen=True`.
 - An alias made with `type Vector[N] = ...` works in annotations, but can't be called.
   Use `Vector = TypedNDArray[tuple[N]]` for that.

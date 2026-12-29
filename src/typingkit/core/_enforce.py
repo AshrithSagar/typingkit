@@ -541,7 +541,7 @@ class _TypesCall(Call):
             if number != expected:
                 raise SizeError(
                     f"In {self.func_name}(...), {where} [{typevar}] "
-                    + f"expected {expected} (method-level binding), got {number}"
+                    + f"expected {expected} ({self.own_level}-level binding), got {number}"
                 )
             self.method_context[typevar] = number
 
@@ -751,11 +751,11 @@ class _Types(Function):
             raise AnnotationError(f"In {self.name}(...), {where}: {reason}") from error
 
 
-def _how_to_define(name: str) -> str:
+def _how_to_define(name: str, when: str = "the function is first called") -> str:
     """What to do about a name in an annotation that isn't defined."""
     lazily = ", or with a lazy import" if sys.version_info >= (3, 15) else ""
     return (
-        f"{name!r} has to exist when the function is first called. If it is imported"
+        f"{name!r} has to exist when {when}. If it is imported"
         + f" under `if TYPE_CHECKING`, import it outside of that{lazily}"
     )
 

@@ -34,6 +34,7 @@ from typingkit.core.set import (
 )
 from typingkit.core.sizes import AtLeast, AtMost, Between
 from typingkit.core.tuple import SizedTuple, SizedTupleOptions
+from typingkit.core.typed_dataclass import TypedDataclass
 
 __all__ = [
     "RuntimeGeneric",
@@ -63,6 +64,7 @@ __all__ = [
     "SizedMapping",
     "SizedSequence",
     "SizedDataclass",
+    "TypedDataclass",
     "enforce_types",
     "AtLeast",
     "AtMost",
