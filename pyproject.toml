@@ -31,6 +31,9 @@ debug = ["rich>=15.0.0"]
 beartype = ["beartype>=0.23.1"]
 typeguard = ["typeguard>=4.4"]
 
+[project.entry-points.pytest11]
+typingkit = "typingkit._pytest_plugin"
+
 [project.urls]
 Documentation = "https://ashrithsagar.github.io/typingkit/"
 Source = "https://github.com/AshrithSagar/typingkit"

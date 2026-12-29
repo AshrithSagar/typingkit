@@ -81,6 +81,11 @@ uv run --with torch --with jax basedpyright --warnings src tests/other_libraries
 | `src/typingkit/core/_sizes.py`             | The sizes in effect while a checked function runs, and those of inherited TypeVars        |
 | `src/typingkit/core/`                      | The `Sized` containers, one file each, and their shared `_` modules                       |
 | `src/typingkit/checkers/`                  | The checkers that can check values, and the rules they follow                             |
+| `src/typingkit/checkers/_import_hook.py`   | `install_import_hook`: adds decorators to the code of a module                            |
+| `src/typingkit/core/_hooked.py`            | Those decorators, which have to work for code that wasn't written for typingkit           |
+| `src/typingkit/_pytest_plugin.py`          | The same for pytest. Loaded in every run of it, so must import nothing                    |
+| `src/typingkit/_notebook.py`               | The same for notebooks                                                                    |
+| `src/typingkit/_environment.py`            | `TYPINGKIT_DISABLE`                                                                       |
 | `src/typingkit/numpy/_typed/`              | `TypedNDArray`, and how arrays are read for `_parsed.py`                                  |
 | `src/typingkit/numpy/_typed/_static.pyi`   | What type checkers see for operations on arrays                                           |
 | `src/typingkit/numpy/_typed/_static_*.pyi` | The same for PyTorch and JAX. Change the rules in all of them                             |

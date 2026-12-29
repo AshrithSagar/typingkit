@@ -9,12 +9,15 @@ since type checkers special-case that module. Only behaviour belongs here.
 """
 # src/typingkit/_compat.py
 
+import inspect
+import sys
 from types import UnionType
 from typing import Any, Union  # pyright: ignore[reportDeprecated]
 
 __all__ = [
     "is_union_origin",
     "subscript_origin",
+    "signature_of",
 ]
 
 _TYPING_UNION: Any = Union  # pyright: ignore[reportDeprecated]
@@ -39,3 +42,14 @@ def subscript_origin(origin: Any, args: tuple[Any, ...]) -> Any:
     if origin is UnionType:
         origin = _TYPING_UNION
     return origin[args[0] if len(args) == 1 else args]
+
+
+def signature_of(func: Any, *, follow_wrapped: bool = True) -> inspect.Signature:
+    """``inspect.signature``, also if a name in an annotation doesn't exist."""
+    if sys.version_info >= (3, 14):
+        from annotationlib import Format
+
+        return inspect.signature(
+            func, follow_wrapped=follow_wrapped, annotation_format=Format.FORWARDREF
+        )
+    return inspect.signature(func, follow_wrapped=follow_wrapped)  # pyright: ignore[reportUnreachable]

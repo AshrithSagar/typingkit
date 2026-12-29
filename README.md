@@ -115,6 +115,18 @@ Operations on it give the same results, and it works in other libraries that tak
 
 See the [documentation](https://ashrithsagar.github.io/typingkit/) for more, such as [containers](https://ashrithsagar.github.io/typingkit/containers/), [checking functions](https://ashrithsagar.github.io/typingkit/checking-functions/), [PyTorch and JAX](https://ashrithsagar.github.io/typingkit/pytorch-and-jax/), and [what isn't checked](https://ashrithsagar.github.io/typingkit/limitations/).
 
+### A whole package
+
+Check every function of a package, without a decorator on each:
+
+```python
+from typingkit.checkers import install_import_hook
+
+install_import_hook("my_package")  # Before it is imported
+```
+
+Or only while its tests run, with `pytest --typingkit-packages=my_package`.
+
 ### Speed
 
 Checking a call with two arrays takes 0.7 µs, the same for ten numbers as for a billion, and nothing is skipped.

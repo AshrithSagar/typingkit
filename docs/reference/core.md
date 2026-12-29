@@ -35,6 +35,8 @@ For an introduction, see [Containers](../containers.md), [Checking functions](..
 
 ::: typingkit.core.enforce_types
 
+::: typingkit.core.current_sizes
+
 ## Protocols
 
 ::: typingkit.core.SizedSequence

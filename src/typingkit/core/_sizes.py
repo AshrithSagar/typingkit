@@ -215,6 +215,24 @@ def default_sizes(cls: type) -> Mapping[Any, SizeConstraint]:
     return given
 
 
+def current_sizes() -> dict[Any, Size]:
+    """
+    The sizes that are known in a function with ``enforce_types`` while it runs, by TypeVar:
+
+        @enforce_types
+        def mean(x: TypedNDArray[tuple[*Batch, N]]) -> TypedNDArray[tuple[*Batch]]:
+            print(current_sizes())  # Such as {Batch: (8, 5), ~N: 3}
+            return TypedNDArray(x.mean(axis=-1))
+
+    - A ``TypeVarTuple`` has a tuple of sizes
+    - In a method, this includes the sizes of the instance
+    - Empty outside of such a function, or if nothing is checked. A function without
+      ``enforce_types`` sees the sizes of the one that calls it
+    """
+    found: dict[Any, Any] = {**class_sizes.get(), **method_sizes.get()}
+    return {typevar: size for typevar, size in found.items() if size is not None}
+
+
 class SizesOfBase(MutableMapping[Any, Size]):
     """The sizes of an instance, by the TypeVars of a class that its own one extends."""
 

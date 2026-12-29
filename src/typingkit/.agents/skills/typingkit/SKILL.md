@@ -176,8 +176,11 @@ Config("a")  # Raises: AnnotationError
   Use `enforce_types` and `TypedDataclass`.
   Use `enforce_types`, or `enforce_types(checker=None)` to check only arrays, `Sized` containers and sizes.
 - Under `jax.jit`, numbers are tracers, so put `@enforce_types` above `@jax.jit`.
+- To check a whole package without decorators, call `install_import_hook("my_package")` from `typingkit.checkers` before it is imported, or run `pytest --typingkit-packages=my_package`.
+- To see which sizes are known in a function, print `current_sizes()` from `typingkit.core`.
 - Checks cost time.
   In a hot loop, use plain arrays, or `with RuntimeOptions.scoped(validate=False):`.
+  `TYPINGKIT_DISABLE=1` in the environment turns everything off.
 
 Errors come from `typingkit.core` (`LengthError`, `ItemError`, `SizeError`, `AnnotationError`) and `typingkit.numpy` (`ShapeError`, `RankError`, `DimensionError`, `DTypeError`).
 

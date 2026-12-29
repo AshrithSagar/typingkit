@@ -10,6 +10,7 @@ types and binds their sizes, and a checker from ``typingkit.checkers`` checks th
 
 import inspect
 import sys
+import warnings
 from collections.abc import Callable, Iterable
 from functools import wraps
 from typing import (
@@ -24,8 +25,10 @@ from typing import (
 from typing_extensions import TypeVar
 
 import typingkit.core._quick as _quick
+from typingkit._compat import signature_of
+from typingkit._environment import IS_DISABLED
 from typingkit.checkers._backends import Known
-from typingkit.checkers._rules import Checker, Rules
+from typingkit.checkers._rules import Checker, ConfigError, Rules
 from typingkit.checkers._settings import (
     UNSET,
     backend_for,
@@ -56,6 +59,7 @@ from typingkit.core.generics import (
     is_unpacked,
     packed,
     read_annotations,
+    readable_annotations,
 )
 
 __all__ = [
@@ -101,6 +105,8 @@ class Function:
         "is_simple",
         "optional",
         "names",
+        "report",
+        "unread",
         "own_signature",
         "expected",
         "var_args",
@@ -118,7 +124,13 @@ class Function:
         checker: Checker | str | None,
         rules: Rules | None,
         names: dict[str, Any] | None = None,
+        report: Callable[[Exception], None] | None = None,
+        is_checked: bool = True,
     ) -> None:
+        # Given the error of an annotation that can't be read. Else that is raised
+        self.report: Callable[[Exception], None] | None = report
+        # The parameters whose annotations can't be read
+        self.unread: set[str] = set()
         self.func: Callable[..., Any] = func
         # Those around it, for annotations that are strings
         self.names: dict[str, Any] = names or {}
@@ -132,7 +144,7 @@ class Function:
         self.packed_args: Checked | None = None
         self.name: str
         hints: dict[str, Checked]
-        self.name, hints = self._read(func)
+        self.name, hints = self._read(func) if is_checked else ("", {})
         # The module, and the name of the class there, if it is a method
         path: str = getattr(func, "__qualname__", "")
         self.defined_in: tuple[str, str] = (
@@ -140,7 +152,7 @@ class Function:
             getattr(func, "__module__", None) or "builtins",
             path.rpartition(".")[0],
         )
-        parameters = inspect.signature(func).parameters.values()
+        parameters = signature_of(func).parameters.values()
         self.positional: tuple[str, ...] = tuple(
             p.name
             for p in parameters
@@ -149,7 +161,7 @@ class Function:
         # The first argument is the instance if it isn't annotated
         first = self.positional[0] if self.positional else None
         self.is_method: bool = first == "self" or (
-            first is not None and first not in hints
+            first is not None and first not in hints and first not in self.unread
         )
         self.keywords: frozenset[str] = frozenset(
             p.name
@@ -215,7 +227,13 @@ class Function:
         # Its own type parameters hide other names, which the first ones of 3.12 forget
         type_params = by_name(getattr(defined, "__type_params__", ()))
         names = {**self.names, **type_params}
-        hints = read_annotations(defined, include_extras=True, names=names)
+        try:
+            hints = read_annotations(defined, include_extras=True, names=names)
+        except Exception as error:
+            if self.report is None:
+                raise
+            self.report(error)
+            hints, self.unread = readable_annotations(defined, names)
         if any(is_kind(func) != is_kind(defined) for is_kind in _KINDS):
             # Says what is awaited or yielded, which a wrapper such as contextmanager
             # returns in another way
@@ -228,7 +246,7 @@ class Function:
             )
         )
         checked: dict[str, Checked] = {}
-        parameters = inspect.signature(func).parameters
+        parameters = signature_of(func).parameters
         for name, hint in hints.items():
             kind = parameters[name].kind if name in parameters else None
             where = f"parameter `{name}`" if name in parameters else "return value"
@@ -440,7 +458,7 @@ def _own_signature(func: Any) -> inspect.Signature | None:
     if hasattr(func, "__signature__"):
         return None  # Says what it wants to show, which may differ
     try:
-        return inspect.signature(func, follow_wrapped=False)
+        return signature_of(func, follow_wrapped=False)
     except ValueError:  # Not written in Python, such as the result of functools.cache
         return None
 
@@ -621,6 +639,13 @@ def enforce_types(
                 + " Did you mean enforce_types(checker=...)?"
             )
         check_arguments(checker, rules)
+        if IS_DISABLED:
+            return func
+        original: Any = getattr(target, _HOOKED, None)
+        if original is not None and getattr(target, "__wrapped__", None) is original:
+            func = cast(
+                Any, original
+            )  # What this says counts, rather than the import hook
         names = NamesAround(defined_function(func))
 
         def read(args: tuple[Any, ...]) -> Function:
@@ -629,3 +654,48 @@ def enforce_types(
         return _with_checks(func, read)
 
     return decorate if func is UNSET else decorate(func)
+
+
+# An attribute of what the import hook returns: the function that it was given. A wrapper
+# around that has it too, but another ``__wrapped__``.
+_HOOKED = "__typingkit_hooked__"
+
+
+_reported = set[str]()  # The modules with an annotation that can't be read
+
+
+def checked_if_readable(
+    func: Any, checker: Checker | str | None, rules: Rules | None
+) -> Callable[..., Any]:
+    """
+    ``enforce_types`` for the import hook: annotations that can't be read are left out.
+    There is a warning about the first one in each module, as there may be many.
+    """
+    names = NamesAround(func)
+
+    def report(error: Exception) -> None:
+        if func.__module__ in _reported:
+            return
+        _reported.add(func.__module__)
+        code = func.__code__
+        reason = f"{type(error).__name__}: {error}"
+        if isinstance(error, NameError) and error.name:
+            reason = f"{error.name!r} doesn't exist when it is called"
+        warnings.warn_explicit(
+            f"Some annotations of {func.__qualname__} aren't checked, as {reason}."
+            + f" There may be more of them in {func.__module__}",
+            RuntimeWarning,
+            code.co_filename,
+            code.co_firstlineno,
+        )
+
+    def read(args: tuple[Any, ...]) -> Function:
+        try:
+            return Function(func, checker, rules, names.get(args), report)
+        except ConfigError:
+            raise
+        except Exception as error:
+            report(error)
+            return Function(func, None, None, is_checked=False)
+
+    return _with_checks(func, read)

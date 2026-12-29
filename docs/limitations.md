@@ -169,6 +169,12 @@ def first(values: tuple[Vector[N], *tuple[int, ...]], other: Vector[N]) -> None:
 first((np.ones(2), 1), np.ones(3))  # Passes, though N is 2 and 3
 ```
 
+### Functions that look at who called them
+
+`enforce_types` puts a function of its own around yours.
+So a function that looks at its caller, such as with `sys._getframe(1)`, sees typingkit instead, as with most decorators.
+With `install_import_hook`, use `@typing.no_type_check` for those.
+
 ### `@beartype` doesn't check shapes
 
 `@beartype` by itself only checks that a value is a `TypedNDArray`, and not its shape or dtype.

@@ -31,6 +31,7 @@ Construction lifecycle
 """
 # src/typingkit/core/generics.py
 
+import sys
 from collections import deque
 from collections.abc import Callable, Iterable
 from contextvars import ContextVar
@@ -343,6 +344,36 @@ def read_annotations(
         return getattr(obj, "__annotations__", {})
     finally:
         _runtime_typevar_ctx.reset(token)
+
+
+def readable_annotations(
+    func: Any, names: dict[str, Any]
+) -> tuple[dict[str, Any], set[str]]:
+    """
+    ``read_annotations`` of a function, without those that raise an error, and the names
+    of the parameters that have these.
+    """
+    annotations: dict[str, Any]
+    if sys.version_info >= (3, 14):
+        from annotationlib import Format, get_annotations
+
+        # Has a ForwardRef for each name that doesn't exist
+        annotations = get_annotations(func, format=Format.FORWARDREF)
+    else:
+        annotations = func.__annotations__  # pyright: ignore[reportUnreachable]
+    found: dict[str, Any] = {}
+    for name, annotation in annotations.items():
+
+        def holder() -> None: ...
+
+        holder.__annotations__ = {name: annotation}
+        try:
+            found |= get_type_hints(
+                holder, func.__globals__, names or None, include_extras=True
+            )
+        except Exception:  # Any, as the text of an annotation can be any code
+            continue
+    return found, annotations.keys() - found.keys()
 
 
 def _resolve_runtime_ctx(tp: Any) -> Any:

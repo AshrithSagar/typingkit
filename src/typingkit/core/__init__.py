@@ -11,6 +11,7 @@ from typingkit.core._options import (
     reset_global_default_runtime_options,
     set_global_default_runtime_options,
 )
+from typingkit.core._sizes import current_sizes
 from typingkit.core._validators import ItemError, LengthError, SizeError
 from typingkit.core.deque import SizedDeque, SizedDequeOptions
 from typingkit.core.dict import SizedDict, SizedDictOptions
@@ -64,6 +65,7 @@ __all__ = [
     "SizedSequence",
     "TypedDataclass",
     "enforce_types",
+    "current_sizes",
     "AtLeast",
     "AtMost",
     "Between",

@@ -311,7 +311,88 @@ From strongest to weakest:
 Each rule is looked up by itself, so an argument can change one and keep the others.
 If an argument sets the checker to `None` or your own function, the rules from the weaker places are left out.
 
+## Checking a whole package
+
+`install_import_hook` checks every function of a package, without a decorator on each:
+
+```python
+from typingkit.checkers import install_import_hook
+
+install_import_hook("my_package")
+
+# import my_package  # Its functions are checked from now on
+```
+
+Call it before the package is imported.
+To always check your own package, put `install_import_hook(__name__)` at the top of its `__init__.py`.
+To check only what you import in one place, use it as a context manager, as in `with install_import_hook("my_package"):`.
+
+It checks functions and methods with annotations, and the `__init__` that `@dataclass` makes, as `@enforce_types` would.
+So arrays with the same `N` have to be of the same size here too.
+The [settings](#settings-for-a-project) are the same, or give it a `checker` and `rules`.
+
+These are left out:
+
+- What has `@typing.no_type_check`, for a function or a whole class.
+- Functions inside of other functions, as those are made again in each call.
+  Use `@enforce_types` for them.
+- `async` generators, and functions that Numba compiles, such as with `@njit`.
+- Annotations that can't be read, such as with a name that is imported only under `if TYPE_CHECKING`.
+  The other parameters are still checked, and there is one warning for each module.
+
+If a decorator needs the code of your function itself, rather than calling it, add `@typing.no_type_check` to the function.
+
+Importing takes about 2 ms longer for each module, as Python can't use its cache for them.
+
+A decorator of your own wins: `@enforce_types(checker=None)` on a function checks only what that says.
+
+### Only in tests
+
+With pytest, there is nothing to change in your code:
+
+```shell
+pytest --typingkit-packages=my_package,another
+```
+
+Or in the settings of pytest:
+
+```toml
+[tool.pytest.ini_options]
+typingkit_packages = ["my_package"]
+```
+
+### In notebooks
+
+The functions in all cells after this one are checked, but not those that you import:
+
+```text
+%load_ext typingkit
+```
+
+## Seeing the sizes
+
+`current_sizes` gives the sizes that are known while a function runs, to print or to use them:
+
+```python
+from typingkit.core import current_sizes
+
+
+@enforce_types
+def mean(x: TypedNDArray[tuple[N]]) -> float:
+    print(current_sizes())  # {~N: 3}
+    return float(x.sum()) / current_sizes()[N]
+
+
+mean(TypedNDArray(np.ones(3)))
+```
+
 ## Turning checks off
+
+To turn off everything, set `TYPINGKIT_DISABLE=1` in the environment.
+Then `enforce_types` returns your function as it is, so its calls cost nothing.
+It is read once, when typingkit is imported, and nothing in the code can turn the checks on again.
+
+To turn them off for a while:
 
 ```python
 with RuntimeOptions.scoped(validate=False):

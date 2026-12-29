@@ -52,6 +52,8 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import Any
 
+from typingkit._environment import IS_DISABLED
+
 __all__ = [
     "RuntimeOptions",
 ]
@@ -184,6 +186,8 @@ class _RuntimeOptionsScopedCtx:
         self, options_cls: type[RuntimeOptions], overrides: dict[str, Any]
     ) -> None:
         self._options_cls: type[RuntimeOptions] = options_cls
+        if IS_DISABLED and "validate" in overrides:
+            overrides = {**overrides, "validate": False}
         self._overrides: dict[str, Any] = overrides
         self._token: (
             Token[tuple[tuple[type[RuntimeOptions], dict[str, Any]], ...]] | None
@@ -214,16 +218,17 @@ class _RuntimeOptionsScopedCtx:
 # ── Global default ────────────────────────────────────────────────────────────
 
 INITIAL_DEFAULT = RuntimeOptions()
-global_default_runtime_options: RuntimeOptions = INITIAL_DEFAULT
+_DEFAULT = RuntimeOptions(validate=False) if IS_DISABLED else INITIAL_DEFAULT
+global_default_runtime_options: RuntimeOptions = _DEFAULT
 
 
 def set_global_default_runtime_options(options: RuntimeOptions) -> None:
     """Turn off the options that are ``False`` in ``options``, for every class."""
     global global_default_runtime_options
-    global_default_runtime_options = options
+    global_default_runtime_options = _DEFAULT if IS_DISABLED else options
 
 
 def reset_global_default_runtime_options() -> None:
     """Undo ``set_global_default_runtime_options``."""
     global global_default_runtime_options
-    global_default_runtime_options = INITIAL_DEFAULT
+    global_default_runtime_options = _DEFAULT

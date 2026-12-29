@@ -7,6 +7,12 @@ For an introduction, see [Checking functions](../checking-functions.md#choosing-
 
 ::: typingkit.checkers.Rules
 
+::: typingkit.checkers.install_import_hook
+
+::: typingkit.checkers.ImportHook
+    options:
+      members: [uninstall]
+
 ## `Checker`
 
 The type of a checker of your own: a function that takes a value and a type, and raises any error if they don't fit.
