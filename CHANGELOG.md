@@ -7,6 +7,8 @@ Changes that may break code are marked with **Breaking**.
 
 - Add `check_type` and `fits_type` to `typingkit.core`, to [check a value inside of a function](https://ashrithsagar.github.io/typingkit/checking-functions/#inside-a-function).
   Its sizes are compared to those of the arguments, and new ones are kept for the rest of the call.
+- Fix a `TypedDataclass` that has a computed size, and `N` in a `list` or another container as well as `N | Literal[1]`.
+  It refused some values that are right.
 
 ## 0.6.2
 

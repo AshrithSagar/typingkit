@@ -280,3 +280,19 @@ def test_size_first_seen_in_the_result(annotation: Any, result: Any) -> None:
         assert f(ones(2)) is result
         with pytest.raises(DimensionError):
             f(ones(3))
+
+
+def test_size_of_a_dataclass_first_seen_in_a_list() -> None:
+    @dataclass
+    class Data(TypedDataclass[N]):
+        scale: A[tuple[N | One]]
+        rows: list[A[tuple[N]]]
+        edges: A[tuple[Add[N, One]]]
+
+    make: Any = Data
+    for _ in range(_quick.CALLS_BEFORE + 2):
+        make(ones(1), [ones(3)], ones(4))
+        make(ones(1), [], ones(2))
+        for scale, row, edges in (1, 3, 2), (1, 3, 3), (2, 3, 4):
+            with pytest.raises((SizeError, DimensionError)):
+                make(ones(scale), [ones(row)], ones(edges))

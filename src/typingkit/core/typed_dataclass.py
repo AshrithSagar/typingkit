@@ -138,7 +138,7 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
             return
         token = _is_inside.set(True)
         try:
-            super()._check(read.with_sizes)
+            super()._check(read.with_sizes, read.has_more_sizes)
             if read.has_more_sizes:
                 self._bind(read)
         finally:

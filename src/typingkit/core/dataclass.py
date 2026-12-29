@@ -98,9 +98,16 @@ class CheckedDataclass(RuntimeGeneric[Unpack[Ts]]):
     def __runtime_generic_validate__(self, alias: GenericAlias) -> None:
         self._check(_hashed_or_not(_checked_fields, type(self), alias))
 
-    def _check(self, annotations: "_Fields") -> None:
+    def _check(self, annotations: "_Fields", has_more_sizes: bool = False) -> None:
+        """``has_more_sizes`` says that other fields are still to be checked."""
         checked = list(self._views(annotations))
-        sizes = tuple(self._bind_sizes(checked).items())
+        found, is_broadcast = self._bind_sizes(checked)
+        sizes = tuple(
+            (typevar, size)
+            for typevar, size in found.items()
+            # Those are only known once all fields are
+            if not (has_more_sizes and typevar in is_broadcast)
+        )
         for name, view, annotation in checked:
             try:
                 view.__runtime_generic_validate__(
@@ -130,8 +137,11 @@ class CheckedDataclass(RuntimeGeneric[Unpack[Ts]]):
 
     def _bind_sizes(
         self, checked: Iterable[tuple[str, RuntimeGeneric[Any], Any]]
-    ) -> dict[Any, Size]:
-        """The size of each TypeVar, which has to be the same in every field."""
+    ) -> tuple[dict[Any, Size], set[Any]]:
+        """
+        The size of each TypeVar, which has to be the same in every field, and for which of
+        them that is only what others are broadcast to.
+        """
         bound = dict[Any, tuple[Size, str]]()
         broadcast = dict[Any, list[tuple[Size, str]]]()
         for name, view, annotation in checked:
@@ -148,6 +158,7 @@ class CheckedDataclass(RuntimeGeneric[Unpack[Ts]]):
                         + f" {first_name!r}, but {size} in {name!r}"
                     )
         sizes = {typevar: size for typevar, (size, _) in bound.items()}
+        only_broadcast = broadcast.keys() - sizes.keys()
         for variable, found in broadcast.items():
             try:
                 sizes[variable] = broadcast_all(
@@ -158,7 +169,7 @@ class CheckedDataclass(RuntimeGeneric[Unpack[Ts]]):
                     f"{type(self).__name__}: {variable.__name__} is {error.size} in"
                     + f" {found[error.index][1]!r}, which {error}"
                 ) from None
-        return sizes
+        return sizes, only_broadcast
 
     @override
     def __runtime_generic_sizes__(
@@ -166,7 +177,7 @@ class CheckedDataclass(RuntimeGeneric[Unpack[Ts]]):
     ) -> Iterable[tuple[Any, Size]]:
         # For one inside another: its TypeVars, by what the outer one calls them
         cls: type = type(self)
-        sizes = self._bind_sizes(self._views(_checked_fields(cls)))
+        sizes, _ = self._bind_sizes(self._views(_checked_fields(cls)))
         for typevar, annotation in mapping_from_alias(alias, get_origin(alias)).items():
             if typevar in sizes:
                 yield from sizes_by_argument(annotation, sizes[typevar])
