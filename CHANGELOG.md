@@ -3,7 +3,7 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
-## Unreleased
+## 0.6.2
 
 - Add `install_import_hook` to `typingkit.checkers`, to [check a whole package](https://ashrithsagar.github.io/typingkit/checking-functions/#checking-a-whole-package) without decorators.
   With pytest, that is `--typingkit-packages=my_package`, and in notebooks `%load_ext typingkit`.
