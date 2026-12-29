@@ -1,8 +1,7 @@
 """
 Context binding
 =======
-Manages TypeVar binding contexts for shape validation. ``typingkit.core._binding`` does
-most of it, and this adds what it needs to know about arrays.
+Reads annotations with arrays, for ``typingkit.core._binding`` to bind the sizes in them.
 """
 # src/typingkit/numpy/_typed/context.py
 
@@ -14,9 +13,9 @@ from typing import Any, ClassVar, cast, get_args, get_origin, override
 import numpy as np
 from typing_extensions import TypeVar
 
-from typingkit.core._binding import Parsed, register_reader
 from typingkit.core._dimexpr import DimExpr, _resolve_dim
 from typingkit.core._options import RuntimeOptions
+from typingkit.core._parsed import Parsed, register_reader
 from typingkit.core.generics import (
     RuntimeGeneric,
     _get_class_options,

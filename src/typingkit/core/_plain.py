@@ -33,12 +33,12 @@ import typing_extensions
 from typing_extensions import TypeVar
 
 from typingkit._compat import is_union_origin, subscript_origin
-from typingkit.core._binding import (
+from typingkit.core._dimexpr import DimExpr
+from typingkit.core._parsed import (
     Parsed,
     _is_numpy_array,
     _parse,
 )
-from typingkit.core._dimexpr import DimExpr
 from typingkit.core.generics import (
     _ALIAS_TYPES,
     RuntimeGeneric,

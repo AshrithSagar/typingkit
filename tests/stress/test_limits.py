@@ -23,7 +23,7 @@ from typingkit.core import (
     RuntimeGeneric,
     SizedList,
     TypedDataclass,
-    _binding,
+    _instances,
 )
 from typingkit.numpy import DimensionError, TypedNDArray, enforce_types
 from typingkit.numpy.dims import Add
@@ -94,14 +94,14 @@ def test_nothing_piles_up(work: Callable[[int], object]) -> None:
 
 
 def test_sizes_of_instances_are_dropped_with_them() -> None:
-    before = len(_binding._instance_bindings)
+    before = len(_instances._instance_sizes)
     models = [Model() for _ in range(1000)]
     for size, model in enumerate(models):
         model.fit(np.empty(size))
-    assert len(_binding._instance_bindings) == before + 1000
+    assert len(_instances._instance_sizes) == before + 1000
     del models, model
     gc.collect()
-    assert len(_binding._instance_bindings) == before
+    assert len(_instances._instance_sizes) == before
 
 
 def test_arrays_are_freed() -> None:

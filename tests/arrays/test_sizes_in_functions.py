@@ -34,7 +34,7 @@ from typingkit.core import (
     SizedTuple,
     SizeError,
     TypedDataclass,
-    _binding,
+    _enforce,
     enforce_types,
     reset_global_default_runtime_options,
     set_global_default_runtime_options,
@@ -582,7 +582,7 @@ class TestSignatures:
             raise AssertionError("read again")
 
         monkeypatch.setattr(typing, "get_type_hints", fail)
-        monkeypatch.setattr(_binding, "read_annotations", fail)
+        monkeypatch.setattr(_enforce, "read_annotations", fail)
         monkeypatch.setattr(inspect, "signature", fail)
         f(zeros(4), zeros(4))
         with pytest.raises(DimensionError):

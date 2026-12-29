@@ -62,6 +62,7 @@ from typingkit.core import (
     SizedList,
     SizeError,
     TypedDataclass,
+    _binding,
     _enforce,
     enforce_types,
 )
@@ -1031,7 +1032,7 @@ def test_work_for_recursive_unions(
 
 def test_equal_types_are_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
     count = 0
-    init = _enforce._Checked.__init__
+    init = _binding.Checked.__init__
 
     def counted(self: Any, *args: Any) -> None:
         nonlocal count
@@ -1040,7 +1041,7 @@ def test_equal_types_are_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
             pytest.fail("too much work")
         init(self, *args)
 
-    monkeypatch.setattr(_enforce._Checked, "__init__", counted)
+    monkeypatch.setattr(_binding.Checked, "__init__", counted)
     names: dict[str, Any] = {"V": V[N]}
     exec("type T = tuple[T, int] | tuple[T, str] | V\ndef f(a: T): ...", names)
     f = enforce_types(names["f"])
@@ -1258,7 +1259,7 @@ class TestInside:
             a: list[int], b: dict[str, tuple[int, ...]], c: Iterator[tuple[T]]
         ) -> None: ...
 
-        checks = _enforce._Types(f, None, None)
+        checks = _enforce.Function(f, None, None)
         assert checks.parameters == {}
 
 

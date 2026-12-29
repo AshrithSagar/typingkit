@@ -1,0 +1,238 @@
+"""
+Annotations with sizes
+=======
+What typingkit checks itself is a ``Parsed``. The containers are read here, and other
+modules register a reader for their own types, such as ``typingkit.numpy`` for arrays.
+"""
+# src/typingkit/core/_parsed.py
+
+# pyright: reportPrivateUsage = false
+
+import importlib
+import sys
+from abc import ABC, abstractmethod
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import fields
+from functools import lru_cache
+from typing import Any, ClassVar, get_args, get_origin, override
+
+from typing_extensions import NoDefault, TypeVar
+
+from typingkit._compat import is_union_origin
+from typingkit.core._matching import _LOOKED_INTO, check_is_type
+from typingkit.core._validators import SizeError
+from typingkit.core.dataclass import CheckedDataclass, _hints_of
+from typingkit.core.generics import (
+    RuntimeGeneric,
+    _substitute,
+    describes,
+    get_runtime_args,
+    is_specialised,
+    mapping_from_alias,
+    typevar_bound,
+    unwrap_annotation,
+)
+
+
+class Parsed(ABC):
+    """An annotation that typingkit checks itself, such as an array or a container."""
+
+    size_error: ClassVar[type[Exception]]
+    """What to raise if a size isn't the one that its TypeVar is bound to."""
+
+    is_certain: bool = True
+    """Whether ``dims`` are sizes for sure, rather than for what looks like a shape."""
+
+    def __init__(self, annotation: Any) -> None:
+        self.annotation: Any = annotation
+        self.origin: Any = get_origin(annotation)
+
+    typevars: Sequence[tuple[int, TypeVar]] = ()
+    """The dimensions that are a TypeVar, for ``shape_if_right``."""
+
+    def shape_if_right(self, value: Any) -> tuple[int, ...] | None:
+        """
+        The shape of ``value``, if ``check`` accepts it and only gives the sizes of
+        ``typevars``. None if that isn't known quickly.
+        """
+        return None
+
+    @property
+    @abstractmethod
+    def dims(self) -> tuple[Any, ...]:
+        """The sizes in the annotation, evaluated as far as they can be without a value."""
+
+    def accepts(self, value: Any) -> bool:
+        """Whether ``value`` is of this type, whatever its sizes. To pick from a union."""
+        return describes(self.origin, value)
+
+    @abstractmethod
+    def check(self, value: Any) -> Iterable[tuple[Any, int, int | None]]:
+        """
+        Raise if ``value`` is wrong by itself. Else give its sizes, to compare with those
+        of other values: what the annotation says, the actual size, and the index of the
+        dimension if it has several.
+
+        There are none for something else than this type, which is up to type checkers.
+        """
+
+
+type Reader = Callable[[Any], Parsed | None]
+
+# By name, so that reloading a module replaces its reader
+_readers: dict[tuple[str, str], Reader] = {}
+
+
+def register_reader(reader: Reader) -> None:
+    """
+    Have ``reader`` called with each annotation that isn't a container. It returns None
+    for those that it doesn't know.
+    """
+    function: Any = reader
+    _readers[function.__module__, function.__qualname__] = reader
+
+
+def _parse(annotation: Any) -> Parsed | None:
+    if _is_container(annotation):
+        return _Container(annotation)
+    parsed = _ask_readers(annotation)
+    if parsed is None and _is_numpy_array(annotation):
+        # Nothing has imported this yet, which registers the reader for arrays
+        importlib.import_module("typingkit.numpy")
+        parsed = _ask_readers(annotation)
+    return parsed
+
+
+def _ask_readers(annotation: Any) -> Parsed | None:
+    # A list, as another thread may register one meanwhile, also without the GIL
+    for reader in list(_readers.values()):
+        if (parsed := reader(annotation)) is not None:
+            return parsed
+    return None
+
+
+def _is_numpy_array(annotation: Any) -> bool:
+    """Whether ``annotation`` is ``np.ndarray[...]``, without importing NumPy."""
+    ndarray = getattr(sys.modules.get("numpy"), "ndarray", None)
+    return ndarray is not None and is_specialised(annotation, ndarray)
+
+
+def _is_container(annotation: Any) -> bool:
+    """Whether ``annotation`` is a ``Sized`` container or dataclass."""
+    origin = get_origin(annotation)
+    return (
+        isinstance(origin, type)
+        and issubclass(origin, RuntimeGeneric)
+        and (
+            origin._runtime_view_of_ is not None or issubclass(origin, CheckedDataclass)
+        )
+    )
+
+
+class _Container(Parsed):
+    """A ``Sized`` container or dataclass."""
+
+    size_error: ClassVar[type[Exception]] = SizeError
+
+    # Not made when reading the annotation either, see ``dims``
+    annotation_without_defaults: Any = None
+
+    @property
+    @override
+    def dims(self) -> tuple[Any, ...]:
+        # Not when reading the annotation, as the fields of a dataclass may refer to
+        # names defined later
+        return _container_dims(self.annotation)
+
+    @override
+    def check(self, value: Any) -> Iterable[tuple[Any, int, int | None]]:
+        try:
+            view = self.origin.__runtime_generic_view__(value)
+        except TypeError:
+            return ()
+        options = view.__runtime_generic_options__()
+        if not options.validate:
+            return ()
+        if self.annotation_without_defaults is None:
+            self.annotation_without_defaults = _without_defaults(self.annotation)
+        view.__runtime_generic_validate__(self.annotation_without_defaults)
+        if not getattr(options, "validate_length", True):
+            return ()
+        sizes = view.__runtime_generic_sizes__(self.annotation)
+        return ((dim, size, None) for dim, size in sizes)
+
+
+def _without_defaults(annotation: Any) -> Any:
+    """
+    ``annotation`` with what its TypeVars can be, in place of those with a default. That
+    is for a type without type arguments, but in a function they can be anything.
+    """
+    limits: dict[Any, Any] = {}
+    for typevar in getattr(annotation, "__parameters__", ()):
+        default = getattr(typevar, "__default__", NoDefault)
+        if not isinstance(typevar, TypeVar) or default is NoDefault or default is Any:
+            continue
+        try:
+            limits[typevar] = typevar_bound(typevar)
+            check_is_type(limits[typevar])
+        except (TypeError, NameError):  # In quotes, or defined later
+            limits[typevar] = Any
+    return _substitute(annotation, limits) if limits else annotation
+
+
+def _container_dims(annotation: Any) -> tuple[Any, ...]:
+    """The type arguments of a container or dataclass that are sizes."""
+    if not is_specialised(annotation, CheckedDataclass):
+        return (unwrap_annotation(get_runtime_args(annotation)[0]),)
+    origin: Any = get_origin(annotation)
+    return _arguments_for(annotation, _size_typevars(origin))
+
+
+def _arguments_for(annotation: Any, typevars: set[TypeVar]) -> tuple[Any, ...]:
+    """The type arguments that ``annotation`` has for those ``typevars`` of its class."""
+    arguments = mapping_from_alias(annotation, get_origin(annotation))
+    return tuple(unwrap_annotation(a) for t, a in arguments.items() if t in typevars)
+
+
+def _size_typevars(cls: Any) -> set[TypeVar]:
+    """The TypeVars of a dataclass that are a size in one of its fields."""
+    # Dataclasses may contain each other, or themselves with other type arguments. So
+    # go over all of them until nothing is added.
+    found: dict[Any, set[TypeVar]] = {cls: set()}
+    before, count = 0, 1
+    while count != before:
+        before = count
+        for owner, sizes in tuple(found.items()):
+            for member in _field_members(owner):
+                if is_specialised(member, CheckedDataclass):
+                    inner = found.setdefault(get_origin(member), set())
+                    dims = _arguments_for(member, inner)
+                else:
+                    parsed = _parse(member)
+                    dims = parsed.dims if parsed is not None else ()
+                sizes.update(dim for dim in dims if isinstance(dim, TypeVar))
+        count = sum(1 + len(sizes) for sizes in found.values())
+    return found[cls]
+
+
+def _field_members(cls: Any) -> Iterable[Any]:
+    """The types in the fields that may have sizes, also those inside of others."""
+    hints = _hints_of(cls)
+    todo, seen = [hints[field.name] for field in fields(cls)], list[Any]()
+    while todo:
+        tp = todo.pop()
+        if any(tp is other for other in seen):  # Aliases may contain themselves
+            continue
+        seen.append(tp)
+        tp = unwrap_annotation(tp)
+        origin = get_origin(tp)
+        if is_union_origin(origin) or origin in _LOOKED_INTO:
+            todo.extend(get_args(tp))
+        elif origin is not None:
+            yield tp
+
+
+@lru_cache(maxsize=1024)
+def has_sizes(cls: type) -> bool:
+    """Whether a dataclass has TypeVars that are the size of something in it."""
+    return bool(_size_typevars(cls))

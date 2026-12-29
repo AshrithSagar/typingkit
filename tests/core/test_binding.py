@@ -16,14 +16,15 @@ import pytest
 from typing_extensions import TypeVar
 
 from typingkit.core import (
+    AnnotationError,
     RuntimeGeneric,
     SizedDict,
     SizedList,
     SizeError,
     TypedDataclass,
-    _binding,
+    _parsed,
 )
-from typingkit.core._binding import Checked, Function, with_checks
+from typingkit.core._parsed import _parse
 from typingkit.numpy import DimensionError, TypedNDArray, enforce_types
 from typingkit.numpy._typed import context
 from typingkit.numpy.dims import Add
@@ -78,7 +79,7 @@ class Triple(SizedList[Literal[3], T]): ...
     ids=str,
 )
 def test_sizes_in_annotations(annotation: Any, dims: tuple[Any, ...]) -> None:
-    parsed = Checked(annotation).parsed
+    parsed = _parse(annotation)
     assert parsed is not None
     assert parsed.dims == dims
 
@@ -97,12 +98,11 @@ def test_works_without_numpy() -> None:
 import sys
 sys.modules["numpy"] = None
 from typing_extensions import TypeVar
-from typingkit.core import SizedList, SizeError
-from typingkit.core._binding import with_checks
+from typingkit.core import SizedList, SizeError, enforce_types
 
 N = TypeVar("N", bound=int)
 
-@with_checks
+@enforce_types
 def f(a: SizedList[N, int], b: SizedList[N, int]) -> None: ...
 
 f([1], [2])
@@ -121,15 +121,14 @@ def test_plain_arrays_need_no_import_of_typingkit_numpy() -> None:
 import sys
 import numpy as np
 from typing_extensions import TypeVar
-from typingkit.core import SizedList
-from typingkit.core._binding import with_checks
+from typingkit.core import SizedList, enforce_types
 
 N = TypeVar("N", bound=int)
 
-@with_checks
+@enforce_types
 def plain(a: int, b: list[int], c: np.ndarray, d: SizedList[N, int]) -> None: ...
 
-@with_checks
+@enforce_types
 def f(a: np.ndarray[tuple[N]], b: np.ndarray[tuple[N]] | None) -> None: ...
 
 plain(1, [2], np.ones(3), [4])
@@ -144,9 +143,9 @@ except Exception as error:
 
 
 def test_reader_is_registered_once() -> None:
-    before = len(_binding._readers)
+    before = len(_parsed._readers)
     importlib.reload(context)
-    assert len(_binding._readers) == before
+    assert len(_parsed._readers) == before
 
     @enforce_types
     def f(a: TypedNDArray[tuple[N]], b: TypedNDArray[tuple[N]]) -> None: ...
@@ -156,40 +155,24 @@ def test_reader_is_registered_once() -> None:
         f(A(np.ones(2)), A(np.ones(3)))
 
 
-class NoNegatives(Function):
-    """Refuses negative numbers, after the sizes are checked."""
-
-    def check_arguments(
-        self, call: Any, args: tuple[Any, ...], kwargs: dict[str, Any]
-    ) -> None:
-        super().check_arguments(call, args, kwargs)
-        self.refuse(*args)
-
-    def check_result(self, call: Any, result: Any, checked: Any) -> None:
-        super().check_result(call, result, checked)
-        self.refuse(result)
-
-    def refuse(self, *values: Any) -> None:
-        if any(isinstance(value, int) and value < 0 for value in values):
-            raise ValueError("negative")
-
-
-def with_no_negatives(func: Any) -> Any:
-    return with_checks(func, lambda func, _: NoNegatives(func))
+def no_negatives(value: Any, _: Any) -> None:
+    if isinstance(value, int) and value < 0:
+        raise ValueError("negative")
 
 
 class Model(RuntimeGeneric[N]):
-    @with_no_negatives
+    @enforce_types(checker=no_negatives)
     def fit(self, a: SizedList[N, int], number: int) -> int:
         return number - 1
 
 
-def test_more_checks_after_the_sizes() -> None:
+def test_refused_types_bind_no_sizes() -> None:
     model: Any = Model()
-    with pytest.raises(ValueError, match="negative"):
+    other: Any = Model()
+    with pytest.raises(AnnotationError, match="negative"):
         model.fit([1], -1)
-    with pytest.raises(ValueError, match="negative"):
-        Model().fit([1], 0)
+    with pytest.raises(AnnotationError, match="negative"):
+        other.fit([1], 0)
     assert model.fit([1, 2], 1) == 0  # The call that failed didn't bind N
     with pytest.raises(SizeError):
         model.fit([1], -1)
@@ -201,20 +184,20 @@ K = TypeVar("K", bound=int, default=int)
 
 
 class Parent(Generic[N]):
-    @with_checks
+    @enforce_types
     def fit(self, x: SizedList[N, int]) -> None: ...
 
 
 class SameName(Parent[N], Generic[N]):
-    @with_checks
+    @enforce_types
     def own(self, x: SizedList[N, int]) -> None: ...
 
 
 class Renamed(Parent[K], Generic[K]):
-    @with_checks
+    @enforce_types
     def own(self, x: SizedList[K, int]) -> None: ...
 
-    @with_checks
+    @enforce_types
     def free(self, x: SizedList[N, int]) -> None: ...  # N isn't of this class
 
 
@@ -231,7 +214,7 @@ class DeepTwo(Renamed[Literal[2]]): ...
 
 
 class Deep(Renamed[N], Generic[N]):
-    @with_checks
+    @enforce_types
     def deep(self, x: SizedList[N, int]) -> None: ...
 
 
@@ -239,30 +222,30 @@ class BareMiddle(Renamed): ...
 
 
 class New[S: int](Parent[S]):
-    @with_checks
+    @enforce_types
     def own(self, x: SizedList[S, int]) -> None: ...
 
 
 class Runtime(RuntimeGeneric[N]):
-    @with_checks
+    @enforce_types
     def fit(self, x: SizedList[N, int]) -> None: ...
 
 
 class RuntimeChild(Runtime[K]):
-    @with_checks
+    @enforce_types
     def own(self, x: SizedList[K, int]) -> None: ...
 
 
 class Pair(Generic[N, K]):
-    @with_checks
+    @enforce_types
     def first(self, x: SizedList[N, int]) -> None: ...
 
-    @with_checks
+    @enforce_types
     def second(self, x: SizedList[K, int]) -> None: ...
 
 
 class Swapped(Pair[K, N], Generic[N, K]):
-    @with_checks
+    @enforce_types
     def own_first(self, x: SizedList[N, int]) -> None: ...
 
 
@@ -270,7 +253,7 @@ class Left(Parent[N], Generic[N]): ...
 
 
 class Right(Parent[N], Generic[N]):
-    @with_checks
+    @enforce_types
     def right(self, x: SizedList[N, int]) -> None: ...
 
 
@@ -278,7 +261,7 @@ class Diamond(Left[N], Right[N], Generic[N]): ...
 
 
 class Overrides(Renamed[N], Generic[N]):
-    @with_checks
+    @enforce_types
     def fit(self, x: SizedList[N, int]) -> None:
         super().fit(x)
 
@@ -338,10 +321,10 @@ def test_size_given_to_a_base(cls: Any) -> None:
 
 
 def test_inherited_sizes_without_a_module() -> None:
-    names: dict[str, Any] = {"with_checks": with_checks, "SizedList": SizedList}
+    names: dict[str, Any] = {"enforce_types": enforce_types, "SizedList": SizedList}
     source = """
 class Parent[T: int]:
-    @with_checks
+    @enforce_types
     def fit(self, x: SizedList[T, int]): ...
 class Child[S: int](Parent[S]): ...
 """
@@ -354,7 +337,7 @@ class Child[S: int](Parent[S]): ...
 
 def test_refused_call_binds_nothing_in_a_child() -> None:
     class Both(Generic[N]):
-        @with_checks
+        @enforce_types
         def fit(self, x: SizedList[N, int], y: SizedList[N, int]) -> None: ...
 
     class Child(Both[K], Generic[K]): ...

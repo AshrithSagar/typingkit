@@ -31,16 +31,14 @@ from typingkit._compat import is_union_origin
 from typingkit.checkers._backends import Known
 from typingkit.checkers._rules import Checker, Rules
 from typingkit.checkers._settings import UNSET, backend_for, check_arguments
-from typingkit.core._binding import has_sizes
-from typingkit.core._enforce import (
-    AnnotationError,
-    _Annotations,
-    _Checked,
-    _find_sizes,
-    _how_to_define,
-    _outside_constructors,
-    _TypesCall,
+from typingkit.core._binding import (
+    Annotations,
+    Call,
+    Checked,
+    outside_constructors,
 )
+from typingkit.core._enforce import AnnotationError, _find_sizes, _how_to_define
+from typingkit.core._parsed import has_sizes
 from typingkit.core._plain import Scope, by_name
 from typingkit.core.dataclass import (
     CheckedDataclass,
@@ -204,8 +202,8 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
                     call.check(value, checked, f"field `{name}`")
                     call.check_computed()
 
-    def _new_call(self) -> _TypesCall:
-        call = _TypesCall(type(self).__name__, None, ("", ""))
+    def _new_call(self) -> Call:
+        call = Call(type(self).__name__, None, ("", ""))
         call.own_level = "field"
         return call
 
@@ -262,7 +260,7 @@ class _Read(NamedTuple):
     """The fields that ``CheckedDataclass`` checks."""
     has_more_sizes: bool
     """Whether others have sizes too, such as numbers, or arrays in a list."""
-    fields: tuple[tuple[str, _Checked, Any, Any, Known], ...]
+    fields: tuple[tuple[str, Checked, Any, Any, Known], ...]
     """The name of each field, its annotation, what the checker gets, and the default,
     and what the checker has accepted."""
     check: Checker | None
@@ -282,8 +280,8 @@ def _read_fields(cls: Any, alias: Any = None) -> _Read:
             getattr(sys.modules.get(cls.__module__), "__dict__", {}),
             by_name(getattr(cls, "__type_params__", ())),
         )
-        with _outside_constructors():
-            annotations = _Annotations(scope)
+        with outside_constructors():
+            annotations = Annotations(scope)
             read = tuple(
                 (
                     field.name,
