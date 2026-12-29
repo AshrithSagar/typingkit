@@ -3,7 +3,7 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
-## Unreleased
+## 0.6.1
 
 - Add shapes with [any number of dimensions](https://ashrithsagar.github.io/typingkit/arrays/#any-number-of-dimensions): `tuple[*Batch, N]`, where all sizes of `Batch` have to be the same in a call, and `tuple[*tuple[int, ...], N]`.
   They work for arrays of NumPy, PyTorch and JAX, in functions, classes and dataclasses.
