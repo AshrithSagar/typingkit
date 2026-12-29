@@ -21,18 +21,22 @@ from functools import lru_cache, wraps
 from threading import RLock
 from typing import Any, ClassVar, ParamSpec, cast, get_args, get_origin, override
 
-from typing_extensions import TypeVar
+from typing_extensions import NoDefault, TypeVar
 
 from typingkit._compat import is_union_origin
 from typingkit.core._dimexpr import computed_constraint, is_computed
+from typingkit.core._matching import check_is_type
 from typingkit.core._options import RuntimeOptions
 from typingkit.core._sizes import (
     SizesOfBase,
     class_sizes,
+    default_sizes,
     method_sizes,
+    sizes_given_by,
     sizes_of_class,
 )
 from typingkit.core._validators import (
+    LengthConstraint,
     LengthError,
     SizeError,
     describe_lengths,
@@ -41,18 +45,22 @@ from typingkit.core._validators import (
 from typingkit.core.dataclass import SizedDataclass, _checked_fields
 from typingkit.core.generics import (
     RuntimeGeneric,
+    _substitute,
     describes,
     get_runtime_args,
+    is_being_made,
     is_specialised,
     is_unpacked,
+    made_with_alias,
     mapping_from_alias,
     read_annotations,
+    typevar_bound,
     union_members,
     unwrap_annotation,
 )
 
 # Class-level bindings by ``id`` of the instance, since instances may be unhashable
-_instance_bindings: dict[int, tuple[weakref.ref[Any], dict[Any, int], RLock]] = {}
+_instance_bindings: "dict[int, _InstanceSizes]" = {}
 
 P = ParamSpec("P")  # ParamSpec for function parameters
 R = TypeVar("R")  # TypeVar for return type
@@ -152,6 +160,9 @@ class _Container(Parsed):
 
     size_error: ClassVar[type[Exception]] = SizeError
 
+    # Not made when reading the annotation either, see ``dims``
+    annotation_without_defaults: Any = None
+
     @property
     @override
     def dims(self) -> tuple[Any, ...]:
@@ -168,11 +179,31 @@ class _Container(Parsed):
         options = view.__runtime_generic_options__()
         if not options.validate:
             return ()
-        view.__runtime_generic_validate__(self.annotation)
+        if self.annotation_without_defaults is None:
+            self.annotation_without_defaults = _without_defaults(self.annotation)
+        view.__runtime_generic_validate__(self.annotation_without_defaults)
         if not getattr(options, "validate_length", True):
             return ()
         sizes = view.__runtime_generic_sizes__(self.annotation)
         return ((dim, size, None) for dim, size in sizes)
+
+
+def _without_defaults(annotation: Any) -> Any:
+    """
+    ``annotation`` with what its TypeVars can be, in place of those with a default. That
+    is for a type without type arguments, but in a function they can be anything.
+    """
+    limits: dict[Any, Any] = {}
+    for typevar in getattr(annotation, "__parameters__", ()):
+        default = getattr(typevar, "__default__", NoDefault)
+        if not isinstance(typevar, TypeVar) or default is NoDefault or default is Any:
+            continue
+        try:
+            limits[typevar] = typevar_bound(typevar)
+            check_is_type(limits[typevar])
+        except (TypeError, NameError):  # In quotes, or defined later
+            limits[typevar] = Any
+    return _substitute(annotation, limits) if limits else annotation
 
 
 def _container_dims(annotation: Any) -> tuple[Any, ...]:
@@ -392,6 +423,8 @@ class Call:
         "class_typevars",
         "class_context",
         "instance_sizes",
+        "keys",
+        "limits",
         "lock",
         "method_context",
         "computed",
@@ -406,9 +439,14 @@ class Call:
         self.class_typevars: Container[Any] = keys
         # What the instance keeps, and the same by those TypeVars
         self.instance_sizes: dict[Any, int] = {}
+        # What it may be, for sizes that aren't known yet
+        self.keys: Mapping[TypeVar, Any] = keys
+        self.limits: Mapping[Any, LengthConstraint] = {}
         self.lock: RLock | None = None
         if keys:
-            self.instance_sizes, self.lock = _sizes_of_instance(owner)
+            known = _sizes_of_instance(owner)
+            self.instance_sizes, self.lock = known.sizes, known.lock
+            self.limits = known.limits
         self.class_context: MutableMapping[TypeVar, int] = (
             self.instance_sizes
             if keys is sizes_of_class(cls).keys[cls]
@@ -486,6 +524,9 @@ class Call:
             if isinstance(dim, TypeVar):
                 # Bind it to the size, or compare that to the size it has already
                 is_class_level = dim in self.class_typevars
+                if is_class_level and self.limits:
+                    where_in_value = _describe(where, index)
+                    self.check_limits(dim, size, where_in_value, parsed.size_error)
                 context = self.class_context if is_class_level else self.method_context
                 expected = context.setdefault(dim, size)
                 if size != expected:
@@ -496,6 +537,21 @@ class Call:
                     )
             elif is_computed(dim):
                 self.computed.append((where, index, dim, size, parsed.size_error))
+
+    def check_limits(
+        self, typevar: Any, size: int, where: str, error: type[Exception]
+    ) -> None:
+        """Compare ``size`` to those that the instance may have, if it has none yet."""
+        allowed = self.limits.get(self.keys[typevar])
+        if (
+            allowed is not None
+            and typevar not in self.class_context
+            and not is_length_allowed(size, allowed)
+        ):
+            raise error(
+                f"In {self.func_name}(...), {where} [{typevar}] "
+                + f"expected {describe_lengths(allowed)}, got {size}"
+            )
 
     def check_computed(self) -> None:
         """Check the sizes that are computed from others, once those are bound."""
@@ -528,7 +584,83 @@ def _keys_of_class(cls: type, defined_in: tuple[str, str]) -> Mapping[TypeVar, A
     return keys[cls]
 
 
-def _sizes_of_instance(instance: Any) -> "tuple[dict[Any, int], RLock | None]":
+class _InstanceSizes:
+    """The sizes of an instance by the keys of ``sizes_of_class``."""
+
+    __slots__: tuple[str, ...] = (
+        "ref",
+        "sizes",
+        "limits",
+        "lock",
+        "source",
+        "may_have_defaults",
+        "_given",
+    )
+
+    def __init__(self) -> None:
+        self.ref: weakref.ref[Any] | None = None
+        self.sizes: dict[Any, int] = {}
+        # Those that aren't known yet, but can't be anything
+        self.limits: dict[Any, LengthConstraint] = {}
+        self.lock: RLock | None = None
+        # What the instance was made with, and what that says
+        self.source: Any = None
+        self.may_have_defaults: bool = False
+        self._given: Mapping[Any, LengthConstraint] = {}
+
+    def read(self, instance: Any) -> None:
+        """
+        Find out what sizes the instance was made with. Python only says so once its
+        ``__init__`` is done, which may have called methods before.
+        """
+        cls = cast(Any, type(instance))
+        source = _alias_of(instance)
+        # Without type arguments, only this may still be found out
+        self.may_have_defaults = source is None and bool(default_sizes(cls))
+        if source is None:
+            source = cls if _has_defaults(cls) else _UNKNOWN
+        if source is self.source:
+            return
+        given = dict(sizes_of_class(cls).given)
+        if source is cls:
+            given.update(default_sizes(cls))
+        elif source is not _UNKNOWN:
+            given.update(sizes_given_by(source, cls))
+        for key in self._given.keys() - given.keys():
+            self.sizes.pop(key, None)  # From a default that doesn't count after all
+        self.limits = given
+        for key, allowed in given.items():
+            low, high = allowed[0] if allowed else (0, None)
+            if low == high and allowed is not None and len(allowed) == 1:
+                self.sizes[key] = low
+            elif not is_length_allowed(self.sizes.get(key, low), allowed):
+                del self.sizes[key]
+        self.source, self._given = source, given
+
+
+_UNKNOWN: Any = object()
+
+
+def _has_defaults(cls: Any) -> bool:
+    """Whether an instance that says no type arguments has the defaults, for sure."""
+    return (
+        bool(default_sizes(cls))
+        and not is_being_made(cls)
+        and issubclass(cls, RuntimeGeneric)  # Last, as type checkers narrow it
+    )
+
+
+def _alias_of(instance: Any) -> Any:
+    """The alias that made ``instance``, such as ``Model[int]``. None if there is none."""
+    try:
+        # Not with getattr, as the class may have a ``__getattr__`` of its own
+        attributes = object.__getattribute__(instance, "__dict__")
+    except AttributeError:
+        return None
+    return attributes.get("__orig_class__")
+
+
+def _sizes_of_instance(instance: Any) -> _InstanceSizes:
     """
     Get or create the class-level TypeVar bindings of an instance, and their lock.
 
@@ -538,20 +670,48 @@ def _sizes_of_instance(instance: Any) -> "tuple[dict[Any, int], RLock | None]":
     needs no lock.
     """
     key = id(instance)
-    if (entry := _instance_bindings.get(key)) is not None:
-        return entry[1:]
+    known = _instance_bindings.get(key)
+    if known is None:
 
-    def release(ref: weakref.ref[Any]) -> None:
-        if (entry := _instance_bindings.get(key)) is not None and entry[0] is ref:
-            _instance_bindings.pop(key)
+        def release(ref: weakref.ref[Any]) -> None:
+            entry = _instance_bindings.get(key)
+            if entry is not None and entry.ref is ref:
+                _instance_bindings.pop(key)
 
-    cls = cast(Any, type(instance))
-    bindings = dict(sizes_of_class(cls).given)
-    try:
-        ref = weakref.ref(instance, release)
-    except TypeError:
-        return bindings, None
-    return _instance_bindings.setdefault(key, (ref, bindings, RLock()))[1:]
+        known = _InstanceSizes()
+        try:
+            known.ref = weakref.ref(instance, release)
+        except TypeError:
+            known.read(instance)
+            return known
+        known.lock = RLock()
+        known = _instance_bindings.setdefault(key, known)
+    source = _alias_of(instance) or _UNKNOWN
+    if known.source is source and not known.may_have_defaults:
+        return known  # Nothing new, as in most calls
+    if known.lock is not None:
+        with known.lock:
+            known.read(instance)
+    return known
+
+
+def _check_made(instance: Any, alias: Any) -> None:
+    """Compare the sizes that ``__init__`` has set to those that ``alias`` says."""
+    known = _instance_bindings.get(id(instance))
+    if known is None or known.ref is None or known.ref() is not instance:
+        return
+    for key, allowed in sizes_given_by(alias, cast(Any, type(instance))).items():
+        size = known.sizes.get(key)
+        if size is not None and not is_length_allowed(size, allowed):
+            typevar = key if isinstance(key, TypeVar) else key[1]
+            assert allowed is not None
+            raise SizeError(
+                f"In {alias}(...), [{typevar}] "
+                + f"expected {describe_lengths(allowed)}, got {size}"
+            )
+
+
+made_with_alias.append(_check_made)
 
 
 def with_checks(

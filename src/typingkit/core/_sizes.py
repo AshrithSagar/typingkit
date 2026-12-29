@@ -13,13 +13,15 @@ from collections.abc import Iterator, Mapping, MutableMapping
 from contextvars import ContextVar
 from functools import lru_cache
 from types import MappingProxyType
-from typing import Any, Literal, NamedTuple, get_args, get_origin, override
+from typing import Any, NamedTuple, get_args, get_origin, override
 
-from typing_extensions import TypeVar
+from typing_extensions import NoDefault, TypeVar
 
+from typingkit.core._validators import LengthConstraint, LengthError, length_constraint
 from typingkit.core.generics import (
     _build_mapping,
     _declared_bases,
+    alias_info,
     unwrap_annotation,
 )
 
@@ -47,8 +49,8 @@ class ClassSizes(NamedTuple):
     the class itself if it was passed on, as in ``class Child(Parent[N])``.
     """
 
-    given: Mapping[Any, int]
-    """The sizes that are the same for all instances, as in ``Parent[Literal[3]]``."""
+    given: Mapping[Any, LengthConstraint]
+    """The sizes that all instances may have, as in ``Parent[Literal[3]]``."""
 
 
 @lru_cache(maxsize=1024)
@@ -58,7 +60,7 @@ def sizes_of_class(cls: type) -> ClassSizes:
         p: p for p in getattr(cls, "__parameters__", ()) if isinstance(p, TypeVar)
     }
     keys: dict[type, Mapping[TypeVar, Any]] = {cls: own}
-    given: dict[Any, int] = {}
+    given: dict[Any, LengthConstraint] = {}
     todo = deque([cls])
     while todo:
         current = todo.popleft()
@@ -81,18 +83,58 @@ def sizes_of_class(cls: type) -> ClassSizes:
                 key = found[typevar] = (
                     known.get(argument) if isinstance(argument, TypeVar) else None
                 ) or (origin, typevar)
-                size = _single_size(argument)
-                if size is not None:
-                    given[key] = size
+                allowed = _allowed_sizes(argument)
+                if allowed is not None:
+                    given[key] = allowed
     return ClassSizes(keys, given)
 
 
-def _single_size(argument: Any) -> int | None:
-    """The size that a type argument says, if it is a single one."""
-    if get_origin(argument) is Literal and len(get_args(argument)) == 1:
-        (argument,) = get_args(argument)
-    is_size = isinstance(argument, int) and not isinstance(argument, bool)
-    return argument if is_size else None
+def _allowed_sizes(argument: Any) -> LengthConstraint:
+    """The sizes that a type argument allows. None if any, or if it isn't about sizes."""
+    argument = unwrap_annotation(argument)
+    if isinstance(argument, TypeVar):
+        return None
+    try:
+        return length_constraint(argument)
+    except (LengthError, TypeError):
+        return None
+
+
+def sizes_given_by(alias: Any, cls: type) -> Mapping[Any, LengthConstraint]:
+    """
+    The sizes that an instance of ``cls`` may have if it was made with ``alias``, such as
+    ``Model[Literal[3]]``, by the same keys as those of ``cls``.
+    """
+    try:
+        info = alias_info(alias)
+        name = f"sizes of {id(cls)}"  # An alias of a class may be for a child of it
+        known = info.prepared.get(name)
+        if known is not None and known[0] is cls:
+            found: Mapping[Any, LengthConstraint] = known[1]
+            return found
+        keys = sizes_of_class(cls).keys.get(info.origin, {})
+        given = {
+            key: allowed
+            for typevar, key in keys.items()
+            if (allowed := _allowed_sizes(info.mapping.get(typevar))) is not None
+        }
+    except (TypeError, NameError):  # Not an alias, or with names that aren't defined
+        return {}
+    info.prepared[name] = cls, given
+    return given
+
+
+@lru_cache(maxsize=1024)
+def default_sizes(cls: type) -> Mapping[Any, LengthConstraint]:
+    """The sizes that an instance may have if it was made without type arguments."""
+    given: dict[Any, LengthConstraint] = {}
+    for typevar in sizes_of_class(cls).keys[cls]:
+        default = getattr(typevar, "__default__", NoDefault)
+        if default is not NoDefault:
+            allowed = _allowed_sizes(default)
+            if allowed is not None:
+                given[typevar] = allowed
+    return given
 
 
 class SizesOfBase(MutableMapping[TypeVar, int]):

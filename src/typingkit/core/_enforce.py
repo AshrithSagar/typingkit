@@ -529,6 +529,8 @@ class _TypesCall(Call):
 
     def _check_number(self, value: Any, size: _Size, where: str) -> None:
         typevar = size.annotation
+        if self.limits and typevar in self.class_typevars and size.accepts(value):
+            self.check_limits(typevar, index(value), where, SizeError)
         if typevar in self.class_context or (
             size.in_signature and typevar not in self.class_typevars
         ):

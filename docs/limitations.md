@@ -125,6 +125,17 @@ A class can always be used in its own methods.
 
 Quotes inside a `type` alias, or in the bound of a `TypeVar`, can only use the names of the module.
 
+### Sizes that an instance is made with
+
+Python keeps the type arguments of `Model[Literal[3]]()` on the instance, but only after its `__init__`.
+For classes that extend `Generic` and not `RuntimeGeneric`, this means:
+
+- A wrong size in `__init__` raises an error in the next method that is called, and not in `__init__`.
+- Frozen dataclasses, and classes with `__slots__`, don't have them, so their methods accept any size at first.
+- The default of a TypeVar isn't used for `Model()`.
+
+A copy of an instance has the size that this was made with, but not one that a method has set.
+
 ### What `enforce_types` doesn't check
 
 It checks what a function is given and returns, but not:

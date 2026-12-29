@@ -127,6 +127,17 @@ model.fit(np.ones(4))  # Raises: DimensionError
 model.pick(4)  # Raises: SizeError
 ```
 
+If the instance is made with a size, that holds from the start:
+
+```python
+model = Model[Literal[3]]()
+model.fit(np.ones(4))  # Raises: DimensionError
+
+model = Model[Literal[3, 4]]()
+model.fit(np.ones(5))  # Raises: DimensionError
+model.fit(np.ones(4))  # Passes, and N is 4 from now on
+```
+
 A number alone doesn't set the size of an instance.
 Before the first `fit`, `pick` takes any `int`.
 

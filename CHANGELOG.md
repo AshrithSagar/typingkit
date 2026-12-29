@@ -8,6 +8,9 @@ Changes that may break code are marked with **Breaking**.
 - **Breaking:** methods with `enforce_types` that a class inherits keep the sizes of the instance.
   With `class Child(Parent[K])`, sizes that `Parent` calls `N` were forgotten after each call.
   A size given to the parent, as in `Parent[Literal[3]]`, is checked too.
+- **Breaking:** methods with `enforce_types` check the sizes that an instance is made with, as in `Model[Literal[3]]()`, `Model[Literal[3, 4]]()` or `Model[AtLeast[Literal[3]]]()`.
+- Fix `Sized` containers in the annotations of functions, whose TypeVars had to be their default.
+  With a default of `Literal[2]`, a function refused lists of other sizes, and so did the methods of `Model[Literal[3]]()`.
 - Fix a class that swaps the TypeVars of the one it extends, as in `class Swapped(Pair[K, N], Generic[N, K])`, whose methods refused correct sizes.
 - Fix a class in quotes in its own methods, for code run by `exec` without a module name.
 

@@ -32,7 +32,7 @@ Construction lifecycle
 # src/typingkit/core/generics.py
 
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import fields, is_dataclass
 from functools import lru_cache, wraps
@@ -97,11 +97,17 @@ _constructing_ctx: ContextVar[type | None] = ContextVar(
     "_constructing_ctx", default=None
 )
 
+# The class that a classmethod of an alias is called on, as in ``X[int].make()``
+_calling_ctx: ContextVar[type | None] = ContextVar("_calling_ctx", default=None)
+
 _get_typevar_ctx = _runtime_typevar_ctx.get
 _set_alias_ctx = _runtime_alias_ctx.set
 
 _EMPTY_CTX: dict[Any, Any] = {}
 _SENTINEL: object = object()
+
+# Called with each new instance and its alias, by what needs to know of them
+made_with_alias: list[Callable[[Any, Any], None]] = []
 _TV_TYPES: frozenset[type] = frozenset({TypeVar, TypeVarTuple})
 
 # Sentinel used by _RuntimeValidatedDescriptor to distinguish "not set" from False.
@@ -960,6 +966,8 @@ class RuntimeGeneric(Generic[Unpack[Ts]]):
                 return
 
             self.__runtime_generic_validate__(alias)
+            for hook in made_with_alias:
+                hook(self, alias)
 
             if opts.propagate:
                 self.__runtime_generic_propagate_children__(
@@ -1039,11 +1047,16 @@ class _RuntimeGenericAlias(GenericAlias):
 
         @wraps(attr)
         def classmethod_through_alias(*args: Any, **kwargs: Any) -> Any:
-            obj = attr(*args, **kwargs)
+            token = _calling_ctx.set(origin)
+            try:
+                obj = attr(*args, **kwargs)
+            finally:
+                _calling_ctx.reset(token)
             if (
                 isinstance(obj, origin)
                 and RuntimeOptions.resolve(_get_class_options(origin)).validate
             ):
+                _remember_alias(obj, self)
                 obj.__runtime_generic_post_init__(self)
             return obj
 
@@ -1070,6 +1083,7 @@ class _RuntimeGenericAlias(GenericAlias):
         alias_token = _runtime_alias_ctx.set(self)  # type: ignore[arg-type]
         try:
             obj = cast(Any, super()).__call__(*args, **kwargs)
+            _remember_alias(obj, self)  # Python can't for frozen dataclasses
             obj.__runtime_generic_post_init__(self)
         finally:
             _runtime_typevar_ctx.reset(typevar_token)
@@ -1089,6 +1103,20 @@ _set_info = _info_slot.__set__
 # ── Public API ────────────────────────────────────────────────────────────────
 
 
+def _remember_alias(obj: Any, alias: Any) -> None:
+    """Keep ``alias`` where Python does when one is called to make an object."""
+    cast(Any, vars(obj)).setdefault("__orig_class__", alias)
+
+
+def is_being_made(cls: type) -> bool:
+    """
+    Whether an alias of ``cls`` is making an object now. The one that is made only knows
+    its type arguments after that.
+    """
+    alias = _runtime_alias_ctx.get()
+    return _calling_ctx.get() is cls or (alias is not None and get_origin(alias) is cls)
+
+
 def propagate_runtime(obj: Any, resolved_type: Any) -> None:
     """
     Fire ``__runtime_generic_post_init__`` on a RuntimeGeneric instance, with the part of
@@ -1098,6 +1126,7 @@ def propagate_runtime(obj: Any, resolved_type: Any) -> None:
         return
     member = generic_member(resolved_type, obj)
     if member is not None and isinstance(obj, get_origin(member)):
+        _remember_alias(obj, member)
         obj.__runtime_generic_post_init__(member)
 
 
