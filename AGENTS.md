@@ -106,6 +106,8 @@ To add a check, override that method, not `__runtime_generic_post_init__`.
 ## Rules
 
 - Support Python 3.12 to 3.15.
+  3.14 and 3.15 matter most, and 3.12 and 3.13 are for backward compatibility.
+  Don't work around features of Python that those lack.
   Say in `docs/limitations.md` what needs a newer version.
   Import `TypeVar` from `typing_extensions`, as its defaults need Python 3.13.
 - Names in NumPy that exist only in its stubs, such as `np._OrderKACF`, must stay out of code that runs.
