@@ -111,6 +111,9 @@ class Parsed(ABC):
         """The same for a container."""
         return None
 
+    def learn(self, value: Any) -> None:
+        """Remember what ``quick_container`` needs of ``value``, which was accepted."""
+
     @property
     @abstractmethod
     def dims(self) -> tuple[Any, ...]:
@@ -219,6 +222,21 @@ class _Container(Parsed):
         types = frozenset({origin, builtin})
         return QuickContainer(types, length, binding.length, binding.known, is_mapping)
 
+    @override
+    def learn(self, value: Any) -> None:
+        if self.known is not None:
+            try:
+                self._learn(self.origin.__runtime_generic_view__(value))
+            except TypeError:  # Such as None
+                pass
+
+    def _learn(self, view: Any) -> None:
+        if (
+            self.known is not None
+            and view.__runtime_generic_options__().validate_item_type
+        ):
+            self.known.learn(view._columns())
+
     def _annotation_for_checks(self) -> Any:
         if self.annotation_without_defaults is None:
             self.annotation_without_defaults = _without_defaults(self.annotation)
@@ -234,8 +252,7 @@ class _Container(Parsed):
         if not options.validate:
             return ()
         view.__runtime_generic_validate__(self._annotation_for_checks())
-        if self.known is not None and options.validate_item_type:
-            self.known.learn(view._columns())
+        self._learn(view)
         if not getattr(options, "validate_length", True):
             return ()
         sizes = view.__runtime_generic_sizes__(self.annotation)

@@ -143,6 +143,10 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
             super()._check(read.with_sizes, read.has_more_sizes)
             if read.has_more_sizes:
                 self._bind(read)
+            if read.quick.accept is not None:
+                for name, checked, *_ in read.fields:
+                    if checked.parsed is not None:
+                        checked.parsed.learn(getattr(self, name, None))
         finally:
             _is_inside.reset(token)
 
