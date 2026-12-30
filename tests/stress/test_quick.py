@@ -11,7 +11,7 @@ call random functions both ways, with arguments that are mostly right.
 
 from collections import UserDict, deque
 from collections.abc import Callable, Sequence
-from dataclasses import make_dataclass
+from dataclasses import MISSING, field, make_dataclass
 from random import Random
 from typing import Any, Generic, Literal, TypeVarTuple, Unpack
 
@@ -422,27 +422,92 @@ def outcome_of(call: Callable[[], Any]) -> Any:
 
 @given(st.integers(0, 2**32))
 def test_dataclasses(seed: int) -> None:
+    """Make instances, and set their fields later."""
     rng = Random(seed)
-    kinds = {name: rng.choice(KINDS) for name in "abc"[: rng.randint(1, 3)]}
-    fields: Any = [(name, tp) for name, (tp, _) in kinds.items()]
-    base: Any = TypedDataclass[M, N]
+    names = rng.sample(FIELD_NAMES, rng.randint(1, 3))
+    kinds = {name: rng.choice(FIELD_KINDS) for name in names}
+    keyword_only = {name for name in names if rng.random() < 0.2}
+    extras: dict[str, dict[str, Any]] = {}
+    has_default = False
+    for name, (_, make) in kinds.items():
+        extras[name] = {"kw_only": name in keyword_only}
+        needs_default = has_default and name not in keyword_only
+        if not needs_default and rng.random() < 0.7:
+            continue
+        has_default = has_default or name not in keyword_only
+        value = value_for(make, rng, random_sizes(rng))
+        if rng.random() < 0.5:
+            extras[name]["default_factory"] = lambda value=value: value
+        else:
+            extras[name]["default"] = value if type(value).__hash__ else None
+    base: Any = rng.choice([TypedDataclass, TypedDataclass, WithPostInit])[M, N]
     options: dict[str, Any] = {
         "slots": rng.random() < 0.3,
         "frozen": rng.random() < 0.3,
     }
-    made = [make_dataclass("Data", fields, bases=(base,), **options) for _ in range(2)]
-    arguments = rng.choice([None, (int, int), (int, Literal[2])])
+    made = [
+        make_dataclass(
+            "Data",
+            [(name, tp, field(**extras[name])) for name, (tp, _) in kinds.items()],
+            bases=(base,),
+            **options,
+        )
+        for _ in range(2)
+    ]
+    type_arguments = rng.choice([None, (int, int), (int, Literal[2])])
     sizes = random_sizes(rng)
     for _ in range(12):
         if rng.random() < 0.3:
             sizes = random_sizes(rng)
-        values = [value_for(make, rng, sizes) for _, make in kinds.values()]
+        keywords = {
+            name: value_for(make, rng, sizes)
+            for name, (_, make) in kinds.items()
+            if len(extras[name]) == 1 or rng.random() < 0.6
+        }
+        given = keywords.copy()
+        arguments: list[Any] = []
+        for name in names:
+            if name in keyword_only:
+                continue
+            if name not in keywords or rng.random() < 0.3:
+                break
+            arguments.append(keywords.pop(name))
+        name = rng.choice(names)
+        new = value_for(kinds[name][1], rng, sizes)
         outcomes: list[Any] = []
         for before, cls in zip((1, 10**9), made):
-            alias: Any = cls if arguments is None else as_any(cls)[arguments]
-            found = outcome(before, lambda: alias(*values))
-            outcomes.append(("result",) if found[0] == "result" else found)
-        assert outcomes[0] == outcomes[1], (kinds, arguments, values)
+            alias: Any = cls if type_arguments is None else as_any(cls)[type_arguments]
+            found = outcome(before, lambda: alias(*arguments, **keywords))
+            if found[0] == "result":
+                instance = found[1]
+                assert all(getattr(instance, n) is value for n, value in given.items())
+                state = repr([getattr(instance, name) for name in names])
+                changed = outcome(before, lambda: setattr(instance, name, new))
+                found = state, changed, getattr(instance, name) is new
+            outcomes.append(found)
+        assert outcomes[0] == outcomes[1], (kinds, extras, type_arguments, given)
+
+
+# Also those that the code which is written uses for itself
+FIELD_NAMES = """
+    a b x type len int map tuple shape rank known own a0 b1 v0 v1 n0 i1 quick make cls
+    _typingkit args
+""".split()
+FIELD_KINDS: list[tuple[Any, Make]] = [
+    *KINDS,
+    *[
+        (int, lambda rng, _: rng.choice([1, 1, 1, True, "a"])),
+        (str | None, lambda rng, _: rng.choice(["a", "b", None, 1])),
+        (list[int], lambda rng, _: rng.choice([[1], [1, 2], [], ["a"], (1,)])),
+        (Any, lambda rng, _: rng.choice([1, "a"])),
+    ]
+    * 4,
+]
+
+
+class WithPostInit(TypedDataclass[M, N]):
+    def __post_init__(self, *args: Any) -> None:
+        super().__post_init__(*args)
 
 
 def as_any(value: Any) -> Any:

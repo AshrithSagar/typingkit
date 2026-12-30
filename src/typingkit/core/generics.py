@@ -516,6 +516,7 @@ class AliasInfo:
         "is_within_bounds",
         "call",
         "quick_call",
+        "quick_make",
     )
 
     def __init__(
@@ -531,6 +532,8 @@ class AliasInfo:
         self.quick_call: Any = cast(Any, vars(origin)).get(
             "__runtime_generic_quick_call__"
         )
+        # The same with any arguments, once the class says how. See ``TypedDataclass``
+        self.quick_make: Any = None
         self.is_within_bounds: bool = False  # Until that is checked
         self.checks_bare_calls: bool = "_runtime_checked_bare_" in vars(origin)
 
@@ -1146,6 +1149,13 @@ class _RuntimeGenericAlias(GenericAlias):
             obj = info.quick_call(self, info, args[0])
             if obj is not None:
                 return obj
+
+        if (
+            info.quick_make is not None
+            and not RuntimeOptions.is_overridden()
+            and _runtime_alias_ctx.get() is None
+        ):
+            return info.quick_make(self, args, kwargs)
 
         opts = RuntimeOptions.resolve(_get_class_options(origin))
         if not opts.validate:

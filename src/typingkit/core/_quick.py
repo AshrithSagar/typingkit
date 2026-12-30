@@ -12,11 +12,20 @@ right about what it accepts, but may leave out whatever is rare or complicated.
 
 # pyright: reportPrivateUsage = false
 
+import re
 from collections import deque
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from functools import lru_cache
 from types import CodeType, UnionType
-from typing import Any, Literal, TypeVarTuple, cast, get_args, get_origin
+from typing import (
+    Any,
+    Literal,
+    NamedTuple,
+    TypeVarTuple,
+    cast,
+    get_args,
+    get_origin,
+)
 
 from typing_extensions import TypeVar
 
@@ -56,6 +65,12 @@ def _compiled(source: str) -> CodeType:
     # Functions of the same kind have the same code, as what differs is given to it
     return compile(source, "<typingkit>", "exec")
 
+
+_BUILTINS = ("int", "len", "map", "tuple", "type")
+# The names that code uses for itself, but not those of attributes
+_OWN_NAMES = re.compile(
+    rf"(?<![.\w$])([a-z]\d+|known|own|rank|shape|{'|'.join(_BUILTINS)})\b"
+)
 
 type Fits = Callable[[type, Any], bool]
 
@@ -165,11 +180,17 @@ class _Code:
     def add(self, indent: int, *lines: str) -> None:
         self.lines.extend("    " * indent + line for line in lines)
 
-    def finish(self, first_line: str) -> Any:
-        """The function that was written."""
+    def finish(self, first_line: str, parameters: tuple[str, ...] = ()) -> Any:
+        """The function that was written. ``parameters`` are the names for ``$0``, ..."""
         names = ", ".join(f"v{i}" for i in range(len(self.values)))
         body = [f"    {line}" for line in (first_line, *self._start(), *self.lines)]
         source = "\n".join((f"def make({names}):", *body, "    return quick", ""))
+        if any(map(_OWN_NAMES.fullmatch, parameters)):
+            # Then use others here
+            source = _OWN_NAMES.sub(r"_typingkit_\g<0>", source)
+            builtins = "".join(f"_typingkit_{name} = {name}\n" for name in _BUILTINS)
+            source = builtins + source
+        source = re.sub(r"\$(\d+)", lambda found: parameters[int(found[1])], source)
         namespace: dict[str, Any] = {}
         exec(_compiled(source), namespace)
         return namespace["make"](*self.values)
@@ -797,33 +818,46 @@ def quick_check(
 
 ## ── Dataclasses ──────────────────────────────────────────────────────────────
 
+type Fields = tuple[tuple[str, Checked, Known | None], ...]
+
 
 class QuickFields:
-    """``quick_fields``, once instances with those fields are made more than a few times."""
+    """
+    ``quick_fields``, or ``quick_value`` for a single field, once instances with those
+    fields are made more than a few times.
+    """
 
-    __slots__: tuple[str, ...] = ("fields", "fits", "checks", "accept")
+    __slots__: tuple[str, ...] = ("fields", "fits", "write", "checks", "accept")
 
     def __init__(
         self,
-        fields: tuple[tuple[str, Checked, Known | None], ...],
+        fields: Fields,
         fits: Fits | None,
+        write: Callable[[Fields, Fits | None], Callable[[Any], bool] | None],
     ) -> None:
         self.fits: Fits | None = fits
-        self.fields: tuple[tuple[str, Checked, Known | None], ...] = fields
+        self.fields: Fields = fields
+        self.write: Callable[[Fields, Fits | None], Callable[[Any], bool] | None] = (
+            write
+        )
         self.checks: int = 0
         self.accept: Callable[[Any], bool] | None = None
 
-    def count(self) -> None:
-        """Say that an instance was checked, and found to be right."""
-        if self.checks <= CALLS_BEFORE:
-            self.checks += 1
-            if self.checks == CALLS_BEFORE:
-                self.accept = quick_fields(self.fields, self.fits)
+    def count(self) -> bool:
+        """
+        Say that an instance was checked, and found to be right. Returns whether that was
+        often enough by now to write code, which is so only once.
+        """
+        if self.checks > CALLS_BEFORE:
+            return False
+        self.checks += 1
+        if self.checks != CALLS_BEFORE:
+            return False
+        self.accept = self.write(self.fields, self.fits)
+        return True
 
 
-def quick_fields(
-    fields: Iterable[tuple[str, Checked, Known | None]], fits: Fits | None
-) -> Callable[[Any], bool] | None:
+def quick_fields(fields: Fields, fits: Fits | None) -> Callable[[Any], bool] | None:
     """
     A function that says whether the fields of an instance are right for sure. None if
     there is one that this doesn't know.
@@ -831,7 +865,7 @@ def quick_fields(
     code = _Code(fits)
     code.add(1, f"if {code.options_are_changed()}: return False", "try:")
     names: list[str] = []
-    for index, (name, _, _) in enumerate(fields := tuple(fields)):
+    for index, (name, _, _) in enumerate(fields):
         if not name.isidentifier():  # From make_dataclass, which refuses these too
             return None
         names.append(f"a{index}")
@@ -839,10 +873,104 @@ def quick_fields(
     if not names:
         return None
     code.add(1, "except AttributeError: return False")  # Not set yet
-    for name, (_, checked, known) in zip(names, fields):
-        if not code.check(1, name, checked, known, "return False"):
-            return None
-    code.check_others(1, "return False")
+    if not _check_fields(code, names, fields, "return False"):
+        return None
     code.add(1, "return True")
     quick: Callable[[Any], bool] = code.finish("def quick(self):")
+    return quick
+
+
+def quick_value(fields: Fields, fits: Fits | None) -> Callable[[Any], bool] | None:
+    """The same for a new value of the only one of ``fields``."""
+    code = _Code(fits)
+    code.add(1, f"if {code.options_are_changed()}: return False")
+    if not _check_fields(code, ["a0"], fields, "return False"):
+        return None
+    code.add(1, "return True")
+    quick: Callable[[Any], bool] = code.finish("def quick(a0):")
+    return quick
+
+
+def _check_fields(
+    code: _Code, names: Iterable[str], fields: Fields, refuse: str
+) -> bool:
+    """Write checks for the variables ``names``. False if there is one that it can't."""
+    for name, (_, checked, known) in zip(names, fields):
+        if not code.check(1, name, checked, known, refuse):
+            return False
+    code.check_others(1, refuse)
+    return True
+
+
+class Init(NamedTuple):
+    """An ``__init__`` that ``@dataclass`` has made."""
+
+    cls: type
+    function: Any
+    names: tuple[str, ...]
+    """Its parameters, without ``self``."""
+    positional: int
+    """How many of them can be given by position."""
+    factories: Mapping[str, tuple[Any, Callable[[], Any]]]
+    """What makes the default, and what stands for it in the signature."""
+    kept: Collection[str]
+    """The parameters that are fields."""
+    in_dict: bool
+    """Whether these are in the ``__dict__`` of the instance, and not in slots."""
+    post_init: Any
+    given_to_post_init: tuple[str, ...]
+
+
+def quick_init(init: Init, fields: Fields | None, fits: Fits | None) -> Any:
+    """
+    A function that does the same as ``init.function``, without what ``__setattr__`` does
+    for each field. With ``fields``, it checks these too, instead of ``__post_init__``.
+    None if there is one that this doesn't know.
+
+    The parameters have the names of the fields, which can be anything. So they are written
+    as ``$0``, ``$1``, ..., and put in place last.
+    """
+    code = _Code(fits)
+    names = {name: f"${index}" for index, name in enumerate(init.names)}
+    given = [
+        name if index < init.positional else f"{name}={name}"
+        for index, name in enumerate(names.values())
+    ]
+    slow = f"return {code.given(init.function)}({', '.join(['self', *given])})"
+    kept = [own for name, own in names.items() if name in init.kept]
+    if init.in_dict:
+        setting = ["own = self.__dict__", *(f"own['{name}'] = {name}" for name in kept)]
+    else:
+        put = code.given(object.__setattr__)
+        setting = [f"{put}(self, '{name}', {name})" for name in kept]
+    cls = code.given(init.cls)
+    code.add(1, f"if type(self) is not {cls}: {slow}")
+    if fields is not None:
+        post_init = code.given(init.post_init)
+        code.add(1, f"if {cls}.__post_init__ is not {post_init}: {slow}")
+    for name, (stand_in, factory) in init.factories.items():
+        own = names[name]
+        code.add(
+            1, f"if {own} is {code.given(stand_in)}: {own} = {code.given(factory)}()"
+        )
+    if fields is not None:
+        code.add(
+            1,
+            f"if {code.options_are_changed()}:",
+            f"    if {cls}.__runtime_generic_options__().validate: {slow}",
+        )
+        code.add(2, *setting, "return")
+        checked = [names[name] for name, _, _ in fields]
+        if not _check_fields(code, checked, fields, slow):
+            return None
+    code.add(1, *setting)
+    if fields is None:
+        extra = ", ".join(names[name] for name in init.given_to_post_init)
+        code.add(1, f"self.__post_init__({extra})")
+    parameters = ["self", *list(names.values())[: init.positional]]
+    if init.positional < len(names):
+        parameters += ["*", *list(names.values())[init.positional :]]
+    quick = code.finish(f"def quick({', '.join(parameters)}):", init.names)
+    quick.__defaults__ = init.function.__defaults__
+    quick.__kwdefaults__ = init.function.__kwdefaults__
     return quick
