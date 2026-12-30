@@ -6,6 +6,10 @@ Changes that may break code are marked with **Breaking**.
 ## Unreleased
 
 - Fix `PyTree[Leaf, tuple[Any, S]]` for trees with `None` or an empty container in them, which it refused.
+- Making a `TypedDataclass` is about 5 times faster, and 30 times if it has `Sized` containers in it that were made without type arguments.
+  Setting a field later takes about half the time for an `int`, and a quarter for an array.
+  After 16 instances, the `__init__` that `@dataclass` has made is replaced by one that does [the same, but faster](https://ashrithsagar.github.io/typingkit/performance/#dataclasses).
+- With `TYPINGKIT_DISABLE=1`, a `TypedDataclass` takes about as long as a plain dataclass.
 - Add a page about [coming from jaxtyping](https://ashrithsagar.github.io/typingkit/coming-from-jaxtyping/), and [compare the speed](https://ashrithsagar.github.io/typingkit/performance/#next-to-jaxtyping) of more kinds of functions.
 
 ## 0.6.3

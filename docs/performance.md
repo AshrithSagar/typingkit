@@ -7,7 +7,7 @@ A call with two arrays of one size takes 1.2 µs, which is a little less than a 
 jaxtyping takes 8 to 18 times as long for [most functions](#next-to-jaxtyping).
 Whether that is little depends on what your function does, so this page has the numbers, also those that don't look good.
 
-They are from version 0.6.3 on Python 3.14 and an Intel Xeon at 2.6 GHz, all measured one after another.
+They are from version 0.6.4 on Python 3.14 and an Intel Xeon at 2.6 GHz, all measured one after another.
 Other computers differ, and so does this one from day to day, by almost twice.
 So compare the numbers with each other, rather than with those from elsewhere.
 To get your own, clone the repository and run:
@@ -22,14 +22,14 @@ uv run --with pydantic --with jaxtyping --with torch --with jax python benchmark
 | ---------------------- | --------------- | --------------------- | ------------------- | ---------------------- |
 | None                   | 0.06 µs         | 0.05 µs               | 0.1 µs              | 0.06 µs                |
 | Written by hand        | 0.09 µs         | 0.6 µs                | 0.2 µs              | 1.4 µs                 |
-| **typingkit**          | 0.5 µs          | 0.9 µs                | 2 µs                | 1.2 µs                 |
+| **typingkit**          | 0.5 µs          | 0.9 µs                | 0.4 µs              | 1.2 µs                 |
 | beartype               | 0.3 µs          | 0.4 µs                | 0.4 µs              |                        |
-| pydantic               | 0.6 µs          | 0.8 µs                | 0.6 µs              |                        |
+| pydantic               | 0.6 µs          | 0.8 µs                | 0.7 µs              |                        |
 | typeguard              | 5 µs            | 4 µs                  |                     |                        |
 | jaxtyping and beartype |                 |                       |                     | 16 µs                  |
 
 beartype is the fastest for ordinary types, and pydantic is partly written in Rust.
-typingkit is slower than both for dataclasses.
+For dataclasses, typingkit is as fast as beartype.
 
 Making a checked array, as in `Vector(x)`, takes 2 µs, of which 0.9 µs are for `TypedNDArray(x)` without any checks.
 
@@ -57,11 +57,29 @@ The second row is there as jaxtyping looks at a call again if the result has an 
 
 In a function that JAX compiles, neither takes any time, as they only run while JAX traces it.
 
+### Dataclasses
+
+| A `TypedDataclass`                             | Time    |
+| ---------------------------------------------- | ------- |
+| 2 fields                                       | 0.4 µs  |
+| 6 fields                                       | 0.5 µs  |
+| 2 arrays that share a size                     | 0.5 µs  |
+| 2 `SizedList`s that share a size               | 0.8 µs  |
+| With a `__post_init__` of its own              | 0.6 µs  |
+| With type arguments, as in `Pair[int](1, 2)`   | 1.6 µs  |
+| Setting a field later                          | 0.8 µs  |
+
+For this, typingkit replaces the `__init__` that `@dataclass` has made, after 16 instances.
+The new one does the same, and calls the other one if anything is wrong.
+An `__init__` that you wrote yourself stays, and so does one of a class with its own `__setattr__`.
+Then each field takes about 0.4 µs more.
+
 ### The first calls
 
 Those numbers are for a function that is called often.
 The first call reads the annotations, which takes about 0.5 ms, and the next ones take 7 to 15 µs each.
 After 16 calls, typingkit writes Python code for the function, as `dataclasses` does, which takes 0.1 to 0.4 ms once.
+That is the same for a dataclass.
 That code only accepts what is right for sure, and everything else goes through the same checks as before.
 
 With jaxtyping, a new function takes 1.5 ms until its first call is done.
@@ -88,7 +106,6 @@ These aren't faster after the first calls, and take 6 to 30 µs each:
 | `append` and `pop`                              | 1.3 µs |
 | Setting a key of a `SizedDict`                  | 1.1 µs |
 | A function with two that share a size           | 1.4 µs |
-| A `TypedDataclass` with two that share a size   | 2.5 µs |
 
 Making one with 1,000 numbers takes 19 µs, and a `SizedDict` with 1,000 keys 37 µs.
 Reading from a container takes as long as for the builtin one, as nothing is checked then.
