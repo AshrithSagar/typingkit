@@ -674,8 +674,9 @@ class Call:
                 self._match(actual, rest, path, where)
                 return
             except StructureError:
-                if not actual.children:
+                if actual.kind is None:
                     raise
+            # An empty container has no leaves, so nothing has to be there
             for label, child in zip(actual.labels, actual.children):
                 self._match(child, parts, path + label, where)
             return

@@ -223,6 +223,17 @@ def test_structures_of_others() -> None:
             composed(*values)
 
 
+def test_structure_above_what_is_empty() -> None:
+    @enforce_types
+    def f(x: Tree[int, S], y: Tree[int, tuple[Any, S]]) -> None: ...
+
+    for empty in None, [], {}, [None, {}]:
+        f((1, 2), empty)
+        f((1, 2), [(3, 4), empty])
+        with pytest.raises(StructureError):
+            f((1, 2), [3, empty])
+
+
 def test_structures_that_are_not_known() -> None:
     @enforce_types
     def below(x: Tree[int, S], y: Tree[int, tuple[S, T]]) -> Tree[int, T]:

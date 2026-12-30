@@ -3,6 +3,10 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
+## Unreleased
+
+- Fix `PyTree[Leaf, tuple[Any, S]]` for trees with `None` or an empty container in them, which it refused.
+
 ## 0.6.3
 
 - Add `check_type` and `fits_type` to `typingkit.core`, to [check a value inside of a function](https://ashrithsagar.github.io/typingkit/checking-functions/#inside-a-function).
