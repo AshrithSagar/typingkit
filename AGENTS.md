@@ -182,4 +182,8 @@ While everything is experimental, the size of a change decides, and not whether 
 - Stricter checks are breaking, at runtime and in type checkers, even if the code they refuse was wrong.
 - Group changes, rather than release each one.
 - To release, rename `## Unreleased` in `CHANGELOG.md` to the version, and commit that with the bump as `chore: bump to v0.6.1`.
-  Then make an annotated tag, `git tag -a v0.6.1 -m v0.6.1`.
+  Once the tests pass on `main`, push an annotated tag, `git tag -a v0.6.1 -m v0.6.1 && git push origin v0.6.1`.
+  `.github/workflows/python-publish.yml` does the rest: it runs the tests, uploads to PyPI, and makes a GitHub release with that part of the changelog.
+  Don't run `uv publish` too, as PyPI takes each file only once.
+- If a release fails before the upload to PyPI, fix it in a new version, or run the failed jobs again if the code isn't the reason.
+- PyPI accepts that workflow as a [trusted publisher](https://docs.pypi.org/trusted-publishers/), which is set in the settings of the project there: owner `AshrithSagar`, repository `typingkit`, workflow `python-publish.yml`, environment `pypi`.

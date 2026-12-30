@@ -1,70 +1,100 @@
-# This workflow will upload a Python Package to PyPI when a release is created
-# For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-python#publishing-to-package-registries
+# To release, push a tag such as v0.6.5. This runs the tests, uploads the package to PyPI,
+# and then makes a GitHub release with the part of the changelog about that version.
+#
+# PyPI has to trust this file, by its name, and the environment `pypi`. See "Versions" in
+# AGENTS.md. No password or token is needed.
 
-# This workflow uses actions that are not certified by GitHub.
-# They are provided by a third-party and are governed by
-# separate terms of service, privacy policy, and support
-# documentation.
-
-name: Upload Python Package
+name: Release
 
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v*"]
 
 permissions:
   contents: read
 
 jobs:
-  release-build:
+  test:
+    uses: ./.github/workflows/tests.yml
+
+  build:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
+      - uses: astral-sh/setup-uv@v7
 
-      - name: Build release distributions
+      - name: Compare the tag to the version
         run: |
-          # NOTE: put your own distribution build steps here.
-          python -m pip install build
-          python -m build
+          version="$(uv version --short)"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but pyproject.toml has version $version"
+            exit 1
+          fi
 
-      - name: Upload distributions
-        uses: actions/upload-artifact@v4
+      - name: Read the changelog
+        run: |
+          mkdir release
+          awk -v title="## ${GITHUB_REF_NAME#v}" '
+            /^## / { inside = ($0 == title); next }
+            inside
+          ' CHANGELOG.md > release/notes.md
+          if ! grep -q '[^[:space:]]' release/notes.md; then
+            echo "::error::CHANGELOG.md has nothing under '## ${GITHUB_REF_NAME#v}'"
+            exit 1
+          fi
+
+      - run: uv build --out-dir release/dist
+
+      - name: Try the package
+        run: |
+          for file in release/dist/*.whl release/dist/*.tar.gz; do
+            uv run --isolated --no-project --with "$file" python -c "import typingkit.core"
+          done
+
+      - uses: actions/upload-artifact@v7
         with:
-          name: release-dists
-          path: dist/
+          name: release
+          path: release/
 
-  pypi-publish:
+  pypi:
+    needs: [test, build]
     runs-on: ubuntu-latest
-    needs:
-      - release-build
-    permissions:
-      # IMPORTANT: this permission is mandatory for trusted publishing
-      id-token: write
 
-    # Dedicated environments with protections for publishing are strongly recommended.
-    # For more information, see: https://docs.github.com/en/actions/deployment/targeting-different-environments/using-environments-for-deployment#deployment-protection-rules
     environment:
       name: pypi
-      # OPTIONAL: uncomment and update to include your PyPI project URL in the deployment status:
       url: https://pypi.org/project/typingkit/
-      #
-      # ALTERNATIVE: if your GitHub Release name is the PyPI project version string
-      # ALTERNATIVE: exactly, uncomment the following line instead:
-      # url: https://pypi.org/project/typingkit/${{ github.event.release.name }}
+
+    permissions:
+      id-token: write # Tells PyPI which workflow this is
 
     steps:
-      - name: Retrieve release distributions
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
-          name: release-dists
-          path: dist/
+          name: release
+          path: release/
 
-      - name: Publish release distributions to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          packages-dir: dist/
+          packages-dir: release/dist/
+
+  github:
+    needs: pypi
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write # To make the release
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release/
+
+      - run: |
+          gh release create "$GITHUB_REF_NAME" release/dist/*.whl release/dist/*.tar.gz \
+            --verify-tag --title "$GITHUB_REF_NAME" --notes-file release/notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
