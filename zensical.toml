@@ -10,6 +10,7 @@ nav = [
     { "Arrays" = "arrays.md" },
     { "Containers" = "containers.md" },
     { "Checking functions" = "checking-functions.md" },
+    { "Values" = "values.md" },
     { "Type checkers" = "type-checkers.md" },
     { "PyTorch and JAX" = "pytorch-and-jax.md" },
     { "Other array libraries" = "other-arrays.md" },
@@ -21,6 +22,7 @@ nav = [
   ] },
   { "Reference" = [
     { "typingkit.core" = "reference/core.md" },
+    { "typingkit.values" = "reference/values.md" },
     { "typingkit.numpy" = "reference/numpy.md" },
     { "typingkit.torch" = "reference/torch.md" },
     { "typingkit.jax" = "reference/jax.md" },

@@ -78,6 +78,8 @@ uv run --with torch --with jax basedpyright --warnings src tests/other_libraries
 | `src/typingkit/core/_plain.py`             | Replaces typingkit's own types in an annotation, for the checker                          |
 | `src/typingkit/core/_names.py`             | Finds the names around a function or class, for annotations that are strings              |
 | `src/typingkit/core/_matching.py`          | The builtin checker: whether a value fits a type                                          |
+| `src/typingkit/core/_values.py`            | The rules of `annotated-types`, such as `Gt(0)`, read without importing it                |
+| `src/typingkit/values.py`                  | `Positive` and others, which do need it                                                   |
 | `src/typingkit/core/_dimexpr.py`           | Dimension operators, and how they are evaluated                                           |
 | `src/typingkit/core/_check_type.py`        | `check_type` and `fits_type`, which check a value inside of a function                    |
 | `src/typingkit/core/_generators.py`        | Checks generators, whose body runs after the call                                         |
@@ -132,7 +134,7 @@ To add a check, override that method, not `__runtime_generic_post_init__`.
 - Arrays behave like NumPy arrays, and containers like the builtins they extend.
   A check may refuse a value when it is made, or a change to a container.
   Everything else has to give the same result as without typingkit, which `tests/arrays/test_numpy_compat.py` checks for arrays.
-- Export public names in `__all__` of `typingkit.core`, `typingkit.checkers` or `typingkit.numpy`.
+- Export public names in `__all__` of `typingkit.core`, `typingkit.checkers`, `typingkit.values` or `typingkit.numpy`.
   Everything else is private.
   Add them to `docs/reference/` too, which shows their docstrings as Markdown.
 - Checks must respect `RuntimeOptions`, including `scoped()`.

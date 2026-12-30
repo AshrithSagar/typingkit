@@ -44,11 +44,12 @@ from typingkit.core._dims import (
     is_variadic,
 )
 from typingkit.core._instances import known_sizes
-from typingkit.core._matching import _MAPPING_TYPES, DEFAULT_MATCHER
+from typingkit.core._matching import _MAPPING_TYPES, DEFAULT_MATCHER, has_rules
 from typingkit.core._parsed import QuickContainer, QuickShape
 from typingkit.core._running import Running, running
 from typingkit.core._sizes import class_sizes, method_sizes, only_size
 from typingkit.core._validators import is_length_allowed
+from typingkit.core._values import Ruled, split_rules
 
 CALLS_BEFORE: int = 16
 """
@@ -217,12 +218,47 @@ class _Code:
         ``is_certain`` says whether that always runs, and ``depth`` how many containers it
         is in. False if it can't be written. ``check_others`` has to come after all.
         """
+        ruled: Ruled | None = None
+        if known is not None:
+            ruled = known.ruled
+        elif checked is not None and self.fits is not None:
+            ruled = split_rules(checked.plain)
         if checked is None or not checked.is_checkable:
             if known is not None:
                 self._check_type(indent, name, known, refuse)
             elif checked is not None and depth:
-                self._check_by_type(indent, name, checked.plain, refuse)
-            return True
+                plain = checked.plain if ruled is None else ruled.plain
+                self._check_by_type(indent, name, plain, refuse)
+        elif not self._check_sizes(indent, name, checked, refuse, is_certain, depth):
+            return False
+        if ruled is not None:
+            self._check_rules(indent, name, ruled, refuse)
+        return True
+
+    def _check_rules(self, indent: int, name: str, ruled: Ruled, refuse: str) -> None:
+        """Compare what is of the right type to the rules about its value."""
+        is_number = ruled.type_without_none() in (int, float)
+        if is_number and all(type(r.bound) in (int, float) for r in ruled.rules):
+            # Then this is the same, without a call
+            right = " and ".join(
+                f"{name} {rule.symbol} {self.given(rule.bound)}" for rule in ruled.rules
+            )
+            if ruled.has_none:
+                right = f"{name} is None or {right}"
+        else:
+            right = f"{self.given(ruled.is_followed)}({name})"
+        self.add(indent, f"if not ({right}): {refuse}")
+
+    def _check_sizes(
+        self,
+        indent: int,
+        name: str,
+        checked: Checked,
+        refuse: str,
+        is_certain: bool,
+        depth: int,
+    ) -> bool:
+        """``check`` for a type with sizes, but not the rules around it."""
         if not checked.is_read:
             checked.read()
         parsed = checked.parsed
@@ -325,7 +361,9 @@ class _Code:
                 return False
             shapes[len(shape.dims)] = shape
         others = checked.others
-        if not shapes or checked.others_of_items:
+        # The types in ``others`` are without theirs
+        has_more = self.fits is not None and has_rules(checked.plain)
+        if not shapes or checked.others_of_items or has_more:
             return False
         first = next(iter(shapes.values()))
         if any(

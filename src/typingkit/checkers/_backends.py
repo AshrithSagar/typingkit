@@ -35,6 +35,45 @@ _ITERABLES = (list, set, frozenset, deque)
 _type_of: Callable[[Any], type] = cast(Any, type)
 
 
+_MOST_TYPES = 16  # Few are common, and each is kept alive
+
+
+def _add_types(
+    known: set[type],
+    values: Iterable[Any],
+    expected: Any,
+    fits_by_type: Callable[[type, Any], bool],
+) -> None:
+    found: set[Any] = set(map(_type_of, values))
+    for tp in found:
+        if len(known) < _MOST_TYPES and fits_by_type(tp, expected):
+            known.add(tp)
+
+
+class _KnownItems:
+    """The types that were accepted for the items of a container."""
+
+    __slots__: tuple[str, ...] = ("types", "expected", "ruled")
+
+    def __init__(self, expected: Any) -> None:
+        from typingkit.core._values import split_rules
+
+        self.types: set[type] = set()
+        self.ruled: Any = split_rules(expected)
+        self.expected: Any = expected if self.ruled is None else self.ruled.plain
+
+    def has_all(self, items: Iterable[Any]) -> bool:
+        """Whether ``items``, which can be gone over again, are right for sure."""
+        return self.types.issuperset(map(type, items)) and (
+            self.ruled is None or all(map(self.ruled.is_followed, items))
+        )
+
+    def add(
+        self, items: Iterable[Any], fits_by_type: Callable[[type, Any], bool]
+    ) -> None:
+        _add_types(self.types, items, self.expected, fits_by_type)
+
+
 class Known:
     """
     What a checker has accepted for one annotation: the types of values, if it accepts all
@@ -43,63 +82,60 @@ class Known:
     Looking types up is much faster than checking, and still goes over every item.
     """
 
-    __slots__: tuple[str, ...] = ("types", "origin", "items", "values")
-    _MOST: int = 16  # Few are common, and each is kept alive
+    __slots__: tuple[str, ...] = ("types", "origin", "items", "values", "ruled")
 
     def __init__(self, expected: Any) -> None:
+        from typingkit.core._values import split_rules
+
         self.types: set[type] = set()
+        # The rules about the value itself, which its type says nothing about
+        self.ruled: Any = split_rules(expected)
+        if self.ruled is not None:
+            expected = self.ruled.plain
         origin, args = get_origin(expected), get_args(expected)
-        # The class of the container, and those of its items, or keys and values
+        # The class of the container, and what is known of its items, or keys and values
         self.origin: Any = None
-        self.items: tuple[set[type], Any] = (set(), None)
-        self.values: tuple[set[type], Any] = (set(), None)
+        self.items: _KnownItems = _KnownItems(None)
+        self.values: _KnownItems = _KnownItems(None)
         if (origin in _ITERABLES and len(args) == 1) or (
             origin is tuple and len(args) == 2 and args[1] is Ellipsis
         ):
-            self.origin, self.items = origin, (set(), args[0])
+            self.origin, self.items = origin, _KnownItems(args[0])
         elif origin is dict and len(args) == 2:
             self.origin = origin
-            self.items, self.values = (set(), args[0]), (set(), args[1])
+            self.items, self.values = _KnownItems(args[0]), _KnownItems(args[1])
 
     def __contains__(self, value: Any) -> bool:
         """Whether ``value`` fits for sure. If not, it has to be checked."""
+        if self.ruled is not None:
+            return self._is_known(value) and self.ruled.is_followed(value)
+        return self._is_known(value)
+
+    def _is_known(self, value: Any) -> bool:
         if type(value) in self.types:
             return True
         if type(value) is not self.origin:
             return False
         container: Any = value
-        if self.origin is dict and not self.values[0].issuperset(
-            map(type, container.values())
-        ):
+        if self.origin is dict and not self.values.has_all(container.values()):
             return False
-        return self.items[0].issuperset(map(type, container))
+        return self.items.has_all(container)
 
     def add(self, check: Checker, value: Any, expected: Any) -> None:
         """Remember what can be of ``value``, which ``check`` has accepted."""
         fits_by_type = getattr(check, "fits_by_type", None)  # Only the builtin one says
         if fits_by_type is None:
             return
+        if self.ruled is not None:
+            expected = self.ruled.plain
         if self.origin is None:
-            self._add_types(self.types, (value,), expected, fits_by_type)
+            _add_types(self.types, (value,), expected, fits_by_type)
         elif type(value) is self.origin:
             # A copy, as another thread may change it
             container: Any = value.copy() if self.origin is dict else value
-            self._add_types(self.items[0], container, self.items[1], fits_by_type)
+            self.items.add(container, fits_by_type)
             if self.origin is dict:
-                values: Any = container.values()
-                self._add_types(self.values[0], values, self.values[1], fits_by_type)
-
-    def _add_types(
-        self,
-        known: set[type],
-        values: Iterable[Any],
-        expected: Any,
-        fits_by_type: Callable[[type, Any], bool],
-    ) -> None:
-        found: set[Any] = set(map(_type_of, values))
-        for tp in found:
-            if len(known) < self._MOST and fits_by_type(tp, expected):
-                known.add(tp)
+                self.values.add(container.values(), fits_by_type)
 
 
 class _Refusal(TypeError):
@@ -123,6 +159,22 @@ def _builtin(rules: Rules) -> Backend:
 
     cast(Any, check).fits_by_type = matcher.fits_by_type
     return Backend(check, (_Refusal,))
+
+
+def _with_rules(backend: Backend) -> Backend:
+    """
+    ``backend``, which also checks the rules of ``annotated-types``, that it ignores.
+    These are for each item, so it looks at all of them if there are any.
+    """
+    from typingkit.core._matching import DEFAULT_MATCHER, has_rules
+    from typingkit.core._validators import describe_mismatch
+
+    def check(value: Any, expected: Any) -> None:
+        backend.check(value, expected)
+        if has_rules(expected) and not DEFAULT_MATCHER.fits(value, expected):
+            raise _Refusal(describe_mismatch(value, expected))
+
+    return Backend(check, (*backend.refusals, _Refusal))
 
 
 def _is_not_bool(value: object) -> bool:
@@ -153,7 +205,7 @@ def _beartype(rules: Rules) -> Backend:
         # Else its errors start with "Die_if_unbearable()"
         die_if_unbearable(value, expected, conf=conf, exception_prefix="")
 
-    return Backend(check, (BeartypeCallHintViolation,))
+    return _with_rules(Backend(check, (BeartypeCallHintViolation,)))
 
 
 def _typeguard(rules: Rules) -> Backend:
@@ -178,7 +230,7 @@ def _typeguard(rules: Rules) -> Backend:
     def check(value: Any, expected: Any) -> None:
         check_type(value, expected, collection_check_strategy=strategy)
 
-    return Backend(check, (TypeCheckError,))
+    return _with_rules(Backend(check, (TypeCheckError,)))
 
 
 _FACTORIES = {"builtin": _builtin, "beartype": _beartype, "typeguard": _typeguard}

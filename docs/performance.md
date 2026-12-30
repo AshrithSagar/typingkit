@@ -92,6 +92,10 @@ About 1 to 2 µs is also what these take:
 - [`check_type` and `fits_type`](checking-functions.md#inside-a-function), once a type has been checked 16 times.
 - The same with tensors of PyTorch and arrays of JAX.
 
+A [rule about a value](values.md), such as `Positive`, takes less than 0.1 µs for a number, and about 0.3 µs for a length.
+In a `list[Positive]`, it is about 0.3 µs for each item.
+A `Predicate` takes as long as its function.
+
 These aren't faster after the first calls, and take 6 to 30 µs each:
 
 - Functions with a union of arrays that have the same number of dimensions, or any number of them.

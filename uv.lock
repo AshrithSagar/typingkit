@@ -22,6 +22,15 @@ wheels = [
 ]
 
 [[package]]
+name = "annotated-types"
+version = "0.9.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/e6/03/54b10bdbc876e04212438dcc5701ed3f5baa5c4ad0ab0af981ffb2479754/annotated_types-0.9.0.tar.gz", hash = "sha256:11f17b0eb9a5cfd57c449c85cc6e642cd0f741ed77b0f9edd66b90d1b693aeb4", size = 30692, upload-time = "2026-12-28T01:24:27.302Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/55/0d/2169574afa94e34f477ceba1e739ae508ddc920b8a54c9e8fa6427054fda/annotated_types-0.9.0-py3-none-any.whl", hash = "sha256:aaec44242fa1ca64010f6ee8b9f5c19108ad9d0ffed1bdf51a6676c639261ed0", size = 13501, upload-time = "2026-12-28T01:24:25.694Z" },
+]
+
+[[package]]
 name = "ast-serialize"
 version = "0.13.1"
 source = { registry = "https://pypi.org/simple" }
@@ -282,7 +291,7 @@ name = "cuda-bindings"
 version = "13.5.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cuda-pathfinder", marker = "python_full_version < '3.15' or (extra == 'extra-9-typingkit-tensorflow' and extra == 'group-9-typingkit-dev')" },
+    { name = "cuda-pathfinder" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/03/ed/cebf3832661094e57804f4bb98cccbf756978a12d748f02dacb03f79f786/cuda_bindings-13.5.1-cp312-cp312-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:956b02834f51bbc18149f1b064ec494027bd30af164cbedcb2f836958ef36ddc", size = 7340228, upload-time = "2026-12-08T01:03:26.951Z" },
@@ -2287,6 +2296,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+annotated-types = [
+    { name = "annotated-types" },
+]
 beartype = [
     { name = "beartype" },
 ]
@@ -2318,6 +2330,7 @@ typeguard = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "annotated-types" },
     { name = "numpy" },
     { name = "rich" },
 ]
@@ -2348,6 +2361,7 @@ typecheck = [
 
 [package.metadata]
 requires-dist = [
+    { name = "annotated-types", marker = "extra == 'annotated-types'", specifier = ">=0.7" },
     { name = "beartype", marker = "extra == 'beartype'", specifier = ">=0.23.1" },
     { name = "jax", marker = "extra == 'jax'", specifier = ">=0.5" },
     { name = "mlx", marker = "extra == 'mlx'", specifier = ">=0.28" },
@@ -2362,10 +2376,11 @@ requires-dist = [
     { name = "typeguard", marker = "extra == 'typeguard'", specifier = ">=4.4" },
     { name = "typing-extensions", specifier = ">=4.13" },
 ]
-provides-extras = ["numpy", "torch", "jax", "tensorflow", "mlx", "debug", "beartype", "typeguard"]
+provides-extras = ["numpy", "torch", "jax", "tensorflow", "mlx", "debug", "beartype", "typeguard", "annotated-types"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "annotated-types", specifier = ">=0.7" },
     { name = "numpy", specifier = ">=2.2" },
     { name = "rich", specifier = ">=15.0.0" },
 ]

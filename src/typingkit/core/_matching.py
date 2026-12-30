@@ -9,12 +9,13 @@ Whether a value fits a type.
 
 import io
 import numbers
+import sys
 from abc import ABCMeta
 from collections import OrderedDict, abc, defaultdict, deque
 from collections.abc import Callable, Collection, Iterable
 from functools import lru_cache
 from itertools import chain
-from types import EllipsisType, NoneType, get_original_bases
+from types import EllipsisType, get_original_bases
 from typing import (
     IO,
     Annotated,
@@ -22,7 +23,6 @@ from typing import (
     BinaryIO,
     ForwardRef,
     Literal,
-    LiteralString,
     NamedTuple,
     Never,
     NoReturn,
@@ -30,28 +30,28 @@ from typing import (
     Required,
     TextIO,
     Tuple,  # pyright: ignore[reportDeprecated]
-    TypeVar,
     cast,
     get_args,
     get_origin,
 )
 
-from typing_extensions import NoDefault, NoExtraItems, ReadOnly, is_typeddict
+from typing_extensions import NoExtraItems, ReadOnly, is_typeddict
 
-from typingkit._compat import is_union_origin
+from typingkit._compat import is_union_origin, subscript_origin
+from typingkit.core._values import allows_none, follow, resolve, rules_of
 from typingkit.core.generics import (
     _ALIAS_TYPES,
     _build_mapping,
     _substitute,
     is_unpacked,
     read_annotations,
-    typevar_bound,
     unwrap_annotation,
 )
 
 __all__ = [
     "Matcher",
     "DEFAULT_MATCHER",
+    "has_rules",
     "is_instance",
     "check_is_type",
 ]
@@ -87,26 +87,6 @@ _MAPPING_TYPES: frozenset[Any] = frozenset(
 _LOOKED_INTO: frozenset[Any] = _COLLECTION_TYPES | _MAPPING_TYPES | {tuple}
 
 _type_of: Callable[[Any], type] = cast(Any, type)
-
-
-def _default_or_bound(typevar: TypeVar) -> Any:
-    """What a TypeVar that isn't given a type stands for."""
-    default = getattr(typevar, "__default__", NoDefault)
-    return typevar_bound(typevar) if default is NoDefault else default
-
-
-def _resolve(tp: Any) -> Any:
-    """What ``tp`` stands for, with a class for what is the same as one at runtime."""
-    while True:
-        tp = unwrap_annotation(tp)
-        if isinstance(tp, TypeVar):
-            tp = _default_or_bound(tp)
-        elif tp is None:
-            return NoneType
-        elif tp is LiteralString:  # Only type checkers know if a str is a literal
-            return str
-        else:
-            return tp
 
 
 def is_instance(value: Any, cls: Any) -> bool:
@@ -201,7 +181,7 @@ _OTHER_FILES: dict[Any, tuple[type, ...]] = {
 
 def _file_type(content: Any) -> Any:
     """What ``IO[content]`` is the same as."""
-    content = _resolve(content)
+    content = resolve(content)
     return TextIO if content is str else BinaryIO if content is bytes else IO
 
 
@@ -237,14 +217,18 @@ _QUALIFIERS: frozenset[Any] = frozenset({Required, NotRequired, ReadOnly})
 def _split_qualifiers(hint: Any) -> tuple[Any, set[Any]]:
     """The type of a value, and qualifiers around it, such as ``NotRequired``."""
     found = set[Any]()
+    metadata: tuple[Any, ...] = ()  # Which may have rules in it
     while True:
         origin = get_origin(hint)
         if origin in _QUALIFIERS:
             found.add(origin)
             (hint,) = get_args(hint)
         elif origin is Annotated:
+            metadata = (*hint.__metadata__, *metadata)
             hint = hint.__origin__
         else:
+            if metadata:
+                hint = subscript_origin(Annotated, (hint, *metadata))
             return hint, found
 
 
@@ -299,6 +283,45 @@ def _fields(tp: Any) -> _Fields | None:
         return None
 
 
+# ── Rules ─────────────────────────────────────────────────────────────────────
+
+
+def has_rules(tp: Any) -> bool:
+    """Whether ``Matcher`` would compare something in ``tp`` to rules about its value."""
+    if "annotated_types" not in sys.modules:
+        return False
+    try:
+        return _has_rules(tp)
+    except TypeError:  # Not hashable
+        return _finds_rules(tp, [])
+
+
+@lru_cache(maxsize=1024)
+def _has_rules(tp: Any) -> bool:
+    return _finds_rules(tp, [])
+
+
+def _finds_rules(tp: Any, seen: list[Any]) -> bool:
+    if type(tp) is type or any(tp is other for other in seen):
+        return False
+    seen.append(tp)  # Aliases may contain themselves
+    try:
+        tp = resolve(tp)
+    except NameError:  # Of an alias, which the checker has to say more about
+        return False
+    origin = get_origin(tp)
+    if origin is Annotated:
+        return True
+    if is_typeddict(tp if origin is None else origin):
+        fields = _fields(tp)
+        types = () if fields is None else (*fields.types.values(), fields.extra)
+    elif origin in _LOOKED_INTO or is_union_origin(origin):
+        types = get_args(tp)
+    else:
+        return False
+    return any(_finds_rules(arg, seen) for arg in types)
+
+
 # ── Matcher ───────────────────────────────────────────────────────────────────
 
 
@@ -329,7 +352,7 @@ class Matcher:
         if type(value) is expected:
             return True  # The most common case, also for the rules
         if type(expected) is not type:  # Plain classes are the common case
-            expected = _resolve(expected)
+            expected = resolve(expected)
         if type(expected) is type:  # Other annotations may not be hashable
             if isinstance(value, _NUMERIC_TOWER.get(expected, expected)):
                 refused = self._refused.get(expected)
@@ -349,6 +372,9 @@ class Matcher:
             return any(
                 type(value) is type(arg) and value == arg for arg in get_args(expected)
             )
+        if origin is Annotated:  # With rules, as others are resolved
+            inside = cast(Any, expected).__origin__
+            return self.fits(value, inside) and follow(value, expected)
         if origin is type:
             cls = _as_class(value)
             args = get_args(expected)
@@ -369,8 +395,10 @@ class Matcher:
         types = set(map(_type_of, items))
         if self._types_fit(types, expected):
             return True
-        expected = _resolve(expected)
+        expected = resolve(expected)
         origin = get_origin(expected)
+        if origin is Annotated:
+            return self._all_follow(items, expected)
         if origin in _OF_ONE_TYPE and types == {origin}:
             # All that is in those too, such as for list[int]
             inside = set(map(_type_of, chain.from_iterable(items)))
@@ -385,6 +413,19 @@ class Matcher:
             )
         return all(self.fits(item, expected) for item in items)
 
+    def _all_follow(self, items: Collection[Any], expected: Any) -> bool:
+        """``all_fit`` for an ``Annotated[...]`` with rules."""
+        inside: Any = expected.__origin__
+        if not self.all_fit(items, inside):
+            return False
+        skips_none = allows_none(inside)
+        checks = [rule.follows for rule in rules_of(expected)]
+        return all(
+            all(check(item) for check in checks)
+            for item in items
+            if not (item is None and skips_none)
+        )
+
     def fits_by_type(self, value_type: type, expected: Any) -> bool:
         """
         Whether every value of ``value_type`` itself fits ``expected``. If not, that may
@@ -398,7 +439,7 @@ class Matcher:
         the values too, such as for ``Literal`` or ``list[int]``.
         """
         if type(expected) is not type:
-            expected = _resolve(expected)
+            expected = resolve(expected)
             if expected is Any:
                 return True
             if is_union_origin(get_origin(expected)):
@@ -417,10 +458,14 @@ class Matcher:
 
     def _class_fits(self, cls: type, expected: Any) -> bool:
         """Whether ``cls`` fits ``type[expected]``, so its instances fit ``expected``."""
-        expected = _resolve(expected)
+        expected = resolve(expected)
         if expected is Any:
             return True
         origin = get_origin(expected)
+        if (
+            origin is Annotated
+        ):  # The rules are for a value, so say nothing about a class
+            return self._class_fits(cls, expected.__origin__)
         if is_union_origin(origin):
             return any(self._class_fits(cls, arg) for arg in get_args(expected))
         base = expected if origin is None else origin

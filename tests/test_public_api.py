@@ -17,7 +17,7 @@ from typingkit import core
 from typingkit.numpy import DimensionError, Shaped, TypedNDArray, dims
 
 
-@pytest.mark.parametrize("name", ["checkers", "core", "numpy", "numpy.dims"])
+@pytest.mark.parametrize("name", ["checkers", "core", "numpy", "numpy.dims", "values"])
 def test_all_names_exist(name: str) -> None:
     module = importlib.import_module(f"typingkit.{name}")
     assert len(set(module.__all__)) == len(module.__all__)
@@ -93,7 +93,13 @@ sys.meta_path.insert(0, Missing)
 
 
 def test_core_needs_no_other_library() -> None:
-    assert import_without("numpy torch jax rich", "core") == ""
+    assert import_without("numpy torch jax rich annotated_types", "core") == ""
+
+
+def test_values_name_their_extra() -> None:
+    error = import_without("annotated_types", "values")
+    assert "ModuleNotFoundError" in error
+    assert 'pip install "typingkit[annotated-types]"' in error
 
 
 def test_core_leaves_slow_imports_for_later() -> None:

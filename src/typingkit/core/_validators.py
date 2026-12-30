@@ -21,6 +21,7 @@ from typing_extensions import NoDefault, is_typeddict
 
 from typingkit._compat import is_union_origin
 from typingkit.core._matching import DEFAULT_MATCHER, is_instance
+from typingkit.core._values import split_rules
 from typingkit.core.generics import typevar_bound, unwrap_annotation
 from typingkit.core.sizes import get_size_bounds, is_size_range
 
@@ -154,6 +155,16 @@ class ItemError(Exception):
 
 def describe_mismatch(value: Any, expected_type: Any) -> str:
     """What was expected and what ``value`` is instead, for an error message."""
+    ruled = split_rules(expected_type)
+    if ruled is not None:
+        broken = (
+            ruled.first_broken(value)
+            if DEFAULT_MATCHER.fits(value, ruled.plain)
+            else None
+        )
+        if broken is not None:
+            return f"expected {broken.text}, got {reprlib.repr(value)}"
+        expected_type = ruled.plain  # Its type is wrong, or something inside of it
     expected = (
         expected_type.__name__ if isinstance(expected_type, type) else expected_type
     )

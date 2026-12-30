@@ -13,10 +13,11 @@ from collections import UserDict, deque
 from collections.abc import Callable, Sequence
 from dataclasses import MISSING, field, make_dataclass
 from random import Random
-from typing import Any, Generic, Literal, TypeVarTuple, Unpack
+from typing import Annotated, Any, Generic, Literal, TypeVarTuple, Unpack
 
 import numpy as np
 import pytest
+from annotated_types import Gt, Interval, MinLen, Predicate
 from hypothesis import given
 from hypothesis import strategies as st
 from typing_extensions import TypeVar
@@ -50,6 +51,8 @@ T = TypeVar("T", bound=float)
 Batch = TypeVarTuple("Batch")
 A: Any = TypedNDArray
 F64, FLOATS = np.dtype[np.float64], np.dtype[np.floating]
+
+FEW = Predicate(lambda x: len(x) < 3)
 
 type Make = Callable[[Random, dict[Any, Any]], Any]
 
@@ -237,6 +240,33 @@ KINDS: list[tuple[Any, Make]] = [
     (str | None, one_of("a", "b")),
     (list[int], one_of([1], [1, 2], [], ["a"])),
     (Any, one_of(1, None)),
+    (
+        Annotated[float, Gt(0)],
+        one_of(1.0, 1.0, 2, np.float64(2), 0, -1.0, np.nan, True),
+    ),
+    (Annotated[int, Interval(ge=0, lt=3)] | None, one_of(1, 1, 2, 3, -1, None)),
+    (Annotated[int | None, Gt(0)], one_of(1, 1, 2, 0, None)),
+    (Annotated[int, Gt(0)] | str, one_of(1, 0, "a")),
+    (Annotated[Any, Gt(0)], one_of(1, 0, "a", None, np.ones(1))),
+    (Annotated[str | list[int], MinLen(1)], one_of("a", "", [1], [], ["a"])),
+    (Annotated[list[int], MinLen(1)], one_of([1], [1, 2], [], ["a"])),
+    (Annotated[Any, FEW], one_of([1], [1, 2], 5)),
+    (list[Annotated[int, Gt(0)]], one_of([1], [1, 2], [], [1, 0], ["a"])),
+    (dict[str, Annotated[int, Gt(0)]], one_of({"a": 1}, {}, {"a": 0}, {1: 1})),
+    (Annotated[N, Gt(1)], number(N)),
+    (Annotated[A[tuple[N]], FEW], array(N)),
+    (Annotated[A[tuple[N]], FEW] | None, array(N)),
+    (Annotated[A[tuple[N]], Gt(0)], array(N)),
+    (Annotated[A[tuple[N]], FEW] | A[tuple[M, N]], either(array(N), array(M, N))),
+    (A[tuple[N]] | Annotated[float, Gt(0)], either(array(N), one_of(1.0, -1.0))),
+    (list[Annotated[A[tuple[N]], FEW]], several(array(N), list)),
+    (
+        tuple[A[tuple[N]], Annotated[int, Gt(0)]],
+        lambda r, s: (array(N)(r, s), s[N] - 1),
+    ),
+    (Annotated[SizedList[N, int], MinLen(2)], sized(N, 1, SizedList)),
+    (SizedList[N, Annotated[int, Gt(0)]], sized(N, 1, SizedList)),
+    (SizedList[N, Annotated[int, Gt(1)]], sized(N, 1, SizedList)),
 ]
 OTHERS: list[Any] = [None, "a", 1, 2, 1.5, [1], np.float64(1), np.ones(2), np.ones(())]
 

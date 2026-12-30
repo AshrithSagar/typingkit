@@ -297,16 +297,19 @@ def _with_args(tp: Any, args: tuple[Any, ...]) -> Any:
 _ALIAS_TYPES: tuple[type, ...] = (TypeAliasType, typing_extensions.TypeAliasType)
 
 
-def unwrap_annotation(tp: Any) -> Any:
+def unwrap_annotation(tp: Any, is_kept: Callable[[Any], bool] | None = None) -> Any:
     """
     What ``tp`` stands for: the type in ``Annotated[...]``, the value of a type alias
     made by a ``type`` statement, or the type under a ``NewType``.
 
-    Only the outermost type is unwrapped, as aliases may refer to themselves.
+    Only the outermost type is unwrapped, as aliases may refer to themselves. Stops at an
+    ``Annotated[...]`` for which ``is_kept`` is true.
     """
     while True:
         origin = get_origin(tp)
         if origin is Annotated:
+            if is_kept is not None and is_kept(tp):
+                return tp
             tp = tp.__origin__
         elif isinstance(origin, _ALIAS_TYPES):
             alias: Any = origin

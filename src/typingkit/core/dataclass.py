@@ -205,7 +205,9 @@ def _checked_fields(cls: type[Any], alias: Any = None) -> _Fields:
     )
 
 
-def _hints_of(cls: type[Any], alias: Any = None) -> dict[str, Any]:
+def _hints_of(
+    cls: type[Any], alias: Any = None, include_extras: bool = False
+) -> dict[str, Any]:
     """
     Like ``get_type_hints``, but strings also find the names around the class that has
     them, and TypeVars are replaced by what they stand for, see ``_checked_fields``.
@@ -214,7 +216,7 @@ def _hints_of(cls: type[Any], alias: Any = None) -> dict[str, Any]:
     hints: dict[str, Any] = {}
     for base in reversed(cls.__mro__):
         if is_dataclass(base):
-            for name, hint in _own_hints(base).items():
+            for name, hint in _own_hints(base, include_extras).items():
                 hints[name] = _substitute(hint, bindings.get(base, {}))
     return hints
 
@@ -253,7 +255,7 @@ def _add_bindings(
         _add_bindings(found, origin, inherited)
 
 
-def _own_hints(cls: Any) -> dict[str, Any]:
+def _own_hints(cls: Any, include_extras: bool) -> dict[str, Any]:
     names: dict[str, Any] = getattr(sys.modules.get(cls.__module__), "__dict__", {})
     local: dict[str, Any] = {}
     attributes: dict[str, Any] = dict(cast(Any, vars(cls)))
@@ -272,7 +274,7 @@ def _own_hints(cls: Any) -> dict[str, Any]:
         )
         # Only a class may have a ClassVar
         holder = type("Holder", (), {"__annotations__": own})
-        return get_type_hints(holder, names, local)
+        return get_type_hints(holder, names, local, include_extras=include_extras)
     finally:
         _runtime_typevar_ctx.reset(token)
 

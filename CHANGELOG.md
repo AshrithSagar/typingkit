@@ -5,6 +5,9 @@ Changes that may break code are marked with **Breaking**.
 
 ## Unreleased
 
+- **Breaking**: check the rules of [annotated-types](https://github.com/annotated-types/annotated-types) about [values](https://ashrithsagar.github.io/typingkit/values/), as in `Annotated[float, Gt(0)]`, which were ignored before.
+  In functions, a `TypedDataclass`, containers and `check_type`, also with beartype and typeguard.
+- Add `typingkit.values`, with `Positive`, `NonNegative`, `Negative`, `NonPositive`, `Probability` and `NonEmpty`, for which there is the extra `typingkit[annotated-types]`.
 - Add the extras `typingkit[tensorflow]` and `typingkit[mlx]`.
 
 ## 0.6.4

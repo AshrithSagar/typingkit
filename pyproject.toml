@@ -22,7 +22,8 @@ classifiers = [
 ]
 dependencies = ["typing-extensions>=4.13"]
 
-# Each part of typingkit that needs another library has an extra of the same name
+# Each part of typingkit that needs another library has an extra of the same name.
+# The rules of annotated-types are checked without its extra, if it is there anyway
 [project.optional-dependencies]
 numpy = ["numpy>=2.2"]
 torch = ["numpy>=2.2", "torch>=2.7"]
@@ -32,6 +33,7 @@ mlx = ["numpy>=2.2", "mlx>=0.28"]
 debug = ["rich>=15.0.0"]
 beartype = ["beartype>=0.23.1"]
 typeguard = ["typeguard>=4.4"]
+annotated-types = ["annotated-types>=0.7"]
 
 [project.entry-points.pytest11]
 typingkit = "typingkit._pytest_plugin"
@@ -47,7 +49,7 @@ requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
-dev = ["numpy>=2.2", "rich>=15.0.0"]
+dev = ["annotated-types>=0.7", "numpy>=2.2", "rich>=15.0.0"]
 docs = [
     "mkdocstrings-python>=2",
     "zensical>=0.1.8",

@@ -329,7 +329,7 @@ def _read_fields(cls: Any, alias: Any = None) -> _Read:
     """
     try:
         with_sizes = _hashed_or_not(_checked_fields, cls, alias)
-        hints = _hints_of(cls, alias)
+        hints = _hints_of(cls, alias, include_extras=True)
         scope = Scope(
             getattr(sys.modules.get(cls.__module__), "__dict__", {}),
             by_name(getattr(cls, "__type_params__", ())),

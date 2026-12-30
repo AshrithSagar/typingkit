@@ -159,6 +159,11 @@ named.name(["a"])  # Raises: SizeError
 Model3().fit(np.ones(4))  # Raises: DimensionError
 ```
 
+### Which values
+
+A type can also say which values are allowed, as in `rate: Positive` or `Annotated[int, Gt(0)]`.
+See [Values](values.md).
+
 ## Inside a function
 
 `check_type` checks a value where you call it, and returns it:

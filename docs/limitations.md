@@ -140,6 +140,13 @@ A copy of an instance has the size that this was made with, but not one that a m
 
 A class that gives its parent more than `*Batch`, as in `class Child(Parent[Literal[2], *Batch])`, keeps the sizes of its own methods apart from those of the parent.
 
+### Rules about values
+
+[Rules](values.md) such as `Gt(0)` are for a single value, and raise a `TypeError` for an array.
+Type checkers ignore them.
+In place of a size, as in `SizedList[Annotated[int, Gt(0)], int]`, they do nothing.
+Use `AtLeast[Literal[1]]` there.
+
 ### Dataclasses
 
 `dataclasses.replace(pair, right="a")` makes a new object without type arguments, also if `pair` was made by `Pair[int](...)`.

@@ -23,6 +23,7 @@ from typingkit.checkers import Rules
 from typingkit.core import check_type, enforce_types, fits_type
 from typingkit.numpy import TypedNDArray
 from typingkit.numpy.dims import Broadcast
+from typingkit.values import Positive, Probability
 
 if TYPE_CHECKING:
     from typing import assert_type
@@ -469,3 +470,16 @@ def test_checks_inside_functions() -> None:
     if fits_type(number, int | None):
         assert_type(number, int | None) if TYPE_CHECKING else None
     assert not fits_type(value, TypedNDArray[tuple[Literal[4]]])
+
+
+def test_values() -> None:
+    @enforce_types
+    def f(rate: Positive, count: Positive[int], share: Probability | None) -> None:
+        assert_type(rate, float)
+        assert_type(count, int)
+
+    f(1.0, 1, None)
+    with pytest.raises(TypeError):
+        f("a", 1, 0.5)  # type: ignore
+    with pytest.raises(TypeError):
+        f(1.0, 1.5, 0.5)  # type: ignore
