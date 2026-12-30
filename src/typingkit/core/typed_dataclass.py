@@ -28,6 +28,7 @@ from typing import (
 from typing_extensions import TypeVar, TypeVarTuple
 
 from typingkit._compat import is_union_origin
+from typingkit._environment import IS_DISABLED
 from typingkit.checkers._backends import Known
 from typingkit.checkers._rules import Checker, Rules
 from typingkit.checkers._settings import UNSET, backend_for, check_arguments
@@ -137,6 +138,8 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
 
     @override
     def __post_init__(self, *args: Any) -> None:
+        if IS_DISABLED:
+            return
         accept = _read_fields(cast(Any, type(self))).quick.accept
         if accept is None or not accept(self):
             super().__post_init__(*args)
@@ -212,13 +215,14 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
 
     # Type checkers would allow any attribute to be set
     if not TYPE_CHECKING:
+        if not IS_DISABLED:
 
-        def __setattr__(self, name: str, value: Any) -> None:
-            is_set = _setters(type(self)).get(name)
-            # While __init__ runs, __post_init__ is still to come, which checks all
-            if is_set is not None and is_set(self, name):
-                self._check_change(name, value)
-            super().__setattr__(name, value)
+            def __setattr__(self, name: str, value: Any) -> None:
+                is_set = _setters(type(self)).get(name)
+                # While __init__ runs, __post_init__ is still to come, which checks all
+                if is_set is not None and is_set(self, name):
+                    self._check_change(name, value)
+                super().__setattr__(name, value)
 
     def _check_change(self, name: str, value: Any) -> None:
         """

@@ -507,6 +507,9 @@ reset_global_default_runtime_options()
 A("a")
 with RuntimeOptions.scoped(validate=True):
     A("a")
+a = A("a")
+a.x = "b"
+print(a)
 print(check_type("a", int), fits_type("a", int), fits_type(1, int))
 try:
     enforce_types(int)
@@ -522,6 +525,7 @@ def test_disabled_by_the_environment(tmp_path: Path) -> None:
         assert result.stderr == ""
         assert result.stdout.splitlines() == [
             "True True",
+            "A(x='b')",
             "a False True",
             "still says what is wrong with the code",
         ]
