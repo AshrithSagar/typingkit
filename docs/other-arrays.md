@@ -8,7 +8,10 @@ These work like [`typingkit.torch` and `typingkit.jax`](pytorch-and-jax.md): cal
 | MLX        | `from typingkit.mlx import TypedArray`            |
 | Any other  | [Your own type](#any-other-library), in two lines |
 
-They have no extra, so install the library yourself.
+Install them with `pip install "typingkit[tensorflow]"` or `"typingkit[mlx]"`.
+On Linux, MLX also needs `mlx[cpu]` or `mlx[cuda]`.
+For any other library, install that yourself.
+
 Dtypes are those of NumPy, so `np.dtype[np.float32]` stands for `tf.float32` and `mx.float32`.
 `np.dtype[np.floating]` includes `bfloat16`.
 

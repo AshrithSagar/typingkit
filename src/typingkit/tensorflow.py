@@ -1,7 +1,7 @@
 """
 Typed TensorFlow
 =======
-Needs TensorFlow, which typingkit doesn't install.
+Needs the ``tensorflow`` extra: ``pip install "typingkit[tensorflow]"``.
 
 Checks the shapes and dtypes of TensorFlow's tensors:
 
@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, Generic, Self, override
 try:
     import tensorflow as tf  # type: ignore[import-not-found, import-untyped, unused-ignore]
 except ModuleNotFoundError as error:
-    error.add_note("Install it with: pip install tensorflow")
+    error.add_note('Install it with: pip install "typingkit[tensorflow]"')
     raise
 
 from typingkit.numpy import (

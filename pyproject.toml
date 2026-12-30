@@ -27,6 +27,8 @@ dependencies = ["typing-extensions>=4.13"]
 numpy = ["numpy>=2.2"]
 torch = ["numpy>=2.2", "torch>=2.7"]
 jax = ["numpy>=2.2", "jax>=0.5"]
+tensorflow = ["numpy>=2.2,<2.6", "tensorflow>=2.20"] # 2.22 can't be imported with a newer NumPy
+mlx = ["numpy>=2.2", "mlx>=0.28"]
 debug = ["rich>=15.0.0"]
 beartype = ["beartype>=0.23.1"]
 typeguard = ["typeguard>=4.4"]
@@ -144,4 +146,6 @@ enabled = true
 style = "aligned"
 
 [tool.uv]
+# Else everything here would be tested with the older NumPy that TensorFlow needs
+conflicts = [[{ extra = "tensorflow" }, { group = "dev" }]]
 default-groups = "all"

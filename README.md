@@ -38,14 +38,16 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 Requires Python 3.12+.
 Each part that needs another library has an extra, which installs a version that works:
 
-| Install                | For                                                                                        |
-| ---------------------- | ------------------------------------------------------------------------------------------ |
-| `typingkit[numpy]`     | `typingkit.numpy`: `TypedNDArray`                                                          |
-| `typingkit[torch]`     | `typingkit.torch`: `TypedTensor`                                                           |
-| `typingkit[jax]`       | `typingkit.jax`: `TypedArray`                                                              |
-| `typingkit[beartype]`  | `enforce_types(checker="beartype")`                                                        |
-| `typingkit[typeguard]` | `enforce_types(checker="typeguard")`                                                       |
-| `typingkit`            | `typingkit.core`: `SizedList` and other containers, `enforce_types`, and your own generics |
+| Install                 | For                                                                                        |
+| ----------------------- | ------------------------------------------------------------------------------------------ |
+| `typingkit[numpy]`      | `typingkit.numpy`: `TypedNDArray`                                                          |
+| `typingkit[torch]`      | `typingkit.torch`: `TypedTensor`                                                           |
+| `typingkit[jax]`        | `typingkit.jax`: `TypedArray`                                                              |
+| `typingkit[tensorflow]` | `typingkit.tensorflow`: `TypedTensor`                                                      |
+| `typingkit[mlx]`        | `typingkit.mlx`: `TypedArray`                                                              |
+| `typingkit[beartype]`   | `enforce_types(checker="beartype")`                                                        |
+| `typingkit[typeguard]`  | `enforce_types(checker="typeguard")`                                                       |
+| `typingkit`             | `typingkit.core`: `SizedList` and other containers, `enforce_types`, and your own generics |
 
 ```shell
 # Using uv

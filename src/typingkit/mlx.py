@@ -1,7 +1,8 @@
 """
 Typed MLX
 =======
-Needs MLX, which typingkit doesn't install.
+Needs the ``mlx`` extra: ``pip install "typingkit[mlx]"``. On Linux, MLX also needs either
+``mlx[cpu]`` or ``mlx[cuda]``.
 
 Checks the shapes and dtypes of MLX arrays:
 
@@ -26,7 +27,7 @@ from typing import TYPE_CHECKING, Any, Generic, Self
 try:
     import mlx.core as mx  # type: ignore[import-not-found, unused-ignore]
 except ModuleNotFoundError as error:
-    error.add_note("Install it with: pip install mlx")
+    error.add_note('Install it with: pip install "typingkit[mlx]"')
     raise
 
 from typingkit.numpy import (

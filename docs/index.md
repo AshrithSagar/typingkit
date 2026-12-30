@@ -50,14 +50,16 @@ uv add "typingkit[numpy]"
 
 Each part that needs another library has an extra, which installs a version that works:
 
-| Install                | For                                                                                                                                  |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `typingkit[numpy]`     | [Arrays](arrays.md): `typingkit.numpy`                                                                                               |
-| `typingkit[torch]`     | [Tensors](pytorch-and-jax.md): `typingkit.torch`                                                                                     |
-| `typingkit[jax]`       | [JAX arrays](pytorch-and-jax.md#jax): `typingkit.jax`                                                                                |
-| `typingkit[beartype]`  | [Checking functions](checking-functions.md#choosing-a-checker) with beartype                                                         |
-| `typingkit[typeguard]` | The same with typeguard                                                                                                              |
-| `typingkit`            | [Containers](containers.md), [checking functions](checking-functions.md), [your own generics](runtime-generics.md): `typingkit.core` |
+| Install                 | For                                                                                                                                  |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `typingkit[numpy]`      | [Arrays](arrays.md): `typingkit.numpy`                                                                                               |
+| `typingkit[torch]`      | [Tensors](pytorch-and-jax.md): `typingkit.torch`                                                                                     |
+| `typingkit[jax]`        | [JAX arrays](pytorch-and-jax.md#jax): `typingkit.jax`                                                                                |
+| `typingkit[tensorflow]` | [TensorFlow](other-arrays.md#tensorflow): `typingkit.tensorflow`                                                                     |
+| `typingkit[mlx]`        | [MLX](other-arrays.md): `typingkit.mlx`                                                                                              |
+| `typingkit[beartype]`   | [Checking functions](checking-functions.md#choosing-a-checker) with beartype                                                         |
+| `typingkit[typeguard]`  | The same with typeguard                                                                                                              |
+| `typingkit`             | [Containers](containers.md), [checking functions](checking-functions.md), [your own generics](runtime-generics.md): `typingkit.core` |
 
 To use several, write them as `typingkit[numpy,beartype]`.
 

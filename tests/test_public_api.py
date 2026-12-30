@@ -114,7 +114,7 @@ def test_checkers_need_no_core() -> None:
     assert import_without("typingkit.core", *CHECKERS) == ""
 
 
-@pytest.mark.parametrize("name", ["numpy", "torch", "jax"])
+@pytest.mark.parametrize("name", ["numpy", "torch", "jax", "tensorflow", "mlx"])
 def test_missing_library_names_the_extra(name: str) -> None:
     error = import_without(name, name)
     assert "ModuleNotFoundError" in error
