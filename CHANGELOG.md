@@ -3,7 +3,7 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
-## Unreleased
+## 0.6.5
 
 - **Breaking**: check the rules of [annotated-types](https://github.com/annotated-types/annotated-types) about [values](https://ashrithsagar.github.io/typingkit/values/), as in `Annotated[float, Gt(0)]`, which were ignored before.
   In functions, a `TypedDataclass`, containers and `check_type`, also with beartype and typeguard.
