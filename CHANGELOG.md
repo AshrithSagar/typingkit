@@ -3,7 +3,7 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
-## Unreleased
+## 0.6.4
 
 - Fix `PyTree[Leaf, tuple[Any, S]]` for trees with `None` or an empty container in them, which it refused.
 - Making a `TypedDataclass` is about 5 times faster, and 30 times if it has `Sized` containers in it that were made without type arguments.
