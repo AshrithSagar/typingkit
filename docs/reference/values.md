@@ -14,3 +14,13 @@ For an introduction, see [Values](../values.md).
 ::: typingkit.values.Probability
 
 ::: typingkit.values.NonEmpty
+
+::: typingkit.values.All
+
+::: typingkit.values.AllFinite
+
+::: typingkit.values.AllPositive
+
+::: typingkit.values.AllNonNegative
+
+::: typingkit.values.Probabilities

@@ -17,15 +17,18 @@ too, such as ``IsFinite``.
 # src/typingkit/values.py
 
 from collections.abc import Sized
-from typing import Annotated
+from typing import Annotated, Any, override
 
 from typing_extensions import TypeVar
 
 try:
-    from annotated_types import Ge, Gt, Interval, Le, Lt, MinLen
+    from annotated_types import Ge, Gt, Interval, Le, Lt, MinLen, Predicate
 except ModuleNotFoundError as error:
     error.add_note('Install it with: pip install "typingkit[annotated-types]"')
     raise
+
+from typingkit.core._array_values import Every, Finite, SumsToOne
+from typingkit.core._values import read_comparisons
 
 __all__ = [
     "Positive",
@@ -34,10 +37,16 @@ __all__ = [
     "NonPositive",
     "Probability",
     "NonEmpty",
+    "All",
+    "AllFinite",
+    "AllPositive",
+    "AllNonNegative",
+    "Probabilities",
 ]
 
 Number = TypeVar("Number", bound=float, default=float)
 Container = TypeVar("Container", bound=Sized, default=Sized)
+Array = TypeVar("Array", default=Any)
 
 Positive = Annotated[Number, Gt(0)]
 """More than 0. ``Positive`` is a ``float``, and ``Positive[int]`` an ``int``."""
@@ -56,3 +65,36 @@ Probability = Annotated[float, Interval(ge=0, le=1)]
 
 NonEmpty = Annotated[Container, MinLen(1)]
 """Has at least one item, as in ``NonEmpty[list[int]]`` or ``NonEmpty[str]``."""
+
+
+class All(Predicate):
+    """
+    A rule for every number in an array, as in
+    ``Annotated[TypedNDArray[tuple[N]], All(Ge(0), Lt(256))]``.
+
+    Takes ``Gt``, ``Ge``, ``Lt``, ``Le``, ``Interval`` and ``MultipleOf``. As it is a
+    ``Predicate``, other libraries can follow it too.
+    """
+
+    def __init__(self, *rules: Any) -> None:
+        super().__init__(Every(rules, read_comparisons(rules)))
+
+    @override
+    def __repr__(self) -> str:
+        return f"All({self.func!r})"
+
+
+AllFinite = Annotated[Array, Predicate(Finite())]
+"""An array without NaN or infinity, as in ``AllFinite[TypedNDArray[tuple[N]]]``."""
+
+AllPositive = Annotated[Array, All(Gt(0))]
+"""An array with only numbers above 0."""
+
+AllNonNegative = Annotated[Array, All(Ge(0))]
+"""An array with only numbers that are 0 or more."""
+
+Probabilities = Annotated[Array, All(Ge(0)), Predicate(SumsToOne())]
+"""
+An array whose last axis has probabilities that add up to 1, such as the result of a
+softmax. Allows for rounding, by 0.00001, or 0.01 for numbers with 16 bits.
+"""

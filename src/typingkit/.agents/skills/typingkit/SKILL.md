@@ -189,7 +189,8 @@ Config("a")  # Raises: AnnotationError
   Those with the same `S` have the same structure, and `TypedNDArray[tuple[*PerLeaf[*Shape]]]` gives each leaf a shape of its own.
 - To limit a value, use `Positive`, `Positive[int]`, `NonNegative`, `Probability` or `NonEmpty[str]` from `typingkit.values`, which needs `typingkit[annotated-types]`.
   For others, write `Annotated[int, Ge(1), Le(9)]` with the rules of `annotated_types`.
-  For an array, only `Predicate(function)` works.
+  For the numbers in an array, use `AllFinite[Vector[N]]`, `AllPositive`, `Probabilities`, or `Annotated[Vector[N], All(Ge(0))]`.
+  Those read the whole array in each call.
 - A generator is checked while it runs.
   A `TypeVar` is one size in all items of `Iterator[...]`, so write `int` for one that differs.
 - To see which sizes are known in a function, print `current_sizes()` from `typingkit.core`.

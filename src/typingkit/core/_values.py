@@ -29,12 +29,14 @@ from typing import (
 from typing_extensions import NoDefault
 
 from typingkit._compat import is_union_origin, subscript_origin
+from typingkit.core._array_values import ArrayRule, Comparison, is_traced, shape_of
 from typingkit.core.generics import typevar_bound, unwrap_annotation
 
 __all__ = [
     "Rule",
     "Ruled",
     "follow",
+    "read_comparisons",
     "resolve",
     "split_rules",
 ]
@@ -50,6 +52,10 @@ class Rule(NamedTuple):
     symbol: str | None = None
     """How Python writes it, if it compares the value to ``bound``."""
     bound: Any = None
+    comparison: Comparison | None = None
+    """The same for each number in an array, if there is such a thing."""
+    explain: Callable[[Any], str | None] = reprlib.repr
+    """What of a value is wrong."""
 
 
 type _Compare = Callable[[Any, Any], Any]
@@ -69,7 +75,12 @@ def _comparison(
 
     if of_length:
         return Rule(follows, f"a length {text}")
-    return Rule(follows, f"a value {text}", symbol, bound)
+
+    def compare_each(array: Any) -> Any:
+        return compare(array, bound)
+
+    comparison = Comparison(compare_each, text)
+    return Rule(follows, f"a value {text}", symbol, bound, comparison)
 
 
 def _multiple_of(factor: Any) -> Rule:
@@ -82,20 +93,23 @@ def _multiple_of(factor: Any) -> Rule:
             return False
         return _is_true(result, text)
 
-    return Rule(follows, text)
+    def compare_each(array: Any) -> Any:
+        return array % factor == 0
+
+    comparison = Comparison(compare_each, f"to be {text}")
+    return Rule(follows, text, comparison=comparison)
 
 
 def _is_true(result: Any, text: str) -> bool:
     """What a comparison says, unless it is one for each number in an array."""
     if result is True or result is False:
         return result
-    shape: Any = getattr(result, "shape", ())
-    if hasattr(shape, "__len__") and len(shape):
+    if shape_of(result):
         raise TypeError(
             f"The rule '{text}' is for a single value, and not for an array."
-            + " Use a Predicate that looks at all of it"
+            + " To compare every number in it, put All(...) of typingkit.values around it"
         )
-    return bool(result)
+    return is_traced(result) or bool(result)
 
 
 def _predicate(rule: Any) -> Rule:
@@ -108,6 +122,8 @@ def _predicate(rule: Any) -> Rule:
             error.add_note(f"In {rule!r}, for {reprlib.repr(value)}")
             raise
 
+    if isinstance(function, ArrayRule):
+        return Rule(follows, function.text, explain=function.explain)
     return Rule(follows, f"a value for {rule!r}")
 
 
@@ -122,6 +138,20 @@ _READERS: dict[str, Callable[[Any], Rule]] = {
     "MultipleOf": lambda rule: _multiple_of(rule.multiple_of),
     "Predicate": _predicate,
 }
+
+
+def read_comparisons(metadata: tuple[Any, ...]) -> tuple[Comparison, ...]:
+    """What ``metadata`` compares each number to. Raises ``TypeError`` for other rules."""
+    found: list[Comparison] = []
+    for item in metadata:
+        rules = list(_each_rule([item], sys.modules.get("annotated_types")))
+        comparisons = [rule.comparison for rule in rules if rule.comparison is not None]
+        if not rules or len(comparisons) != len(rules):
+            raise TypeError(f"Can't compare each number in an array to {item!r}")
+        found += comparisons
+    if not found:
+        raise TypeError("Needs a rule, such as Gt(0)")
+    return tuple(found)
 
 
 def rules_of(tp: Any) -> tuple[Rule, ...]:

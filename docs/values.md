@@ -104,25 +104,55 @@ To compare a length to others, or to have type checkers know it, use a [size](co
 
 ## Arrays
 
-`Gt(0)` is about one value, so it raises a `TypeError` for an array.
-Say what all of it has to be with a `Predicate`:
+These are for the numbers in an array:
 
 ```python
-from typing import Any
-
 import numpy as np
-from annotated_types import Gt
+from typing_extensions import TypeVar
 
 from typingkit.numpy import TypedNDArray
+from typingkit.values import AllFinite, Probabilities
 
-def all_finite(x: Any) -> bool:
-    return bool(np.isfinite(x).all())
+M = TypeVar("M", bound=int, default=int)
+N = TypeVar("N", bound=int, default=int)
 
-Finite = Annotated[TypedNDArray[tuple[int]], Predicate(all_finite)]
+@enforce_types
+def softmax(x: AllFinite[TypedNDArray[tuple[M, N]]]) -> Probabilities[TypedNDArray[tuple[M, N]]]:
+    y = np.exp(x - x.max(axis=-1, keepdims=True))
+    return TypedNDArray(y / y.sum(axis=-1, keepdims=True))
 
-check_type(np.ones(2), Finite)  # Passes
-check_type(np.array([1, np.nan]), Finite)  # Raises: AnnotationError
-check_type(np.ones(2), Annotated[np.ndarray, Gt(0)])  # Raises: TypeError
+softmax(np.ones((2, 3)))  # Passes
+softmax(np.array([[1, 2], [np.nan, 4]]))  # Raises: AnnotationError, as it got nan at index (1, 0)
 ```
 
-This reads the whole array in each call, so unlike checks of a shape, it takes longer for a larger one.
+| Type             | Allows                                                                    |
+| ---------------- | ------------------------------------------------------------------------- |
+| `AllFinite`      | No `NaN` or infinity                                                      |
+| `AllPositive`    | Only numbers above 0                                                      |
+| `AllNonNegative` | Only numbers that are 0 or more                                           |
+| `Probabilities`  | Only numbers that are 0 or more, and add up to 1 over the last axis       |
+
+For others, put a rule in `All`, which compares every number to it:
+
+```python
+from annotated_types import Gt
+
+from typingkit.values import All
+
+Pixels = Annotated[TypedNDArray[tuple[M, N]], All(Ge(0), Le(255))]
+
+check_type(np.array([[0, 255]]), Pixels)  # Passes
+check_type(np.array([[0, 256]]), Pixels)  # Raises: AnnotationError
+check_type(np.ones(2), Annotated[np.ndarray, Gt(0)])  # Raises: TypeError, as it needs All(Gt(0))
+```
+
+A `Predicate` is given the whole array, for anything else.
+
+- They work for arrays of NumPy, PyTorch, JAX, TensorFlow and MLX.
+- They read every number, so unlike checks of a shape, they take longer for a larger array.
+  See [performance](performance.md#values-of-arrays).
+  On a GPU, the program also has to wait for the result.
+- In a function that JAX or TensorFlow compiles, such as with `jax.jit`, nobody knows the numbers yet.
+  So nothing is checked there, except for the shape and dtype.
+- `Probabilities` allows for rounding, by 0.00001, or 0.01 for numbers with 16 bits.
+- An array without any numbers follows all of these, but its sum isn't 1.

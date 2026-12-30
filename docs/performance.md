@@ -1,7 +1,7 @@
 # Performance
 
 **Checking an array takes the same time for ten numbers as for a billion, and nothing is skipped.**
-Only its shape and dtype are read, never its data.
+Only its shape and dtype are read, and not its data, unless you ask for [a rule about that](#values-of-arrays).
 
 A call with two arrays of one size takes 1.2 µs, which is a little less than a check written by hand.
 jaxtyping takes 8 to 18 times as long for [most functions](#next-to-jaxtyping).
@@ -144,6 +144,19 @@ So this is how often each notices a single wrong item in a list of 1,000:
 
 typeguard looks at the first item, and beartype at a random one, so it finds a mistake that most items have, or after many calls.
 If that is enough for you, `enforce_types(checker="beartype")` does the same, and still compares every size.
+
+### Values of arrays
+
+[Rules about the numbers](values.md#arrays) in an array are the exception, as they have to read all of them.
+These are with NumPy, for `float64`:
+
+| Checks                 | 10 numbers | 10,000 | 1,000,000 |
+| ---------------------- | ---------- | ------ | --------- |
+| The shape              | 0.5 µs     | 0.5 µs | 0.5 µs    |
+| `AllFinite`            | 3 µs       | 6 µs   | 0.4 ms    |
+| `AllPositive`          | 4 µs       | 6 µs   | 0.4 ms    |
+| `Probabilities`        | 11 µs      | 16 µs  | 0.8 ms    |
+| `np.isfinite(x).all()` | 0.9 µs     | 3.5 µs | 0.4 ms    |
 
 ## In a program
 

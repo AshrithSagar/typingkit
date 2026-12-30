@@ -17,7 +17,7 @@ from typing import Annotated, Any, Generic, Literal, TypeVarTuple, Unpack
 
 import numpy as np
 import pytest
-from annotated_types import Gt, Interval, MinLen, Predicate
+from annotated_types import Gt, Interval, Lt, MinLen, Predicate
 from hypothesis import given
 from hypothesis import strategies as st
 from typing_extensions import TypeVar
@@ -43,6 +43,7 @@ from typingkit.core._matching import Matcher
 from typingkit.core._sizes import class_sizes, method_sizes
 from typingkit.numpy import DimensionError, NDArrayOptions, TypedNDArray, enforce_types
 from typingkit.numpy.dims import Add, Broadcast, Log2, Mul, Sub
+from typingkit.values import All, AllFinite
 
 M = TypeVar("M", bound=int)
 N = TypeVar("N", bound=int)
@@ -257,6 +258,8 @@ KINDS: list[tuple[Any, Make]] = [
     (Annotated[A[tuple[N]], FEW], array(N)),
     (Annotated[A[tuple[N]], FEW] | None, array(N)),
     (Annotated[A[tuple[N]], Gt(0)], array(N)),
+    (AllFinite[A[tuple[N]]], array(N)),
+    (Annotated[A[tuple[N]], All(Lt(1))], array(N)),
     (Annotated[A[tuple[N]], FEW] | A[tuple[M, N]], either(array(N), array(M, N))),
     (A[tuple[N]] | Annotated[float, Gt(0)], either(array(N), one_of(1.0, -1.0))),
     (list[Annotated[A[tuple[N]], FEW]], several(array(N), list)),

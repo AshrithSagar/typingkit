@@ -134,6 +134,6 @@ jobs:
 
       - run: |
           uv venv --clear
-          uv pip install -e ".[numpy]" pytest ${{ matrix.packages }}
+          uv pip install -e ".[numpy,annotated-types]" pytest ${{ matrix.packages }}
 
-      - run: uv run --no-sync pytest tests/other_libraries/test_${{ matrix.library }}.py
+      - run: uv run --no-sync pytest tests/other_libraries/test_${{ matrix.library }}.py tests/other_libraries/test_array_values.py

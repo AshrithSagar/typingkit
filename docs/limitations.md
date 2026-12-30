@@ -142,7 +142,8 @@ A class that gives its parent more than `*Batch`, as in `class Child(Parent[Lite
 
 ### Rules about values
 
-[Rules](values.md) such as `Gt(0)` are for a single value, and raise a `TypeError` for an array.
+[Rules](values.md) such as `Gt(0)` are for a single value, and raise a `TypeError` for an array, where `All(Gt(0))` is needed.
+The numbers in an array aren't checked while JAX or TensorFlow compiles a function.
 Type checkers ignore them.
 In place of a size, as in `SizedList[Annotated[int, Gt(0)], int]`, they do nothing.
 Use `AtLeast[Literal[1]]` there.

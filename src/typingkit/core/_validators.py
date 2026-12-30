@@ -163,7 +163,8 @@ def describe_mismatch(value: Any, expected_type: Any) -> str:
             else None
         )
         if broken is not None:
-            return f"expected {broken.text}, got {reprlib.repr(value)}"
+            got = broken.explain(value) or reprlib.repr(value)
+            return f"expected {broken.text}, got {got}"
         expected_type = ruled.plain  # Its type is wrong, or something inside of it
     expected = (
         expected_type.__name__ if isinstance(expected_type, type) else expected_type

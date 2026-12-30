@@ -255,7 +255,7 @@ def test_a_rule_for_one_value_is_not_for_an_array(rule: Any, size: int) -> None:
     def f(x: Annotated[TypedNDArray[tuple[N]], rule]) -> None: ...
 
     for _ in range(CALLS):
-        with pytest.raises(TypeError, match="Use a Predicate"):
+        with pytest.raises(TypeError, match="put All"):
             f(np.ones(size))
 
 
