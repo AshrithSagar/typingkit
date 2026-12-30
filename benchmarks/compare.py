@@ -6,8 +6,10 @@ What checks cost next to other libraries, and how many mistakes they find::
     uv run --with pydantic --with jaxtyping python benchmarks/compare.py
     uv run --with pydantic --with jaxtyping python benchmarks/compare.py calls  # One part
 
-The parts are ``calls``, ``growth``, ``found`` and ``programs``. Each prints a Markdown
-table. ``docs/performance.md`` has the results, so update it when they change.
+The parts are ``calls``, ``growth``, ``found``, ``shapes``, ``first`` and ``programs``. Each
+prints a Markdown table. ``docs/performance.md`` has the results, so update it when they
+change. ``shapes`` and ``first`` also time PyTorch and JAX, if ``--with torch --with jax``
+installs them.
 """
 # benchmarks/compare.py
 
@@ -23,7 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from importlib.metadata import version
-from typing import Any
+from typing import Any, Literal, TypeVarTuple
 
 # Else the time of a product depends on what else the computer does
 for library in ("OPENBLAS", "MKL", "OMP"):
@@ -37,8 +39,16 @@ from beartype import beartype
 from jaxtyping import Float, jaxtyped
 from typing_extensions import TypeVar
 
-from typingkit.core import RuntimeOptions, TypedDataclass, enforce_types
+from typingkit.core import (
+    PerLeaf,
+    PyTree,
+    RuntimeOptions,
+    TypedDataclass,
+    check_type,
+    enforce_types,
+)
 from typingkit.numpy import TypedNDArray
+from typingkit.numpy.dims import Add, Broadcast
 
 M = TypeVar("M", bound=int, default=int)
 N = TypeVar("N", bound=int, default=int)
@@ -65,6 +75,16 @@ def seconds(function: Callable[[], object]) -> float:
     number, _ = timeit.Timer(function).autorange()
     number = max(number // 10, 1)
     return min(timeit.repeat(function, number=number, repeat=15)) / number
+
+
+def in_turns(*functions: Callable[[], object]) -> list[float]:
+    """The same for several, so that a slow moment of the computer is in all of them."""
+    numbers = [max(timeit.Timer(f).autorange()[0] // 20, 1) for f in functions]
+    best = [float("inf")] * len(functions)
+    for _ in range(40):
+        for i, (function, number) in enumerate(zip(functions, numbers)):
+            best[i] = min(best[i], timeit.timeit(function, number=number) / number)
+    return best
 
 
 def show(seconds: float) -> str:
@@ -388,7 +408,242 @@ def programs() -> None:
     table("One step of a program", columns, rows)
 
 
-PARTS = {part.__name__: part for part in (calls, growth, found, programs)}
+# ── More of what annotations can say ──────────────────────────────────────────
+
+Batch = TypeVarTuple("Batch")
+Shape = TypeVarTuple("Shape")
+S = TypeVar("S")
+
+type Case = tuple[Function, Function, tuple[Any, ...], tuple[Any, ...]]
+"""For typingkit and for jaxtyping, with arguments that are right, and that are wrong."""
+
+
+def nothing(*args: Any) -> None: ...
+
+
+def last(*args: Any) -> Any:
+    return args[-1]
+
+
+def annotated(
+    names: str, *types: Any, returns: Any = None, body: Function = nothing
+) -> Function:
+    """
+    A function with these annotations, as if it was written out. It has one for the result
+    unless that is ``NOTHING``, as jaxtyping looks at each call again for that.
+    """
+    listed = names.split()
+    source = f"def f({', '.join(names.split())}): return body({', '.join(listed)})"
+    scope: dict[str, Any] = {"body": body}
+    exec(source, scope)
+    function = scope["f"]
+    function.__annotations__ = dict(zip(listed, types))
+    if returns is not NOTHING:
+        function.__annotations__["return"] = returns
+    return function
+
+
+def both(
+    names: str,
+    ours: list[Any],
+    theirs: list[Any],
+    right: tuple[Any, ...],
+    wrong: tuple[Any, ...],
+    returns: bool = False,
+) -> Case:
+    """The same function for both. With ``returns``, the last type is of the result."""
+
+    def make(types: list[Any]) -> Function:
+        if returns:
+            return annotated(names, *types[:-1], returns=types[-1], body=last)
+        return annotated(names, *types)
+
+    checked = jaxtyped(typechecker=beartype)(make(theirs))
+    return enforce_types(make(ours)), checked, right, wrong
+
+
+def cases_with(array: Any, typed: Any, ones: Function) -> dict[str, Case]:
+    """For the arrays of one library."""
+    F = np.dtype[np.floating]
+    one = typed[tuple[N], F]
+    return {
+        "Two arrays of one size": both(
+            "x y",
+            [one, one],
+            [Float[array, "n"], Float[array, "n"]],  # noqa: F821
+            (ones(3), ones(3)),
+            (ones(3), ones(4)),
+        ),
+        "Three matrices, and a result": both(
+            "x w b out",
+            [
+                typed[tuple[M, N], F],
+                typed[tuple[N, K], F],
+                typed[tuple[K], F],
+                typed[tuple[M, K], F],
+                typed[tuple[M, K], F],
+            ],
+            [
+                Float[array, "m n"],  # noqa: F722
+                Float[array, "n k"],  # noqa: F722
+                Float[array, "k"],  # noqa: F821
+                Float[array, "m k"],  # noqa: F722
+                Float[array, "m k"],  # noqa: F722
+            ],
+            (ones(2, 3), ones(3, 4), ones(4), ones(2, 4)),
+            (ones(2, 3), ones(3, 4), ones(5), ones(2, 4)),
+            returns=True,
+        ),
+        "Any batch dimensions": both(
+            "x y",
+            [typed[tuple[*Batch, N], F], typed[tuple[*Batch, N], F]],
+            [Float[array, "*batch n"], Float[array, "*batch n"]],  # noqa: F722
+            (ones(8, 5, 3), ones(8, 5, 3)),
+            (ones(8, 5, 3), ones(8, 4, 3)),
+        ),
+        "Broadcasting": both(
+            "x y",
+            [typed[tuple[*Broadcast[*Batch]], F]] * 2,
+            [Float[array, "*#batch"], Float[array, "*#batch"]],  # noqa: F722
+            (ones(8, 1, 3), ones(8, 5, 3)),
+            (ones(8, 2, 3), ones(8, 5, 3)),
+        ),
+        "A computed size, `n + 1`": both(
+            "x y",
+            [one, typed[tuple[Add[N, Literal[1]]], F]],
+            [Float[array, "n"], Float[array, "n+1"]],  # noqa: F821
+            (ones(3), ones(4)),
+            (ones(3), ones(3)),
+        ),
+        "A vector or a matrix": both(
+            "x y",
+            [one | typed[tuple[M, N], F], one],
+            [Float[array, "n"] | Float[array, "m n"], Float[array, "n"]],  # noqa
+            (ones(2, 3), ones(3)),
+            (ones(2, 3), ones(4)),
+        ),
+    }
+
+
+def tree_case(array: Any, typed: Any, ones: Function) -> Case:
+    """Parameters and gradients, with 20 arrays each. jaxtyping needs JAX for it."""
+    F = np.dtype[np.floating]
+    tree = {f"layer{i}": {"w": ones(i + 1, 3), "b": ones(3)} for i in range(10)}
+    wrong = {**tree, "layer9": {"w": ones(9, 3), "b": ones(3)}}
+    ours = PyTree[typed[tuple[*PerLeaf[*Shape]], F], S]
+    from jaxtyping import PyTree as JaxPyTree
+
+    theirs = JaxPyTree[Float[array, "?*shape"], "S"]  # noqa: F722, F821
+    return both("x y", [ours] * 2, [theirs] * 2, (tree, tree), (tree, wrong))
+
+
+def inside_case() -> Case:
+    """A check inside of a function."""
+    inside, theirs = TypedNDArray[tuple[N]], Float[np.ndarray, "n"]  # noqa: F821
+    vector = TypedNDArray[tuple[N], np.dtype[np.floating]]
+
+    @enforce_types
+    def ours_inside(x: vector, y: Any) -> None:  # type: ignore
+        check_type(y, inside)
+
+    @jaxtyped(typechecker=beartype)
+    def theirs_inside(x: theirs, y: Any) -> None:  # type: ignore
+        assert isinstance(y, theirs)
+
+    wrong = np.ones(3), np.ones(4)
+    return ours_inside, theirs_inside, (np.ones(3), np.ones(3)), wrong
+
+
+def is_refused(function: Function, args: tuple[Any, ...]) -> bool:
+    try:
+        function(*args)
+    except Exception:
+        return True
+    return False
+
+
+def libraries() -> dict[str, tuple[Any, Any, Function]]:
+    """The arrays of each library, the type for them, and how to make one."""
+    found: dict[str, tuple[Any, Any, Function]] = {
+        "NumPy": (np.ndarray, TypedNDArray, lambda *shape: np.ones(shape))
+    }
+    try:
+        import torch
+
+        from typingkit.torch import TypedTensor
+
+        found["PyTorch"] = torch.Tensor, TypedTensor, lambda *shape: torch.ones(shape)
+    except ModuleNotFoundError:
+        pass
+    try:
+        import jax
+
+        from typingkit.jax import TypedArray
+
+        found["JAX"] = jax.Array, TypedArray, lambda *shape: jax.numpy.ones(shape)
+    except ModuleNotFoundError:
+        pass
+    return found
+
+
+def shapes() -> None:
+    """One call for more kinds of annotations, each checked to refuse the same."""
+    rows: dict[str, list[str]] = {}
+    for library, given in libraries().items():
+        cases = cases_with(*given)
+        if library == "NumPy":
+            one = Vector[N], Float[np.ndarray, "n"]  # noqa: F821
+            functions = [annotated("x y", tp, tp, returns=NOTHING) for tp in one]
+            cases["Two arrays, and no annotation of the result"] = (
+                enforce_types(functions[0]),
+                jaxtyped(typechecker=beartype)(functions[1]),
+                (np.ones(3), np.ones(3)),
+                (np.ones(3), np.ones(4)),
+            )
+            cases["A check inside of the function"] = inside_case()
+        if library == "JAX":
+            cases["Two PyTrees of 20 arrays"] = tree_case(*given)
+        for title, (ours, theirs, right, wrong) in cases.items():
+            for function in (ours, theirs):
+                for _ in range(40):  # typingkit has written its code by then
+                    assert not is_refused(function, right), (library, title)
+                    assert is_refused(function, wrong), (library, title)
+            first, second = in_turns(lambda: ours(*right), lambda: theirs(*right))
+            rows[f"{library}: {title}"] = [
+                show(first),
+                show(second),
+                f"{second / first:.0f}×",
+            ]
+    table("One call", ["typingkit", "jaxtyping and beartype", "Times faster"], rows)
+
+
+def first() -> None:
+    """What a new function costs until it is fast: to decorate it, and its first calls."""
+    counts = [1, 2, 10, 100, 1000]
+    rows: dict[str, list[str]] = {}
+    x = np.ones(3)
+    for name in ("typingkit", "jaxtyping and beartype"):
+        is_ours = name == "typingkit"
+        tp = Vector[N] if is_ours else Float[np.ndarray, "n"]  # noqa: F821
+        check = enforce_types if is_ours else jaxtyped(typechecker=beartype)
+        times: list[list[float]] = []
+        for _ in range(60):
+            function = annotated("x y", tp, tp)
+            start = timeit.default_timer()
+            checked = check(function)
+            taken = []
+            for call in range(1, counts[-1] + 1):
+                checked(x, x)
+                if call in counts:
+                    taken.append(timeit.default_timer() - start)
+            times.append(taken)
+        rows[name] = [show(sorted(each)[len(each) // 2]) for each in zip(*times)]
+    table("From `def` on", [f"{count:,} calls" for count in counts], rows)
+
+
+PARTS = {
+    part.__name__: part for part in (calls, growth, found, shapes, first, programs)
+}
 
 
 def main() -> None:
