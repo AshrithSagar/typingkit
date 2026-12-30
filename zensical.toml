@@ -16,6 +16,7 @@ nav = [
     { "PyTrees" = "pytrees.md" },
     { "Runtime generics" = "runtime-generics.md" },
     { "Performance" = "performance.md" },
+    { "Coming from jaxtyping" = "coming-from-jaxtyping.md" },
     { "Limitations" = "limitations.md" },
   ] },
   { "Reference" = [

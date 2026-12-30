@@ -129,9 +129,10 @@ Or only while its tests run, with `pytest --typingkit-packages=my_package`.
 
 ### Speed
 
-Checking a call with two arrays takes 0.7 µs, the same for ten numbers as for a billion, and nothing is skipped.
-That is as fast as checks written by hand, and 16 times faster than jaxtyping.
+Checking a call with two arrays takes about 1 µs, the same for ten numbers as for a billion, and nothing is skipped.
+That is as fast as checks written by hand, and about 10 times faster than jaxtyping with beartype for most functions.
 See [performance](https://ashrithsagar.github.io/typingkit/performance/) for a comparison, and for when checks aren't worth it.
+If you use jaxtyping now, there is [a page about moving](https://ashrithsagar.github.io/typingkit/coming-from-jaxtyping/).
 
 ### With coding agents
 

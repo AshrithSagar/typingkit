@@ -3,48 +3,78 @@
 **Checking an array takes the same time for ten numbers as for a billion, and nothing is skipped.**
 Only its shape and dtype are read, never its data.
 
-A call with two arrays of one size takes 0.7 µs, which is a little less than a check written by hand, and a sixteenth of what jaxtyping takes.
+A call with two arrays of one size takes 1.2 µs, which is a little less than a check written by hand.
+jaxtyping takes 8 to 18 times as long for [most functions](#next-to-jaxtyping).
 Whether that is little depends on what your function does, so this page has the numbers, also those that don't look good.
 
-They are from Python 3.14 on an Intel Xeon at 2.3 GHz, and other computers differ.
+They are from version 0.6.3 on Python 3.14 and an Intel Xeon at 2.6 GHz, all measured one after another.
+Other computers differ, and so does this one from day to day, by almost twice.
+So compare the numbers with each other, rather than with those from elsewhere.
 To get your own, clone the repository and run:
 
 ```shell
-uv run --with pydantic --with jaxtyping python benchmarks/compare.py
+uv run --with pydantic --with jaxtyping --with torch --with jax python benchmarks/compare.py
 ```
 
 ## One call
 
 | Checks                 | `int` and `str` | `list[int]`, 10 items | Dataclass, 2 fields | Two arrays of one size |
 | ---------------------- | --------------- | --------------------- | ------------------- | ---------------------- |
-| None                   | 0.03 µs         | 0.03 µs               | 0.08 µs             | 0.04 µs                |
-| Written by hand        | 0.06 µs         | 0.4 µs                | 0.1 µs              | 0.8 µs                 |
-| **typingkit**          | 0.3 µs          | 0.5 µs                | 1.4 µs              | 0.7 µs                 |
-| beartype               | 0.2 µs          | 0.2 µs                | 0.2 µs              |                        |
-| pydantic               | 0.4 µs          | 0.5 µs                | 0.4 µs              |                        |
-| typeguard              | 3.5 µs          | 3 µs                  |                     |                        |
-| jaxtyping and beartype |                 |                       |                     | 11 µs                  |
+| None                   | 0.06 µs         | 0.05 µs               | 0.1 µs              | 0.06 µs                |
+| Written by hand        | 0.09 µs         | 0.6 µs                | 0.2 µs              | 1.4 µs                 |
+| **typingkit**          | 0.5 µs          | 0.9 µs                | 2 µs                | 1.2 µs                 |
+| beartype               | 0.3 µs          | 0.4 µs                | 0.4 µs              |                        |
+| pydantic               | 0.6 µs          | 0.8 µs                | 0.6 µs              |                        |
+| typeguard              | 5 µs            | 4 µs                  |                     |                        |
+| jaxtyping and beartype |                 |                       |                     | 16 µs                  |
 
 beartype is the fastest for ordinary types, and pydantic is partly written in Rust.
 typingkit is slower than both for dataclasses.
 
-Making a checked array, as in `Vector(x)`, takes 1.2 µs, of which 0.5 µs are for `TypedNDArray(x)` without any checks.
+Making a checked array, as in `Vector(x)`, takes 2 µs, of which 0.9 µs are for `TypedNDArray(x)` without any checks.
+
+### Next to jaxtyping
+
+jaxtyping needs a checker, and beartype is the fastest one for it.
+Each function here was first tested to accept and refuse the same arrays with both:
+
+| NumPy arrays                          | typingkit | jaxtyping and beartype | Times faster |
+| ------------------------------------- | --------- | ---------------------- | ------------ |
+| Two of one size                       | 1.2 µs    | 16 µs                  | 13           |
+| The same, without `-> None`           | 1.2 µs    | 9 µs                   | 8            |
+| Three matrices, and one as the result | 1.7 µs    | 33 µs                  | 19           |
+| Any batch dimensions, `*Batch`        | 1.4 µs    | 19 µs                  | 13           |
+| Broadcasting                          | 1.8 µs    | 23 µs                  | 13           |
+| A computed size, `n + 1`              | 1.3 µs    | 45 µs                  | 36           |
+| A vector or a matrix                  | 1.3 µs    | 22 µs                  | 17           |
+| A check inside of the function        | 2.6 µs    | 13 µs                  | 5            |
+| Two PyTrees of 20 arrays, with JAX    | 450 µs    | 4 ms                   | 9            |
+
+With tensors of PyTorch, both take a little longer, so typingkit is 11 to 15 times faster for the same functions, or 30 for the computed size.
+With arrays of JAX, it is 13 to 18 times, or 34.
+
+The second row is there as jaxtyping looks at a call again if the result has an annotation, even if that is `None`.
+
+In a function that JAX compiles, neither takes any time, as they only run while JAX traces it.
 
 ### The first calls
 
 Those numbers are for a function that is called often.
-The first call reads the annotations, which takes about 0.3 ms, and the next 15 take about 5 µs each.
-Then typingkit writes Python code for the function, as `dataclasses` does, which takes up to 0.4 ms once.
+The first call reads the annotations, which takes about 0.5 ms, and the next ones take 7 to 15 µs each.
+After 16 calls, typingkit writes Python code for the function, as `dataclasses` does, which takes 0.1 to 0.4 ms once.
 That code only accepts what is right for sure, and everything else goes through the same checks as before.
 
-About 1 µs is also what these take:
+With jaxtyping, a new function takes 1.5 ms until its first call is done.
+After 1,000 calls that is 2 ms in total for typingkit, and 16 ms for jaxtyping.
+
+About 1 to 2 µs is also what these take:
 
 - A size that has to be broadcast, or one that is computed, such as `Add[N, Literal[1]]`.
 - A `list` with 3 arrays, or a union of arrays with different numbers of dimensions.
 - [`check_type` and `fits_type`](checking-functions.md#inside-a-function), once a type has been checked 16 times.
 - The same with tensors of PyTorch and arrays of JAX.
 
-These aren't faster after the first calls, and take 5 to 20 µs each:
+These aren't faster after the first calls, and take 6 to 30 µs each:
 
 - Functions with a union of arrays that have the same number of dimensions, or any number of them.
 - `async` functions, and those with an annotation on `*args` or `**kwargs`.
@@ -54,13 +84,13 @@ These aren't faster after the first calls, and take 5 to 20 µs each:
 
 | Containers with 3 items                         | Time   |
 | ----------------------------------------------- | ------ |
-| Making one, as in `SizedList[int, int](x)`      | 0.9 µs |
-| `append` and `pop`                              | 0.8 µs |
-| Setting a key of a `SizedDict`                  | 0.7 µs |
-| A function with two that share a size           | 0.8 µs |
-| A `TypedDataclass` with two that share a size   | 1.7 µs |
+| Making one, as in `SizedList[int, int](x)`      | 1.4 µs |
+| `append` and `pop`                              | 1.3 µs |
+| Setting a key of a `SizedDict`                  | 1.1 µs |
+| A function with two that share a size           | 1.4 µs |
+| A `TypedDataclass` with two that share a size   | 2.5 µs |
 
-Making one with 1,000 numbers takes 12 µs, and a `SizedDict` with 1,000 keys 24 µs.
+Making one with 1,000 numbers takes 19 µs, and a `SizedDict` with 1,000 keys 37 µs.
 Reading from a container takes as long as for the builtin one, as nothing is checked then.
 
 Items whose type doesn't say enough are checked one by one, such as `Literal["a", "b"]`, which takes longer.
@@ -71,18 +101,18 @@ Arrays take the same time for any size:
 
 | Two arrays of          | 10 numbers | 10,000 | 10,000,000 | 1,000,000,000 |
 | ---------------------- | ---------- | ------ | ---------- | ------------- |
-| **typingkit**          | 0.7 µs     | 0.7 µs | 0.7 µs     | 0.7 µs        |
-| jaxtyping and beartype | 11 µs      | 11 µs  | 11 µs      | 11 µs         |
+| **typingkit**          | 1.3 µs     | 1.3 µs | 1.3 µs     | 1.2 µs        |
+| jaxtyping and beartype | 16 µs      | 17 µs  | 16 µs      | 16 µs         |
 
-Lists take longer with more items, about 10 ns for each, as every one is looked at:
+Lists take longer with more items, about 15 ns for each, as every one is looked at:
 
 | `list[int]` with | 10 items | 1,000 items | 100,000 items |
 | ---------------- | -------- | ----------- | ------------- |
-| Written by hand  | 0.4 µs   | 21 µs       | 2.2 ms        |
-| **typingkit**    | 0.5 µs   | 10 µs       | 1 ms          |
-| pydantic         | 0.5 µs   | 9 µs        | 1 ms          |
-| beartype         | 0.2 µs   | 0.2 µs      | 0.3 µs        |
-| typeguard        | 3 µs     | 3 µs        | 3 µs          |
+| Written by hand  | 0.6 µs   | 35 µs       | 3.7 ms        |
+| **typingkit**    | 0.9 µs   | 16 µs       | 1.5 ms        |
+| pydantic         | 0.8 µs   | 13 µs       | 1.4 ms        |
+| beartype         | 0.4 µs   | 0.4 µs      | 0.6 µs        |
+| typeguard        | 4 µs     | 4 µs        | 4 µs          |
 
 beartype and typeguard don't take longer as they only look at one item.
 So this is how often each notices a single wrong item in a list of 1,000:
@@ -101,11 +131,11 @@ Each step calls 4 small functions, which have 2 or 3 arrays and return one:
 
 | One step                    | No checks | typingkit       | jaxtyping and beartype |
 | --------------------------- | --------- | --------------- | ---------------------- |
-| Training, batches of 32     | 32 µs     | 38 µs (+20%)    | 111 µs (+250%)         |
-| Training, batches of 256    | 145 µs    | 153 µs (+5%)    | 236 µs (+60%)          |
-| Training, batches of 2,048  | 1.6 ms    | 1.6 ms (+1%)    | 1.8 ms (+11%)          |
-| Training, batches of 16,384 | 17 ms     | 17 ms (0%)      | 17 ms (+1%)            |
-| Adding 3 numbers            | 0.9 µs    | 1.8 µs (+100%)  | 14 µs (+1500%)         |
+| Training, batches of 32     | 46 µs     | 55 µs (+19%)    | 156 µs (+240%)         |
+| Training, batches of 256    | 185 µs    | 202 µs (+9%)    | 325 µs (+75%)          |
+| Training, batches of 2,048  | 2 ms      | 2.1 ms (+3%)    | 2.3 ms (+13%)          |
+| Training, batches of 16,384 | 21 ms     | 21 ms (0%)      | 22 ms (+4%)            |
+| Adding 3 numbers            | 1.6 µs    | 3 µs (+90%)     | 18 µs (+1000%)         |
 
 The checks of a step add more than the tables above say, as the processor has to load their code again after working on much data.
 
@@ -126,7 +156,7 @@ NumPy often gives one without any error, as for `np.ones(3) - np.ones((3, 1))`, 
 To make it faster:
 
 - Check the functions that others call, and not the small ones inside of a loop.
-- Turn checks off where speed matters most, which leaves about 0.3 µs for each call:
+- Turn checks off where speed matters most, which leaves about 0.4 µs for each call:
 
 ```python
 from typingkit.core import RuntimeOptions
@@ -137,6 +167,6 @@ with RuntimeOptions.scoped(validate=False):
 
 ## Why it is written in Python
 
-A version of the check for two arrays in C, with NumPy's C API, took 0.24 µs instead of 0.55 µs, and one compiled by mypyc 0.51 µs.
+A version of the check for two arrays in C, with NumPy's C API, took 0.24 µs when the one in Python took 0.55 µs, and one compiled by mypyc 0.51 µs.
 So most of what could be saved doesn't need another language.
 The rest is a third of a microsecond, for which each version of Python and each system would need a build of its own.

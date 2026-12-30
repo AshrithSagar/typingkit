@@ -6,6 +6,7 @@ Changes that may break code are marked with **Breaking**.
 ## Unreleased
 
 - Fix `PyTree[Leaf, tuple[Any, S]]` for trees with `None` or an empty container in them, which it refused.
+- Add a page about [coming from jaxtyping](https://ashrithsagar.github.io/typingkit/coming-from-jaxtyping/), and [compare the speed](https://ashrithsagar.github.io/typingkit/performance/#next-to-jaxtyping) of more kinds of functions.
 
 ## 0.6.3
 
