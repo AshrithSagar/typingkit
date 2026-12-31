@@ -12,6 +12,7 @@ from types import UnionType
 from typing import (
     Any,
     Literal,
+    NamedTuple,
     TypeVarTuple,
     cast,
     get_args,
@@ -78,6 +79,19 @@ class BroadcastTo:
         return f"*Broadcast[{', '.join(map(str, self.dims))}]"
 
 
+class DTypeOf(NamedTuple):
+    """
+    Stands for the dtype that a TypeVar is bound to, which is kept along with the sizes. A
+    tuple, so that it is hashed fast.
+    """
+
+    variable: Any
+
+    @override
+    def __str__(self) -> str:
+        return f"dtype {self.variable}"
+
+
 def is_variadic(dim: Any) -> bool:
     """Whether ``dim`` stands for any number of dimensions."""
     return isinstance(dim, (TypeVarTuple, Repeated, BroadcastTo))
@@ -85,7 +99,7 @@ def is_variadic(dim: Any) -> bool:
 
 def is_variable(dim: Any) -> bool:
     """Whether ``dim`` is bound to what a value has."""
-    return isinstance(dim, (TypeVar, TypeVarTuple))
+    return isinstance(dim, (TypeVar, TypeVarTuple, DTypeOf))
 
 
 def variables_in(dims: Iterable[Any]) -> Iterable[Any]:

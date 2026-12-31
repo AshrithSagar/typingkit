@@ -79,6 +79,7 @@ from typingkit.core._dims import (
     Broadcasting,
     BroadcastTo,
     CantBroadcast,
+    DTypeOf,
     Found,
     Repeated,
     Size,
@@ -478,6 +479,46 @@ class ShapeSpec:
             _validate_in_contexts(self.sizes_in(shape))
 
 
+# What each dtype is the same as, whatever its byte order and the library that it is from.
+# Only simple ones, of which there are few
+_scalars: dict[Any, Any] = {}
+
+
+def scalar_of(dtype: Any) -> Any:
+    """
+    What to bind a TypeVar to for ``dtype``, which is the class of its scalars. As for
+    ``np.dtype[...]``, the byte order isn't part of it, nor is the length of a string.
+    """
+    if not isinstance(dtype, np.dtype):
+        return dtype.type
+    known = _scalars.get(dtype)
+    if known is not None:
+        return known
+    if dtype.kind not in "biufc":
+        return cast(Any, dtype).type
+    # Those that are the same may have separate classes, such as np.longlong and np.int64
+    scalar = _scalars[dtype] = np.dtype(dtype.str).type
+    return scalar
+
+
+# With a type statement, they don't say what module they are from
+_TYPEVARS_OF_NDARRAY: tuple[Any, ...] = getattr(npt.NDArray, "__type_params__", ())
+
+
+def dtype_variable(expected: Any) -> DTypeOf | None:
+    """The TypeVar that a dtype has to be bound to, as in ``np.dtype[D]``, if any."""
+    expected = unwrap_annotation(expected)
+    if get_origin(expected) is np.dtype:
+        expected = unwrap_annotation(get_args(expected)[0])
+    if not isinstance(expected, TypeVar):
+        return None
+    # Those of npt.NDArray and others without type arguments stand for any
+    package = (expected.__module__ or "").partition(".")[0]
+    if package in ("numpy", "typingkit") or expected in _TYPEVARS_OF_NDARRAY:
+        return None
+    return DTypeOf(expected)
+
+
 class DTypeSpec:
     """The dtype an array has to have. Remembers the last one that was accepted."""
 
@@ -486,6 +527,7 @@ class DTypeSpec:
         "accepted",
         "seen",
         "seen_before",
+        "variable",
     )
 
     def __init__(self, expected: Any) -> None:
@@ -494,6 +536,7 @@ class DTypeSpec:
         # The same, but as the array has it, which may be of another library
         self.seen: Any = None
         self.seen_before: Any = None
+        self.variable: DTypeOf | None = dtype_variable(expected)
 
     def validate(self, dtype: np.dtype) -> None:
         """Raise a ``DTypeError`` unless ``dtype`` fits."""
@@ -501,6 +544,16 @@ class DTypeSpec:
             _validate_dtype(self.expected, dtype)
             self.accepted = dtype
             self.saw(dtype)
+
+    def validate_in_context(self, dtype: Any) -> None:
+        """Compare ``dtype`` to the one in effect, if there is a TypeVar for it."""
+        if self.variable is None:
+            return
+        expected: Any = method_sizes.get().get(self.variable)
+        if expected is not None and scalar_of(dtype) is not expected:
+            raise DTypeError(
+                f"[{self.variable}] expected {expected.__name__}, got {dtype}"
+            )
 
     def saw(self, dtype: Any) -> None:
         """Remember ``dtype``, which was accepted, along with the one before."""
@@ -632,7 +685,9 @@ class TypedNDArray(  # type: ignore[type-var]
         spec, shape = _shape_spec(info), array.shape
         spec.validate(shape)
         spec.validate_in_context(shape)
-        _dtype_spec(info).validate(array.dtype)
+        dtype = _dtype_spec(info)
+        dtype.validate(array.dtype)
+        dtype.validate_in_context(array.dtype)
         remember_checked(array, alias)
         return array
 
@@ -662,7 +717,9 @@ class TypedNDArray(  # type: ignore[type-var]
             spec.validate_in_context(shape)
 
         if check_dtype:
-            _dtype_spec(info).validate(self.dtype)
+            dtype = _dtype_spec(info)
+            dtype.validate(self.dtype)
+            dtype.validate_in_context(self.dtype)
 
     @override
     @classmethod

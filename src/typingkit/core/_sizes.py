@@ -18,7 +18,7 @@ from typing import Any, NamedTuple, TypeVarTuple, cast, get_args, get_origin, ov
 
 from typing_extensions import NoDefault
 
-from typingkit.core._dims import Size, flat_dims, is_variable, is_variadic
+from typingkit.core._dims import DTypeOf, Size, flat_dims, is_variable, is_variadic
 from typingkit.core._validators import (
     LengthConstraint,
     LengthError,
@@ -230,7 +230,11 @@ def current_sizes() -> dict[Any, Size]:
       ``enforce_types`` sees the sizes of the one that calls it
     """
     found: dict[Any, Any] = {**class_sizes.get(), **method_sizes.get()}
-    return {typevar: size for typevar, size in found.items() if size is not None}
+    return {
+        typevar: size
+        for typevar, size in found.items()
+        if size is not None and not isinstance(typevar, DTypeOf)
+    }
 
 
 class SizesOfBase(MutableMapping[Any, Size]):

@@ -201,7 +201,9 @@ class ArrayCheck(  # type: ignore[type-var]
         if getattr(options, "validate_dtype", True):
             dtype = _dtype_spec(info)
             if dtype.expected is not np.dtype:  # Which is any, so it may have none
-                dtype.validate(self.numpy_dtype(self._array))
+                actual = self.numpy_dtype(self._array)
+                dtype.validate(actual)
+                dtype.validate_in_context(actual)
 
     @override
     def __runtime_generic_sizes__(

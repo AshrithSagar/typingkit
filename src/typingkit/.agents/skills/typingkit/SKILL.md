@@ -84,6 +84,7 @@ mean(TypedNDArray(np.ones((8, 5, 3))))  # Passes
 For sizes that may be broadcast, write `D | Literal[1]`, and `*Broadcast[*Batch]` with `Broadcast` from `typingkit.numpy.dims`.
 
 Use `np.dtype[np.floating]` or `np.dtype[np.integer]` to accept any float or integer.
+With a TypeVar, as in `np.dtype[F]`, all arrays in a call have the same dtype, and so has the result.
 
 For PyTorch and JAX, use `TypedTensor` from `typingkit.torch` and `TypedArray` from `typingkit.jax` in the same way.
 They check a tensor and return that same object.

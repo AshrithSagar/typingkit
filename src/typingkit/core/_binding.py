@@ -803,9 +803,10 @@ class Call:
                 expected = context.setdefault(dim, size)
                 if size != expected:
                     level = "class" if is_class_level else self.own_level
-                    raise parsed.size_error(
+                    raise parsed.error_for(dim)(
                         f"In {self.func_name}(...), {_describe(where, index)} [{dim}] "
-                        + f"expected {expected} ({level}-level binding), got {size}"
+                        + f"expected {_name_of(expected)} ({level}-level binding),"
+                        + f" got {_name_of(size)}"
                     )
             elif isinstance(dim, Broadcasting):
                 where_it_is = _describe(where, index)
@@ -961,6 +962,11 @@ _MOST_LEAVES = 10_000  # In case the paths are others each time
 
 type _Broadcast = tuple[str, Size, type[Exception]]
 """Where a size is, the size, and the error to raise if it doesn't fit."""
+
+
+def _name_of(size: Any) -> Any:
+    """A size, or the name of a dtype, for an error message."""
+    return size.__name__ if isinstance(size, type) else size
 
 
 def _describe(where: str, index: int | None) -> str:

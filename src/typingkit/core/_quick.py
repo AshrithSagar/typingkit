@@ -330,6 +330,15 @@ class _Code:
                 # Some libraries make a new one each time. To NumPy, None is float64
                 wrong += f" and ({dtype}.seen is None or {name}.dtype != {dtype}.seen)"
             self.add(indent, f"if {wrong}: {refuse}")
+        if shape.dtype_of is not None:
+            own, (known, scalar_of) = self.new("d"), shape.scalars
+            self.add(
+                indent,
+                f"{own} = {self.given(known.get)}({name}.dtype)"
+                + f" or {self.given(scalar_of)}({name}.dtype)",
+                f"if {own} is None: {refuse}",
+            )
+            self._bind(indent, shape.dtype_of, own, refuse, is_certain)
         # The items of a container are many, so aren't kept to broadcast them
         dims = exact_dims(shape.dims) if depth else shape.dims
         self._check_shape(indent, self._shape(name, shape), dims, refuse, is_certain)

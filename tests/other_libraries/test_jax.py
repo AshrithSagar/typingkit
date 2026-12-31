@@ -124,6 +124,22 @@ def test_shape_and_dtype() -> None:
         Matrix(np.zeros((2, 3), np.float32))
 
 
+def test_shared_dtype() -> None:
+    D = TypeVar("D", bound=np.generic)
+
+    @enforce_types
+    def same(a: A[tuple[N], np.dtype[D]], b: A[tuple[N], np.dtype[D]]) -> None: ...  # type: ignore[valid-type]
+
+    compiled = enforce_types(jax.jit(same))
+    for _ in range(20):
+        for dtype in (jnp.float32, jnp.bfloat16, jnp.int4):
+            x = jnp.zeros(3, dtype)
+            same(x, x)
+            compiled(x, x)
+            with pytest.raises(DTypeError):
+                same(x, jnp.zeros(3, jnp.int8))
+
+
 def test_dtypes_that_numpy_does_not_have() -> None:
     x = jnp.zeros(3, jnp.bfloat16)
     for expected in (np.floating, np.number, jnp.bfloat16):

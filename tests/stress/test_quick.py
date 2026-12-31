@@ -46,6 +46,8 @@ from typingkit.numpy.dims import Add, Broadcast, Log2, Mul, Sub
 from typingkit.values import All, AllFinite
 
 M = TypeVar("M", bound=int)
+D = TypeVar("D", bound=np.generic)
+DT = TypeVar("DT", bound=np.dtype)
 N = TypeVar("N", bound=int)
 Few = TypeVar("Few", bound=Literal[1, 2])
 T = TypeVar("T", bound=float)
@@ -197,6 +199,12 @@ KINDS: list[tuple[Any, Make]] = [
     (A[tuple[AtMost[N], M]], computed(lambda m, n: (1, m))),
     (A[tuple[AtMost[Literal[2]], N]], array(1, N)),
     (list[A[tuple[Add[N, Literal[1]]]]], several(array(2), list)),
+    (A[tuple[M], np.dtype[D]], array(M)),
+    (A[tuple[N], np.dtype[D]] | None, array(N)),
+    (np.ndarray[tuple[*Batch], np.dtype[D]], array(Batch)),
+    (A[tuple[N], DT], array(N)),
+    (list[A[tuple[N], np.dtype[D]]], several(array(N), list)),
+    (A[tuple[N], np.dtype[D]] | A[tuple[M, N]], either(array(M, N), array(N))),
     (A[tuple[()]], array()),
     (A, array(1, 2)),
     (np.ndarray[tuple[N], F64], array(N)),

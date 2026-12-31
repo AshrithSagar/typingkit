@@ -45,6 +45,20 @@ T: Any = TypedTensor
 Matrix = T[tuple[Literal[2], Literal[3]], F32]
 
 
+def test_shared_dtype() -> None:
+    D = TypeVar("D", bound=np.generic)
+
+    @enforce_types
+    def same(a: T[tuple[N], np.dtype[D]], b: T[tuple[N], np.dtype[D]]) -> None: ...
+
+    for _ in range(20):
+        for name in ("float32", "bfloat16", "int64"):
+            x = torch.zeros(3, dtype=getattr(torch, name))
+            same(x, x)
+            with pytest.raises(DTypeError, match=f"expected {name}.* got float64"):
+                same(x, torch.zeros(3, dtype=torch.float64))
+
+
 def test_broadcasting() -> None:
     @enforce_types
     def add[*Batch](

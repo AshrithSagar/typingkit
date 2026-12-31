@@ -232,7 +232,34 @@ Floats(np.zeros(3, np.float32))  # Passes
 Floats(np.zeros(3, np.int64))  # Raises: DTypeError
 ```
 
-So does a TypeVar with a bound, as in `np.dtype[F]` with `F = TypeVar("F", bound=np.floating)`.
+### The same dtype
+
+In a function with [`enforce_types`](checking-functions.md), a TypeVar stands for one dtype in a call, as it does for a size:
+
+```python
+from typingkit.core import enforce_types
+
+F = TypeVar("F", bound=np.floating)
+
+@enforce_types
+def middle(
+    a: TypedNDArray[tuple[N], np.dtype[F]], b: TypedNDArray[tuple[N], np.dtype[F]]
+) -> TypedNDArray[tuple[N], np.dtype[F]]:
+    return TypedNDArray((a + b) / 2)
+
+single = np.ones(3, np.float32)
+
+middle(single, single)  # Passes, and the result has to be float32 too
+middle(single, np.ones(3))  # Raises: DTypeError, as F is float32 already
+```
+
+This finds a result that became `float64` by accident, which NumPy does without a word.
+If the dtypes may differ, use a TypeVar for each, or `np.dtype[np.floating]`.
+
+- The byte order isn't part of the dtype, nor is the length of a string.
+- It works the same for `npt.NDArray[F]`, and for the arrays of other libraries.
+- A TypeVar of a class is one dtype in each call too, but the instance doesn't keep it.
+- Type checkers accept different dtypes for `F`, as for them it can be several types at once.
 
 ## Computed dimensions
 

@@ -11,7 +11,7 @@ modules register a reader for their own types, such as ``typingkit.numpy`` for a
 import importlib
 import sys
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import fields
 from functools import lru_cache
 from typing import (
@@ -34,7 +34,7 @@ from typingkit.core._container import (
     checks_everything,
 )
 from typingkit.core._dimexpr import is_computed
-from typingkit.core._dims import Found, flat_dims, variables_in
+from typingkit.core._dims import DTypeOf, Found, flat_dims, variables_in
 from typingkit.core._matching import _LOOKED_INTO, check_is_type
 from typingkit.core._validators import LengthConstraint, SizeError
 from typingkit.core.dataclass import CheckedDataclass, _hints_of
@@ -49,6 +49,12 @@ from typingkit.core.generics import (
     unwrap_annotation,
 )
 
+type Scalars = tuple[Mapping[Any, Any], Callable[[Any], Any]]
+"""
+For the dtypes of arrays, what to bind a TypeVar to: those that are known, and a function
+that finds it out for others. That gives None if it can't.
+"""
+
 
 class QuickShape(NamedTuple):
     """What an array has to be, if that is all there is to it. See ``_quick``."""
@@ -62,6 +68,10 @@ class QuickShape(NamedTuple):
     """Whether all objects of a class are such an array."""
     shape_of: Callable[[Any], Any] | None = None
     """Gives the shape of one, if that isn't just its ``shape``."""
+    dtype_of: DTypeOf | None = None
+    """What the dtype is bound to, if the annotation has a TypeVar for it."""
+    scalars: Scalars = ({}, lambda _: None)
+    """What to bind that to."""
 
 
 class QuickContainer(NamedTuple):
@@ -113,6 +123,10 @@ class Parsed(ABC):
 
     def learn(self, value: Any) -> None:
         """Remember what ``quick_container`` needs of ``value``, which was accepted."""
+
+    def error_for(self, dim: Any) -> type[Exception]:
+        """What to raise if ``dim`` is bound to something else."""
+        return self.size_error
 
     @property
     @abstractmethod
