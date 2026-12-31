@@ -259,7 +259,23 @@ If the dtypes may differ, use a TypeVar for each, or `np.dtype[np.floating]`.
 - The byte order isn't part of the dtype, nor is the length of a string.
 - It works the same for `npt.NDArray[F]`, and for the arrays of other libraries.
 - A TypeVar of a class is one dtype in each call too, but the instance doesn't keep it.
-- Type checkers accept different dtypes for `F`, as for them it can be several types at once.
+
+Type checkers accept different dtypes for `F`, as for them it can be several types at once.
+To have Mypy, Pyright and others report those too, list the dtypes instead of giving a bound:
+
+```python
+Float = TypeVar("Float", np.float32, np.float64)  # One of these, and not a mix
+
+@enforce_types
+def total(
+    a: TypedNDArray[tuple[N], np.dtype[Float]], b: TypedNDArray[tuple[N], np.dtype[Float]]
+) -> None: ...
+
+total(single, np.ones(3))  # Raises: DTypeError, and type checkers report it
+```
+
+Then only the listed dtypes are allowed.
+Pyrefly doesn't report a mix yet.
 
 ## Computed dimensions
 
