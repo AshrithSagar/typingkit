@@ -3,7 +3,7 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
-## Unreleased
+## 0.6.6
 
 - **Breaking**: a TypeVar for a dtype, as in `np.dtype[F]`, has to be [the same dtype](https://ashrithsagar.github.io/typingkit/arrays/#the-same-dtype) in all arrays of a call, and in the result.
   Before, `float32` and `float64` were both accepted for one `F`.
