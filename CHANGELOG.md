@@ -9,6 +9,8 @@ Changes that may break code are marked with **Breaking**.
   Before, `float32` and `float64` were both accepted for one `F`.
 - **Breaking**: check [`Self`](https://ashrithsagar.github.io/typingkit/checking-functions/#self) in the annotations of methods, which accepted anything before.
 - **Breaking**: a [`Final` field](https://ashrithsagar.github.io/typingkit/containers/#when-fields-are-checked) of a `TypedDataclass` can only be set once, and the type in `Final[...]` is checked, which was ignored before.
+- **Breaking**: a [`Protocol`](https://ashrithsagar.github.io/typingkit/limitations/#checks-of-items-look-into-builtin-containers-only) without `@runtime_checkable` is checked by the builtin checker, which accepted anything for it.
+  A value needs all of its methods and attributes.
 
 ## 0.6.5
 

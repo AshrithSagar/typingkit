@@ -21,6 +21,7 @@ from typing_extensions import NoDefault, is_typeddict
 
 from typingkit._compat import is_union_origin
 from typingkit.core._matching import DEFAULT_MATCHER, is_instance
+from typingkit.core._protocols import is_protocol, what_is_missing
 from typingkit.core._values import split_rules
 from typingkit.core.generics import typevar_bound, unwrap_annotation
 from typingkit.core.sizes import get_size_bounds, is_size_range
@@ -173,6 +174,10 @@ def describe_mismatch(value: Any, expected_type: Any) -> str:
     origin = get_origin(unwrapped)
     if is_typeddict(origin or unwrapped):
         origin = dict
+    if is_protocol(origin or unwrapped):
+        missing = what_is_missing(value, origin or unwrapped)
+        if missing is not None:
+            return f"expected {str(expected)!r}, got {type(value).__name__!r}, which {missing}"
     # Show the value if its own type is right, so what is wrong is inside it. Also if that
     # may be, or if only some values are allowed.
     show = (

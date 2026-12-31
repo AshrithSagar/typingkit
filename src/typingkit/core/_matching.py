@@ -38,6 +38,7 @@ from typing import (
 from typing_extensions import NoExtraItems, ReadOnly, is_typeddict
 
 from typingkit._compat import is_union_origin, subscript_origin
+from typingkit.core._protocols import is_protocol, what_is_missing
 from typingkit.core._values import allows_none, follow, resolve, rules_of
 from typingkit.core.generics import (
     _ALIAS_TYPES,
@@ -90,7 +91,9 @@ _type_of: Callable[[Any], type] = cast(Any, type)
 
 
 def is_instance(value: Any, cls: Any) -> bool:
-    """Like ``isinstance``, but True for what that can't tell, such as most protocols."""
+    """Like ``isinstance``, but True for what that can't tell. For any protocol."""
+    if is_protocol(cls):
+        return what_is_missing(value, cls) is None
     try:
         return isinstance(value, cls)
     except TypeError:

@@ -74,7 +74,27 @@ Calling the method of the builtin class goes around the checks, as in `list.appe
 
 `SizedList[int, list[int]]` checks every item of each list.
 Iterators, and classes other than the builtin containers, are only checked to be of the right class.
-What can't be told at runtime is accepted, such as whether an object fits a `Protocol` without `@runtime_checkable`.
+What can't be told at runtime is accepted.
+
+For a `Protocol`, an object needs all of its methods and attributes, also without `@runtime_checkable`.
+Their types aren't compared, nor what the methods take:
+
+```python
+from typing import Protocol
+
+class HasArea(Protocol):
+    def area(self) -> float: ...
+
+class Named:
+    def area(self) -> str:
+        return "large"
+
+@enforce_types
+def paint(shape: HasArea) -> None: ...
+
+paint(Named())  # Passes, though its area is a str
+paint(3)  # Raises: AnnotationError, as an int has no method `area`
+```
 
 ### Types in quotes work in annotations only
 

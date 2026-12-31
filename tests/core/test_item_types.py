@@ -35,6 +35,7 @@ from typing import (
     TypedDict,
     runtime_checkable,
 )
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -42,6 +43,7 @@ import typing_extensions
 from typing_extensions import ReadOnly, TypeVar
 
 from typingkit.core import (
+    AnnotationError,
     ItemError,
     RuntimeOptions,
     SizedDeque,
@@ -111,6 +113,42 @@ class Movie(TypedDict):
 
 class Closer(Protocol):
     def close(self) -> None: ...
+
+
+class HasFlag:
+    close: bool = True
+
+
+class HasSize(Protocol):
+    size: int
+
+
+class Lazy:
+    @property
+    def size(self) -> int:
+        raise RuntimeError
+
+
+class Calls(Protocol):
+    def __call__(self, x: int) -> int: ...
+
+
+class Gives[X](Protocol):
+    def give(self) -> X: ...
+
+
+class Extends(Closer, Gives[int]):
+    def close(self) -> None: ...
+
+    def give(self) -> int:
+        return 1
+
+
+class Forwards:
+    def __getattr__(self, name: str) -> Any:
+        if name == "close":
+            return lambda: None
+        raise AttributeError(name)
 
 
 class Sequel(Movie, total=False):
@@ -282,7 +320,24 @@ def test_rules_agree_with_checking_one_by_one(
         ({"name": "a", "other": 1}, Movie, True),  # May be from a class that extends it
         ("a", LiteralString, True),
         (1, LiteralString, False),
-        (object(), Closer, True),  # Can't be checked
+        # Protocols, whether they are runtime_checkable or not
+        (object(), Closer, False),
+        (io.StringIO(), Closer, True),
+        (HasFlag(), Closer, False),  # Isn't a method there
+        (Extends(), Closer, True),
+        (Forwards(), Closer, True),
+        (Mock(), Closer, True),
+        (io.StringIO, Closer, True),  # A class has its methods too
+        (Named(), HasSize, False),
+        (Lazy(), HasSize, True),  # Doesn't run the property
+        (1, HasSize, False),
+        (abs, Calls, True),
+        (1, Calls, False),
+        (Extends(), Gives[int], True),
+        (Named(), Gives[int], False),
+        ([io.StringIO()], list[Closer], True),
+        ([io.StringIO(), 1], list[Closer], False),
+        (None, Closer | None, True),
         (int, type[int], True),
         (bool, type[int], True),
         (str, type[int], False),
@@ -556,3 +611,18 @@ def test_annotations_can_be_quoted() -> None:
 def test_not_checked_if_turned_off() -> None:
     with RuntimeOptions.scoped(validate=False):
         assert AnyList[int, "int"](["a"]) == ["a"]
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        (1, "expected 'Closer', got 'int', which has no method `close`"),
+        (HasFlag(), "got 'HasFlag', which has a `close` that isn't a method"),
+    ],
+)
+def test_message_says_what_a_protocol_needs(value: Any, message: str) -> None:
+    @enforce_types
+    def func(file: Closer) -> None: ...
+
+    with pytest.raises(AnnotationError, match=message):
+        func(value)
