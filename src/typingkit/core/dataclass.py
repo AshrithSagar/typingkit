@@ -13,7 +13,9 @@ from dataclasses import MISSING, fields, is_dataclass
 from functools import lru_cache
 from types import GenericAlias
 from typing import (
+    Annotated,
     Any,
+    Final,
     Literal,
     TypeVarTuple,
     Unpack,
@@ -24,6 +26,7 @@ from typing import (
     override,
 )
 
+from typingkit._compat import subscript_origin
 from typingkit.core._dims import (
     Broadcasting,
     CantBroadcast,
@@ -217,8 +220,34 @@ def _hints_of(
     for base in reversed(cls.__mro__):
         if is_dataclass(base):
             for name, hint in _own_hints(base, include_extras).items():
+                hint, _ = split_final(hint)
                 hints[name] = _substitute(hint, bindings.get(base, {}))
     return hints
+
+
+def split_final(hint: Any) -> tuple[Any, bool]:
+    """The type in ``Final[...]``, and whether it was one. ``Any`` if it doesn't say."""
+    if hint is Final:
+        return Any, True
+    origin = get_origin(hint)
+    if origin is Final:
+        return get_args(hint)[0], True
+    if origin is Annotated:
+        inside, is_final = split_final(hint.__origin__)
+        if is_final:
+            return subscript_origin(Annotated, (inside, *hint.__metadata__)), True
+    return hint, False
+
+
+@lru_cache(maxsize=256)
+def final_fields(cls: Any) -> frozenset[str]:
+    """The fields that can only be set once."""
+    found: dict[str, bool] = {}
+    for base in reversed(cls.__mro__):
+        if is_dataclass(base):
+            for name, hint in _own_hints(base, False).items():
+                found[name] = split_final(hint)[1]
+    return frozenset(field.name for field in fields(cls) if found[field.name])
 
 
 def _bindings_by_class(cls: Any, alias: Any) -> dict[Any, dict[Any, Any]]:

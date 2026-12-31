@@ -11,7 +11,7 @@ import inspect
 import sys
 from collections.abc import Callable, Iterable, Mapping
 from contextvars import ContextVar
-from dataclasses import MISSING, Field, fields, is_dataclass
+from dataclasses import MISSING, Field, FrozenInstanceError, fields, is_dataclass
 from functools import lru_cache, update_wrapper
 from types import GenericAlias
 from typing import (
@@ -56,6 +56,7 @@ from typingkit.core.dataclass import (
     _checked_fields,
     _hashed_or_not,
     _hints_of,
+    final_fields,
 )
 from typingkit.core.generics import (
     _runtime_typevar_ctx,
@@ -235,6 +236,8 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
             if alias is None
             else _hashed_or_not(_read_fields, type(self), alias)
         )
+        if name in read.finals:
+            self._check_final(name)
         quick = read.changes[name]
         if quick.accept is not None and quick.accept(value):
             return
@@ -252,6 +255,17 @@ class TypedDataclass(CheckedDataclass[Unpack[Ts]]):
                     call.check(value, checked, f"field `{name}`")
                     call.check_computed()
         quick.count()
+
+    def _check_final(self, name: str) -> None:
+        """Refuse to set a field again."""
+        options = self.__runtime_generic_options__()
+        if not (options.validate and getattr(options, "validate_mutation", True)):
+            return
+        is_slot = inspect.ismemberdescriptor(getattr(type(self), name, None))
+        if (_has_slot_value if is_slot else _has_value)(self, name):
+            raise FrozenInstanceError(
+                f"Can't set field `{name}` of {type(self).__name__} again, as it is Final"
+            )
 
     def _new_call(self) -> Call:
         call = Call(type(self).__name__, None, ("", ""))
@@ -319,6 +333,7 @@ class _Read(NamedTuple):
     quick: QuickFields
     changes: dict[str, QuickFields]
     """For a new value of each field."""
+    finals: frozenset[str]
 
 
 @lru_cache(maxsize=256)
@@ -375,7 +390,10 @@ def _read_fields(cls: Any, alias: Any = None) -> _Read:
         )
         for name, *_ in read
     }
-    return _Read(with_sizes, has_more_sizes, read, check, refusals, quick, changes)
+    finals = final_fields(cls)
+    return _Read(
+        with_sizes, has_more_sizes, read, check, refusals, quick, changes, finals
+    )
 
 
 def _write_nothing(*_: object) -> None:

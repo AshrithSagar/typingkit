@@ -21,7 +21,7 @@ from dataclasses import (
     replace,
 )
 from types import ModuleType
-from typing import Any, ClassVar, Literal, TypedDict
+from typing import Annotated, Any, ClassVar, Final, Literal, TypedDict
 
 import numpy as np
 import pytest
@@ -708,3 +708,76 @@ def test_arguments_are_not_kept_alive() -> None:
     del value
     gc.collect()
     assert ref() is None
+
+
+# ── Final ─────────────────────────────────────────────────────────────────────
+
+
+@dataclass
+class Fixed(TypedDataclass[T]):
+    size: Final[int]
+    items: Final[list[T]] = field(default_factory=list)  # type: ignore[misc]
+    total: Final[int] = field(init=False)
+    anything: Final = 3
+    noted: Annotated[Final[str], "a note"] = ""  # type: ignore[valid-type]
+    free: int = 0
+
+    def __post_init__(self) -> None:
+        self.total = 2  # type: ignore[misc]
+        super().__post_init__()
+
+
+@dataclass(slots=True)
+class FixedSlots(TypedDataclass):
+    size: Final[int]
+
+
+@pytest.mark.parametrize("make", [Fixed, Fixed[int], FixedSlots])
+def test_final_is_set_once(make: Any) -> None:
+    for _ in range(20):
+        fixed = make(1)
+        for name in (
+            fixed.__slots__ if make is FixedSlots else ("size", "items", "total")
+        ):
+            with pytest.raises(FrozenInstanceError, match=f"field `{name}`.* is Final"):
+                setattr(fixed, name, getattr(fixed, name))
+        assert fixed.size == 1
+
+
+def test_type_in_final_is_checked() -> None:
+    wrong: Any = "a"
+    for _ in range(20):
+        fixed = Fixed[int](1, [2], 5, "b")
+        fixed.free = 3
+        with pytest.raises(AnnotationError, match="field `free`"):
+            fixed.free = wrong
+        with pytest.raises(AnnotationError, match="field `size`"):
+            Fixed(wrong)
+        with pytest.raises(AnnotationError, match="field `items`"):
+            Fixed[int](1, ["a"])  # type: ignore[list-item]
+        with pytest.raises(AnnotationError, match="field `noted`"):
+            Fixed(1, noted=1)  # type: ignore[arg-type]
+
+
+def test_final_that_is_not_checked() -> None:
+    fixed = Fixed[int](1)
+    with RuntimeOptions.scoped(validate=False):
+        fixed.size = 2  # type: ignore[misc]
+    assert fixed.size == 2
+    copied = pickle.loads(pickle.dumps(copy.deepcopy(fixed)))
+    assert copied == replace(fixed) == fixed
+
+
+def test_final_array() -> None:
+    @dataclass
+    class Fit(TypedDataclass[N]):
+        x: Final[TypedNDArray[tuple[N]]]  # type: ignore[misc]
+        y: Final[TypedNDArray[tuple[N]]]  # type: ignore[misc]
+
+    x: Any = np.ones(2)
+    for _ in range(20):
+        fit: Any = Fit(x, x)
+        with pytest.raises(SizeError):
+            Fit(x, TypedNDArray(np.ones(3)))
+        with pytest.raises(FrozenInstanceError):
+            fit.x = x

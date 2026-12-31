@@ -185,6 +185,23 @@ Changes inside of a value, such as `config.layers.append("a")`, aren't seen.
 Make the field a `SizedList` for that.
 A `__post_init__` of your own has to call `super().__post_init__()`.
 
+A `Final` field can only be set once, while the others can still change:
+
+```python
+from typing import Final
+
+@dataclass
+class Run(TypedDataclass):
+    seed: Final[int]
+    steps: int = 0
+
+run = Run(1)
+run.steps = 10  # Passes
+run.seed = 2  # Raises: FrozenInstanceError
+```
+
+This is the error of a frozen dataclass, which is an `AttributeError`.
+
 ### Moving from `SizedDataclass`
 
 `SizedDataclass` was removed in 0.6.0.

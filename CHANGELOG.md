@@ -8,6 +8,7 @@ Changes that may break code are marked with **Breaking**.
 - **Breaking**: a TypeVar for a dtype, as in `np.dtype[F]`, has to be [the same dtype](https://ashrithsagar.github.io/typingkit/arrays/#the-same-dtype) in all arrays of a call, and in the result.
   Before, `float32` and `float64` were both accepted for one `F`.
 - **Breaking**: check [`Self`](https://ashrithsagar.github.io/typingkit/checking-functions/#self) in the annotations of methods, which accepted anything before.
+- **Breaking**: a [`Final` field](https://ashrithsagar.github.io/typingkit/containers/#when-fields-are-checked) of a `TypedDataclass` can only be set once, and the type in `Final[...]` is checked, which was ignored before.
 
 ## 0.6.5
 
