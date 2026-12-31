@@ -16,7 +16,7 @@ Changes that may break code are marked with **Breaking**.
 - **Breaking**: `enforce_types` compares the result of a function to that of [the `@overload`](https://ashrithsagar.github.io/typingkit/checking-functions/#overloads) that the arguments are for.
   Arguments that fit none are refused.
 - Add `typingkit.strategies`, which makes the arguments for a [test of a function](https://ashrithsagar.github.io/typingkit/testing/) from its types with Hypothesis, for which there is the extra `typingkit[hypothesis]`.
-- Functions with a `Literal` in their signature are checked about 3 times faster, and those with a `Protocol` or `Callable[...]` faster too.
+- Functions with a `Literal` in their signature are checked about 3 times faster, and those with a `Protocol` about 1.6 times.
 - Fix a `TypeError` on the first call of a function that has an annotation in quotes, if `torch.compile` had made the code around it.
 
 ## 0.6.5
