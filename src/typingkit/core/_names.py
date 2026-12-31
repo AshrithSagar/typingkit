@@ -53,8 +53,9 @@ class NamesAround:
         self._func: Any = func
         self._found: dict[str, Any] = {}
         self._missing: set[str] = set()
-        # Those around the function: their code, and the id of the frame
-        self._frames: set[tuple[CodeType, int]] = set()
+        # The code of the frames around the function, by the id of the frame. Not a set, as
+        # code that torch.compile has made can't be hashed
+        self._frames: dict[int, CodeType] = {}
         # Functions of a module only have the names in there
         if not isinstance(func, FunctionType) or "." not in func.__qualname__:
             return
@@ -65,7 +66,7 @@ class NamesAround:
 
     def _look_in_frames(self, code: CodeType, frame: FrameType | None) -> None:
         for around in _frames_around(code, frame):
-            self._frames.add((around.f_code, id(around)))
+            self._frames[id(around)] = around.f_code
             self._look_in(around.f_locals)
 
     def _look_in(self, names: Mapping[str, Any]) -> None:
@@ -93,7 +94,7 @@ class NamesAround:
             # for longer would keep all of them alive
             frame = currentframe()
             while frame is not None:
-                if (frame.f_code, id(frame)) in self._frames:
+                if self._frames.get(id(frame)) is frame.f_code:
                     self._look_in(frame.f_locals)
                 frame = frame.f_back
         return self._found.copy()
@@ -121,7 +122,7 @@ class NamesAroundClass(NamesAround):
     def __init__(self, cls: type) -> None:  # pyright: ignore[reportMissingSuperCall]
         self._func: Any = None
         self._found: dict[str, Any] = {}
-        self._frames: set[tuple[CodeType, int]] = set()
+        self._frames: dict[int, CodeType] = {}
         # The names of its module, which may not be in sys.modules, as with exec
         self.module: dict[str, Any] | None = None
         self._missing: set[str] = _names_in(_strings_of_class(cls))

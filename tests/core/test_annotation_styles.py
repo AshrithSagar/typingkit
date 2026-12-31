@@ -381,3 +381,22 @@ def test_only_looks_around_the_function_itself() -> None:
 
     with pytest.raises(NameError, match="Good"):
         decorate(int)(1)
+
+
+def test_code_around_that_can_not_be_hashed() -> None:
+    # As that from torch.compile
+    def outer() -> None:
+        @enforce_types
+        def func(x: "Later") -> None: ...
+
+        def call() -> None:
+            func(Later())
+
+        code = call.__code__
+        call.__code__ = code.replace(co_consts=(*code.co_consts, {}))
+
+        class Later: ...
+
+        call()
+
+    outer()
