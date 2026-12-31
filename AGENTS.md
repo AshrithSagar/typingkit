@@ -77,6 +77,7 @@ uv run --with torch --with jax basedpyright --warnings src tests/other_libraries
 | `src/typingkit/core/_instances.py`         | The sizes that an instance keeps between calls of its methods                             |
 | `src/typingkit/core/_plain.py`             | Replaces typingkit's own types in an annotation, for the checker                          |
 | `src/typingkit/core/_names.py`             | Finds the names around a function or class, for annotations that are strings              |
+| `src/typingkit/core/_overloads.py`         | Finds the `@overload` that a call is for, and compares the result to it                   |
 | `src/typingkit/core/_self.py`              | What `Self` is in a method, which is read once for each class                             |
 | `src/typingkit/core/_matching.py`          | The builtin checker: whether a value fits a type                                          |
 | `src/typingkit/core/_callables.py`         | Whether a function fits a `Callable[[int], str]`                                          |

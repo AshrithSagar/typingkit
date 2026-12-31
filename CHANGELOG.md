@@ -13,6 +13,8 @@ Changes that may break code are marked with **Breaking**.
   A value needs all of its methods and attributes.
 - **Breaking**: the builtin checker compares a function that is given for a [`Callable[[int], str]`](https://ashrithsagar.github.io/typingkit/checking-functions/#functions-as-arguments) to that: how many arguments it takes, and the types in its annotations.
   Before, any function was accepted.
+- **Breaking**: `enforce_types` compares the result of a function to that of [the `@overload`](https://ashrithsagar.github.io/typingkit/checking-functions/#overloads) that the arguments are for.
+  Arguments that fit none are refused.
 - Functions with a `Literal` in their signature are checked about 3 times faster, and those with a `Protocol` or `Callable[...]` faster too.
 - Fix a `TypeError` on the first call of a function that has an annotation in quotes, if `torch.compile` had made the code around it.
 

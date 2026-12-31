@@ -83,9 +83,13 @@ def test_examples(name: str) -> None:
     assert examples
 
     namespace: dict[str, Any] = {}
+    line = 0
     for source, raises in examples:
+        # Each on lines of its own, as Python tells overloads apart by those
+        code = "\n" * line + source
+        line += source.count("\n") + 1
         try:
-            exec(source, namespace)
+            exec(code, namespace)
         except Exception as error:
             if not raises:
                 pytest.fail(f"Example raised {error!r}:\n\n{source}")

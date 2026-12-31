@@ -181,6 +181,35 @@ For a `@classmethod`, that is the class it is called on.
 Other parameters may be of any class that extends the one with the method, `Shape` here.
 If there is such a parameter, that goes for the result too, as the method may return it.
 
+### Overloads
+
+If a function has overloads, the result has to be what the one that was called says:
+
+```python
+from typing import overload
+
+@overload
+def double(x: int) -> int: ...
+@overload
+def double(x: str) -> str: ...
+@enforce_types
+def double(x: int | str) -> int | str:
+    return str(x) * 2  # Wrong for an int
+
+double("a")  # Passes
+double(1)  # Raises: AnnotationError, as that overload returns an int
+```
+
+Type checkers believe what the overloads say, and hardly look at whether the function follows them.
+
+- Only decorate the implementation, below the overloads.
+- As for type checkers, the first overload that the arguments fit counts, and it is an error if they fit none.
+  That goes for the sizes of arrays too, so there can be one for each number of dimensions.
+- If an argument doesn't say enough, such as an empty list or a `lambda`, the result may be that of any overload that fits.
+- What a generator yields is compared to the implementation only.
+- This takes several microseconds more in each call.
+- With `checker=None`, overloads are ignored.
+
 ### Functions as arguments
 
 A function that is given for a `Callable[...]` has to take that many arguments, by position.

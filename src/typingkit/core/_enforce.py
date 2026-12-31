@@ -47,6 +47,7 @@ from typingkit.core._binding import (
 from typingkit.core._instances import keys_of_class
 from typingkit.core._names import NamesAround
 from typingkit.core._options import RuntimeOptions
+from typingkit.core._overloads import Fitting, Overloads, find_overloads
 from typingkit.core._plain import (
     Scope,
     by_name,
@@ -115,6 +116,7 @@ class Function:
         "result_type",
         "scope",
         "uses_self",
+        "overloads",
     )
 
     def __init__(
@@ -130,6 +132,7 @@ class Function:
         # Whether there is a Self in the annotations. Then this is only for methods of the
         # class of ``owner``, the first argument
         self.uses_self: bool = False
+        self.overloads: Overloads | None = None
         # Given the error of an annotation that can't be read. Else that is raised
         self.report: Callable[[Exception], None] | None = report
         # The parameters whose annotations can't be read
@@ -497,13 +500,15 @@ def _with_checks(
     func: Callable[P, R],
     read: Callable[[tuple[Any, ...]], Function],
     is_for_one_class: bool = False,
+    has_overloads: bool = True,
 ) -> Callable[P, R]:
     """
     Wrap ``func``, so that calls are checked by what ``read`` gives for the arguments of
     the first one. Nothing is checked while ``RuntimeOptions`` has ``validate=False``.
 
     What uses ``Self`` is read for each class, unless ``is_for_one_class`` says that the
-    first argument always has the same one.
+    first argument always has the same one. ``has_overloads`` is false if something else
+    looks at those.
     """
     checks: Function | None = None
     by_class: dict[type, Function] = {}
@@ -530,6 +535,14 @@ def _with_checks(
             call.running = Running(checks, owner, call.method_context, call.numbers)
         return call, checks
 
+    def choose(
+        found: Function, args: tuple[Any, ...], kwargs: dict[str, Any]
+    ) -> list[Fitting]:
+        """The overloads that a call may be for."""
+        if found.overloads is None or not has_overloads:
+            return []
+        return found.overloads.choose(args, kwargs)
+
     if inspect.iscoroutinefunction(func):
         # Its body runs, and returns, only when awaited. So check it all then.
         @wraps(func)
@@ -537,10 +550,14 @@ def _with_checks(
             if RuntimeOptions.is_turned_off():
                 return await func(*args, **kwargs)
             call, checks = start(args, kwargs)
+            # Others say what the call returns, rather than what is awaited
+            fitting = [f for f in choose(checks, args, kwargs) if f.is_async]
             with call:
                 result = await func(*args, **kwargs)
             if checks.result is not None:
                 call.run(checks.check_result, call, result, checks.result)
+            if checks.overloads is not None:
+                checks.overloads.check_result(fitting, result)
             return result
 
         return cast(Callable[P, R], async_wrapper)
@@ -553,6 +570,7 @@ def _with_checks(
             if RuntimeOptions.is_turned_off():
                 return func(*args, **kwargs)
             call, checks = start(args, kwargs)
+            choose(checks, args, kwargs)
             if call.running is None:
                 owner = args[0] if checks.is_method and args else None
                 call.running = Running(checks, owner, call.method_context, call.numbers)
@@ -589,6 +607,8 @@ def _with_checks(
         result = slowly(*args, **kwargs)
         if checks is not None and checks.uses_self and not is_for_one_class:
             quick = _for_each_class(func, read)
+        elif checks is not None and checks.overloads is not None and has_overloads:
+            quick = _with_overloads(func, read, checks.overloads)
         elif calls <= _quick.CALLS_BEFORE and checks is not None:
             calls += 1
             if calls == _quick.CALLS_BEFORE:
@@ -602,6 +622,7 @@ def _with_checks(
             checks is not None
             and checks.is_simple
             and (is_for_one_class or not checks.uses_self)
+            and not (has_overloads and checks.overloads is not None)
             # The function may make arrays, to which sizes around it must not apply, but
             # those of the instance do
             and not method_sizes.get()
@@ -617,10 +638,13 @@ def _with_checks(
             checks.check_simple_result(result)
             return result
         call, known_checks = start(args, kwargs)
+        fitting = choose(known_checks, args, kwargs)
         with call:
             result = func(*args, **kwargs)
         if known_checks.result is not None:
             call.run(known_checks.check_result, call, result, known_checks.result)
+        if fitting and known_checks.overloads is not None:
+            known_checks.overloads.check_result(fitting, result)
         return result
 
     return wrapper
@@ -659,6 +683,45 @@ def _for_each_class(
         return _for_class(by_class, _class_of(args), make)(*args, **kwargs)
 
     return call
+
+
+def _with_overloads(
+    func: Callable[P, R],
+    read: Callable[[tuple[Any, ...]], Function],
+    overloads: Overloads,
+) -> Callable[P, R]:
+    """``func`` with checks of its own, and those of its overloads around them."""
+    checked = _with_checks(func, read, is_for_one_class=True, has_overloads=False)
+
+    def call(*args: P.args, **kwargs: P.kwargs) -> R:
+        if RuntimeOptions.is_turned_off():
+            return func(*args, **kwargs)
+        fitting = overloads.choose(args, kwargs)
+        result = checked(*args, **kwargs)
+        overloads.check_result(fitting, result)
+        return result
+
+    return call
+
+
+type _WithNames = tuple[Any, NamesAround]
+"""A function, and the names around it."""
+
+
+def _read_with_overloads(
+    func: _WithNames,
+    overloads: list[_WithNames],
+    make: Callable[[Any, NamesAround], Function],
+) -> Function:
+    """Read the annotations of ``func`` and its ``overloads``, each with ``make``."""
+    function = make(*func)
+    if not overloads or function.check is None:
+        return function  # Which one a call is for depends on types that aren't checked
+    found = [make(*overload) for overload in overloads]
+    if not any(overload.unread for overload in found):
+        function.overloads = Overloads(function, found)
+        function.uses_self |= any(overload.uses_self for overload in found)
+    return function
 
 
 class _Decorator(Protocol):
@@ -727,11 +790,16 @@ def enforce_types(
         if original is not None and hooked.__wrapped__ is original:
             # What this says counts, rather than the import hook
             func = hooked.__wrapped__
+        # Now, as they may be from a function that only runs for now
+        overloads = [(found, NamesAround(found)) for found in find_overloads(func)]
         names = NamesAround(defined_function(func))
 
         def read(args: tuple[Any, ...]) -> Function:
-            owner = args[0] if args else UNSET
-            return Function(func, checker, rules, names.get(args), owner=owner)
+            def make(func: Any, names: NamesAround) -> Function:
+                owner = args[0] if args else UNSET
+                return Function(func, checker, rules, names.get(args), owner=owner)
+
+            return _read_with_overloads((func, names), overloads, make)
 
         return _with_checks(func, read)
 
@@ -753,6 +821,7 @@ def checked_if_readable(
     ``enforce_types`` for the import hook: annotations that can't be read are left out.
     There is a warning about the first one in each module, as there may be many.
     """
+    overloads = [(found, NamesAround(found)) for found in find_overloads(func)]
     names = NamesAround(func)
 
     def report(error: Exception) -> None:
@@ -772,9 +841,12 @@ def checked_if_readable(
         )
 
     def read(args: tuple[Any, ...]) -> Function:
-        try:
+        def make(func: Any, names: NamesAround) -> Function:
             owner = args[0] if args else UNSET
             return Function(func, checker, rules, names.get(args), report, owner=owner)
+
+        try:
+            return _read_with_overloads((func, names), overloads, make)
         except ConfigError:
             raise
         except Exception as error:

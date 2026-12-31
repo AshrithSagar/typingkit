@@ -166,6 +166,7 @@ def _builtin(rules: Rules) -> Backend:
             raise _Refusal(describe_mismatch(value, expected))
 
     cast(Any, check).fits_by_type = matcher.fits_by_type
+    cast(Any, check).fits = matcher.fits
     return Backend(check, (_Refusal,))
 
 

@@ -186,6 +186,8 @@ It checks what a function is given and returns, but not:
   So `shape: tuple[*Batch, N]` takes any numbers.
 - Whether an `int` is the size in `Add[N, Literal[1]]` or `AtMost[Literal[3]]`.
   A parameter with such an annotation takes any `int`.
+- Overloads with another decorator, such as `@deprecated`, apart from `@classmethod` and `@staticmethod`.
+  Python may forget some of those.
 - `P.args` and `P.kwargs`.
 - `Self` in the field of a dataclass, or in `check_type`.
   In the annotations of a [method](checking-functions.md#self), it is checked.
