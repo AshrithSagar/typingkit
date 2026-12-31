@@ -13,7 +13,7 @@ from collections import UserDict, deque
 from collections.abc import Callable, Sequence
 from dataclasses import MISSING, field, make_dataclass
 from random import Random
-from typing import Annotated, Any, Generic, Literal, TypeVarTuple, Unpack
+from typing import Annotated, Any, Generic, Literal, Protocol, TypeVarTuple, Unpack
 
 import numpy as np
 import pytest
@@ -61,6 +61,10 @@ type Make = Callable[[Random, dict[Any, Any]], Any]
 
 
 class Special(TypedNDArray[Any]): ...
+
+
+class HasShape(Protocol):
+    shape: tuple[int, ...]
 
 
 def array(*dims: Any) -> Make:
@@ -248,6 +252,12 @@ KINDS: list[tuple[Any, Make]] = [
     (float, one_of(1.0, 1.0, 2, np.float64(1))),
     (str | None, one_of("a", "b")),
     (list[int], one_of([1], [1, 2], [], ["a"])),
+    (Literal["a", "b"], one_of("a", "a", "b", "c", 1)),
+    (Literal[1] | str | None, one_of(1, 1, True, "a", 2, None)),
+    (Callable[[int], str], one_of(str, lambda x: x, lambda: 1, len, 1)),
+    (Callable[[int], str] | None, one_of(None, lambda x: x, lambda: 1)),
+    (HasShape, one_of(np.ones(1), np.ones(1), 1, None)),
+    (HasShape | int, one_of(np.ones(1), 1, True, "a")),
     (Any, one_of(1, None)),
     (
         Annotated[float, Gt(0)],

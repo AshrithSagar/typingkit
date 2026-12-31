@@ -44,7 +44,13 @@ from typingkit.core._dims import (
     is_variadic,
 )
 from typingkit.core._instances import known_sizes
-from typingkit.core._matching import _MAPPING_TYPES, DEFAULT_MATCHER, has_rules
+from typingkit.core._matching import (
+    _MAPPING_TYPES,
+    DEFAULT_MATCHER,
+    Matcher,
+    depends_on_value,
+    has_rules,
+)
 from typingkit.core._parsed import QuickContainer, QuickShape
 from typingkit.core._running import Running, running
 from typingkit.core._sizes import class_sizes, method_sizes, only_size
@@ -488,6 +494,11 @@ class _Code:
         condition = f"type({name}) not in {self.given(known.types)}"
         if known.origin is not None:
             condition += f" and {name} not in {self.given(known)}"
+        elif depends_on_value(known.expected):
+            matcher = getattr(self.fits, "__self__", None)
+            if isinstance(matcher, Matcher):  # Else it is checked each time
+                fits, expected = self.given(matcher.fits), self.given(known.expected)
+                condition += f" and not {fits}({name}, {expected})"
         self.add(indent, f"if {condition}: {refuse}")
 
     def _check_shape(

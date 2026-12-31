@@ -327,6 +327,18 @@ def _finds_rules(tp: Any, seen: list[Any]) -> bool:
     return any(_finds_rules(arg, seen) for arg in types)
 
 
+def depends_on_value(tp: Any) -> bool:
+    """
+    Whether the type of a value never says that it fits ``tp``, or some type in that if it
+    is a union: a ``Literal``, a protocol, or a ``Callable[...]``.
+    """
+    tp = resolve(tp)
+    origin = get_origin(tp)
+    if is_union_origin(origin):
+        return any(map(depends_on_value, get_args(tp)))
+    return origin is Literal or origin is _CALLABLE or is_protocol(origin or tp)
+
+
 # ── Matcher ───────────────────────────────────────────────────────────────────
 
 

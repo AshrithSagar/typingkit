@@ -82,7 +82,14 @@ class Known:
     Looking types up is much faster than checking, and still goes over every item.
     """
 
-    __slots__: tuple[str, ...] = ("types", "origin", "items", "values", "ruled")
+    __slots__: tuple[str, ...] = (
+        "expected",
+        "types",
+        "origin",
+        "items",
+        "values",
+        "ruled",
+    )
 
     def __init__(self, expected: Any) -> None:
         from typingkit.core._values import split_rules
@@ -92,6 +99,7 @@ class Known:
         self.ruled: Any = split_rules(expected)
         if self.ruled is not None:
             expected = self.ruled.plain
+        self.expected: Any = expected
         origin, args = get_origin(expected), get_args(expected)
         # The class of the container, and what is known of its items, or keys and values
         self.origin: Any = None
