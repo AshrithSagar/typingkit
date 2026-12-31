@@ -46,6 +46,7 @@ Each part that needs another library has an extra, which installs a version that
 | `typingkit[tensorflow]`      | `typingkit.tensorflow`: `TypedTensor`                                                      |
 | `typingkit[mlx]`             | `typingkit.mlx`: `TypedArray`                                                              |
 | `typingkit[annotated-types]` | `typingkit.values`: `Positive`, `Probability` and others                                   |
+| `typingkit[hypothesis]`      | `typingkit.strategies`: random values from types, for tests                                |
 | `typingkit[beartype]`        | `enforce_types(checker="beartype")`                                                        |
 | `typingkit[typeguard]`       | `enforce_types(checker="typeguard")`                                                       |
 | `typingkit`                  | `typingkit.core`: `SizedList` and other containers, `enforce_types`, and your own generics |
@@ -129,6 +130,21 @@ install_import_hook("my_package")  # Before it is imported
 ```
 
 Or only while its tests run, with `pytest --typingkit-packages=my_package`.
+
+### Tests
+
+Types can make up the arguments for a test too, with sizes that go together:
+
+```python
+from hypothesis import given
+from typingkit.strategies import arguments
+
+@given(arguments(multiply))
+def test_multiply(arguments):
+    multiply(**arguments)  # Any matrix, and a vector that it can be multiplied with
+```
+
+See [testing](https://ashrithsagar.github.io/typingkit/testing/).
 
 ### Speed
 

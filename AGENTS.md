@@ -95,6 +95,7 @@ uv run --with torch --with jax basedpyright --warnings src tests/other_libraries
 | `src/typingkit/checkers/`                  | The checkers that can check values, and the rules they follow                             |
 | `src/typingkit/checkers/_import_hook.py`   | `install_import_hook`: adds decorators to the code of a module                            |
 | `src/typingkit/core/_hooked.py`            | Those decorators, which have to work for code that wasn't written for typingkit           |
+| `src/typingkit/strategies.py`              | Random values from types, with Hypothesis. `numpy/_typed/_made.py` makes the arrays       |
 | `src/typingkit/_pytest_plugin.py`          | The same for pytest. Loaded in every run of it, so must import nothing                    |
 | `src/typingkit/_notebook.py`               | The same for notebooks                                                                    |
 | `src/typingkit/_environment.py`            | `TYPINGKIT_DISABLE`                                                                       |
@@ -139,7 +140,7 @@ To add a check, override that method, not `__runtime_generic_post_init__`.
 - Arrays behave like NumPy arrays, and containers like the builtins they extend.
   A check may refuse a value when it is made, or a change to a container.
   Everything else has to give the same result as without typingkit, which `tests/arrays/test_numpy_compat.py` checks for arrays.
-- Export public names in `__all__` of `typingkit.core`, `typingkit.checkers`, `typingkit.values` or `typingkit.numpy`.
+- Export public names in `__all__` of `typingkit.core`, `typingkit.checkers`, `typingkit.values`, `typingkit.strategies` or `typingkit.numpy`.
   Everything else is private.
   Add them to `docs/reference/` too, which shows their docstrings as Markdown.
 - Checks must respect `RuntimeOptions`, including `scoped()`.

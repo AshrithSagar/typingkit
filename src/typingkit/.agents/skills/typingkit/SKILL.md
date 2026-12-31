@@ -194,6 +194,11 @@ Config("a")  # Raises: AnnotationError
   Those read the whole array in each call.
 - A generator is checked while it runs.
   A `TypeVar` is one size in all items of `Iterator[...]`, so write `int` for one that differs.
+- A function that is given for `Callable[[int], str]` has to take that many arguments, and its annotations have to fit.
+- Put `@enforce_types` on the implementation of a function with `@overload`, not on the overloads.
+  The result then has to be what the overload that was called says.
+- To test a function with random arguments that fit its types, use `@given(arguments(func))` from `typingkit.strategies`, which needs `typingkit[hypothesis]`.
+  Write `AllFinite[...]` if it isn't for `NaN` and infinity.
 - To see which sizes are known in a function, print `current_sizes()` from `typingkit.core`.
 - Checks cost time.
   In a hot loop, use plain arrays, or `with RuntimeOptions.scoped(validate=False):`.

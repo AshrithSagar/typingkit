@@ -38,7 +38,7 @@ def _examples(markdown: str) -> Iterator[tuple[str, bool]]:
 
 @pytest.mark.parametrize(
     "module",
-    "checkers core numpy torch jax tensorflow mlx arrays".split(),
+    "checkers core strategies numpy torch jax tensorflow mlx arrays".split(),
 )
 def test_reference_has_every_public_name(module: str) -> None:
     source = ROOT / "src/typingkit" / module

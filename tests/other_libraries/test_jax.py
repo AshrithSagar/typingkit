@@ -124,6 +124,22 @@ def test_shape_and_dtype() -> None:
         Matrix(np.zeros((2, 3), np.float32))
 
 
+def test_strategies() -> None:
+    from hypothesis import given, settings
+
+    from typingkit.strategies import arguments
+
+    @enforce_types
+    def func(a: A[tuple[M, N]], b: A[tuple[N], F32]) -> None: ...  # type: ignore[valid-type]
+
+    @settings(max_examples=30, deadline=None)
+    @given(arguments(func))
+    def check(arguments: Any) -> None:
+        func(**arguments)
+
+    check()
+
+
 def test_shared_dtype() -> None:
     D = TypeVar("D", bound=np.generic)
 

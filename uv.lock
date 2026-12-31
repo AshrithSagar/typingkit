@@ -2305,6 +2305,9 @@ beartype = [
 debug = [
     { name = "rich" },
 ]
+hypothesis = [
+    { name = "hypothesis" },
+]
 jax = [
     { name = "jax" },
     { name = "numpy" },
@@ -2363,6 +2366,7 @@ typecheck = [
 requires-dist = [
     { name = "annotated-types", marker = "extra == 'annotated-types'", specifier = ">=0.7" },
     { name = "beartype", marker = "extra == 'beartype'", specifier = ">=0.23.1" },
+    { name = "hypothesis", marker = "extra == 'hypothesis'", specifier = ">=6.100" },
     { name = "jax", marker = "extra == 'jax'", specifier = ">=0.5" },
     { name = "mlx", marker = "extra == 'mlx'", specifier = ">=0.28" },
     { name = "numpy", marker = "extra == 'jax'", specifier = ">=2.2" },
@@ -2376,7 +2380,7 @@ requires-dist = [
     { name = "typeguard", marker = "extra == 'typeguard'", specifier = ">=4.4" },
     { name = "typing-extensions", specifier = ">=4.13" },
 ]
-provides-extras = ["numpy", "torch", "jax", "tensorflow", "mlx", "debug", "beartype", "typeguard", "annotated-types"]
+provides-extras = ["numpy", "torch", "jax", "tensorflow", "mlx", "debug", "beartype", "typeguard", "annotated-types", "hypothesis"]
 
 [package.metadata.requires-dev]
 dev = [

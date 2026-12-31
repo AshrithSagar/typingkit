@@ -59,6 +59,27 @@ def test_shared_dtype() -> None:
                 same(x, torch.zeros(3, dtype=torch.float64))
 
 
+def test_strategies() -> None:
+    from hypothesis import given, settings
+
+    from typingkit.strategies import arguments
+
+    D = TypeVar("D", bound=np.floating)
+
+    @enforce_types
+    def func(
+        a: T[tuple[M, N], np.dtype[D]], b: T[tuple[N], np.dtype[D]]
+    ) -> T[tuple[M], np.dtype[D]]:
+        return a @ b
+
+    @settings(max_examples=30, deadline=None)
+    @given(arguments(func))
+    def check(arguments: Any) -> None:
+        func(**arguments)
+
+    check()
+
+
 def test_broadcasting() -> None:
     @enforce_types
     def add[*Batch](
