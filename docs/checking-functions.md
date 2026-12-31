@@ -181,6 +181,38 @@ For a `@classmethod`, that is the class it is called on.
 Other parameters may be of any class that extends the one with the method, `Shape` here.
 If there is such a parameter, that goes for the result too, as the method may return it.
 
+### Functions as arguments
+
+A function that is given for a `Callable[...]` has to take that many arguments, by position.
+If it has annotations, their types have to fit too:
+
+```python
+from collections.abc import Callable
+
+@enforce_types
+def label(name: Callable[[int], str]) -> str:
+    return name(3)
+
+def spell(x: int) -> str:
+    return "abc"[:x]
+
+def count(x: int) -> int:
+    return x
+
+label(spell)  # Passes
+label(lambda x: "a")  # Passes, as it doesn't say what it returns
+label(lambda: "a")  # Raises: AnnotationError, as it takes no arguments
+label(count)  # Raises: AnnotationError, as it returns an int
+```
+
+- Only the builtin checker does this.
+  It never calls the function to find out, so a `lambda` that returns something else passes.
+- Of types such as `list[int]`, only the `list` is compared.
+  The sizes of arrays aren't.
+- A `Callable[..., None]` may return anything, as nobody looks at that.
+  An `async` function is refused there, as nobody would await it.
+- What can't be told is accepted, such as for a function that has no signature.
+
 ### Which values
 
 A type can also say which values are allowed, as in `rate: Positive` or `Annotated[int, Gt(0)]`.

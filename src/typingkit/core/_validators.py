@@ -5,7 +5,7 @@ Runtime validators
 # src/typingkit/core/_validators.py
 
 import reprlib
-from collections.abc import Collection, Sized
+from collections.abc import Callable, Collection, Sized
 from functools import lru_cache
 from types import NoneType
 from typing import (
@@ -20,6 +20,7 @@ from typing import (
 from typing_extensions import NoDefault, is_typeddict
 
 from typingkit._compat import is_union_origin
+from typingkit.core._callables import what_is_wrong
 from typingkit.core._matching import DEFAULT_MATCHER, is_instance
 from typingkit.core._protocols import is_protocol, what_is_missing
 from typingkit.core._values import split_rules
@@ -178,6 +179,11 @@ def describe_mismatch(value: Any, expected_type: Any) -> str:
         missing = what_is_missing(value, origin or unwrapped)
         if missing is not None:
             return f"expected {str(expected)!r}, got {type(value).__name__!r}, which {missing}"
+    if origin is Callable and callable(value):
+        wrong = what_is_wrong(value, unwrapped)
+        if wrong is not None:
+            name = getattr(value, "__name__", None) or type(value).__name__
+            return f"expected {str(expected)!r}, got {name!r}, which {wrong}"
     # Show the value if its own type is right, so what is wrong is inside it. Also if that
     # may be, or if only some values are allowed.
     show = (

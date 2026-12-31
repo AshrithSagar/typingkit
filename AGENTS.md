@@ -79,6 +79,7 @@ uv run --with torch --with jax basedpyright --warnings src tests/other_libraries
 | `src/typingkit/core/_names.py`             | Finds the names around a function or class, for annotations that are strings              |
 | `src/typingkit/core/_self.py`              | What `Self` is in a method, which is read once for each class                             |
 | `src/typingkit/core/_matching.py`          | The builtin checker: whether a value fits a type                                          |
+| `src/typingkit/core/_callables.py`         | Whether a function fits a `Callable[[int], str]`                                          |
 | `src/typingkit/core/_protocols.py`         | Whether a value has what a `Protocol` needs                                               |
 | `src/typingkit/core/_values.py`            | The rules of `annotated-types`, such as `Gt(0)`, read without importing it                |
 | `src/typingkit/core/_array_values.py`      | The rules about every number in an array, for all libraries                               |

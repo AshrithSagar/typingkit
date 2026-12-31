@@ -174,8 +174,8 @@ def test_plain_annotation_keeps_the_object(annotation: Any) -> None:
         (Text, str),
         (Later, list[Any] | Defined),
         (list[T], list[Any]),  # type: ignore[valid-type]
-        (Callable[[V[N]], T], Callable[[ARRAY], Any]),
-        (Callable[P, V[N]], Callable[P, ARRAY]),
+        (Callable[[V[N]], T], Callable[[np.ndarray], Any]),
+        (Callable[P, V[N]], Callable[P, np.ndarray]),
         (type[SizedList], type[list]),
         (Self, Any),
         (cast(Any, P).args, Any),

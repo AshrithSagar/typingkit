@@ -11,6 +11,8 @@ Changes that may break code are marked with **Breaking**.
 - **Breaking**: a [`Final` field](https://ashrithsagar.github.io/typingkit/containers/#when-fields-are-checked) of a `TypedDataclass` can only be set once, and the type in `Final[...]` is checked, which was ignored before.
 - **Breaking**: a [`Protocol`](https://ashrithsagar.github.io/typingkit/limitations/#checks-of-items-look-into-builtin-containers-only) without `@runtime_checkable` is checked by the builtin checker, which accepted anything for it.
   A value needs all of its methods and attributes.
+- **Breaking**: the builtin checker compares a function that is given for a [`Callable[[int], str]`](https://ashrithsagar.github.io/typingkit/checking-functions/#functions-as-arguments) to that: how many arguments it takes, and the types in its annotations.
+  Before, any function was accepted.
 
 ## 0.6.5
 

@@ -9,7 +9,7 @@ What a checker gets for annotations with typingkit's own types, which it doesn't
 
 import sys
 from collections import deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import (
@@ -18,6 +18,7 @@ from typing import (
     ForwardRef,
     Literal,
     NewType,
+    ParamSpec,
     ParamSpecArgs,
     ParamSpecKwargs,
     Self,
@@ -32,6 +33,7 @@ from typing import (
 import typing_extensions
 from typing_extensions import TypeVar
 
+import typingkit.core._callables as _callables
 from typingkit._compat import is_union_origin, subscript_origin
 from typingkit.core._dimexpr import DimExpr
 from typingkit.core._parsed import (
@@ -123,6 +125,17 @@ class PlainTypes:
         self._met: list[Any] | None = None
         # The results, by the alias and what they depend on
         self._replaced: dict[Any, Any] = {}
+        # Whether this is in the type arguments of a Callable. A TypeVar can be anything
+        # there, as only the function that is given may limit it
+        self._in_callable: bool = False
+
+    def replace_in_callable(self, tp: Any) -> Any:
+        """``replace`` for what a function takes or returns that is given to another."""
+        before, self._in_callable = self._in_callable, True
+        try:
+            return self.replace(tp)
+        finally:
+            self._in_callable = before
 
     def replace(self, tp: Any, is_single: bool = False) -> Any:
         """
@@ -181,12 +194,15 @@ class PlainTypes:
         self._parse(tp)
         for arg in get_args(tp):
             self.replace(arg)  # Only for the sizes in it
-        if issubclass(cls, RuntimeGeneric):
-            return cls.__runtime_generic_plain_type__()
-        return cls
+        if not issubclass(cls, RuntimeGeneric):
+            return cls
+        plain = cls.__runtime_generic_plain_type__()
+        if self._in_callable and is_union_origin(get_origin(plain)):
+            return get_args(plain)[0]  # Others only stand in for it
+        return plain
 
     def _replace_typevar(self, typevar: TypeVar) -> Any:
-        if typevar in self._typevars:
+        if typevar in self._typevars or self._in_callable:
             return Any
         self._typevars.append(typevar)
         plain = self.replace(resolved_bound(typevar, self.scope))
@@ -209,7 +225,8 @@ class PlainTypes:
             # The alias would bring back what was replaced, so nothing is known here
             return Any
         around = frozenset(alias.reached.intersection(self._active))
-        result = key, around, frozenset(self._typevars), is_single
+        typevars = frozenset(self._typevars)
+        result = key, around, typevars, is_single, self._in_callable
         if result not in self._replaced:
             self._active.append(key)
             self._replaced[result] = self.replace(alias.value, is_single)
@@ -261,7 +278,10 @@ class PlainTypes:
         is_single = is_single and (
             is_union_origin(origin) or (origin is tuple and is_fixed_tuple(args))
         )
-        plain = tuple(self._replace_argument(arg, is_single) for arg in args)
+        if origin is Callable:
+            plain = tuple(map(self._replace_in_callable, args))
+        else:
+            plain = tuple(self._replace_argument(arg, is_single) for arg in args)
         if all(new is old for new, old in zip(plain, args)):
             return tp
         try:
@@ -272,12 +292,21 @@ class PlainTypes:
     def _replace_argument(self, arg: Any, is_single: bool) -> Any:
         if not isinstance(arg, (list, tuple)):
             return self.replace(arg, is_single)
-        # The parameters in Callable[[int, str], None]
         types: Iterable[Any] = cast(Any, arg)
         plain = [self.replace(tp) for tp in types]
         if all(new is old for new, old in zip(plain, types)):
             return cast(Any, arg)
         return type(cast(Any, arg))(plain)
+
+    def _replace_in_callable(self, arg: Any) -> Any:
+        """For the result in ``Callable[[int, str], None]``, or the list before that."""
+        if isinstance(arg, ParamSpec):
+            return arg
+        before, self._in_callable = self._in_callable, True
+        try:
+            return self._replace_argument(arg, False)
+        finally:
+            self._in_callable = before
 
 
 def is_fixed_tuple(args: tuple[Any, ...]) -> bool:
@@ -357,3 +386,13 @@ def unwrap_quoted(tp: Any, scope: Scope) -> Any:
             tp = tp.__supertype__
         else:
             return tp
+
+
+def _types_in_callable(tp: Any, func: Any) -> Any:
+    scope = Scope()
+    if func is not None:
+        scope = Scope(func.__globals__, by_name(func.__type_params__))
+    return PlainTypes(scope).replace_in_callable(tp)
+
+
+_callables.replace_types = _types_in_callable

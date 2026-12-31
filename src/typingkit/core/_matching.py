@@ -38,6 +38,7 @@ from typing import (
 from typing_extensions import NoExtraItems, ReadOnly, is_typeddict
 
 from typingkit._compat import is_union_origin, subscript_origin
+from typingkit.core._callables import what_is_wrong
 from typingkit.core._protocols import is_protocol, what_is_missing
 from typingkit.core._values import allows_none, follow, resolve, rules_of
 from typingkit.core.generics import (
@@ -85,6 +86,7 @@ _COLLECTION_TYPES: frozenset[Any] = frozenset(
 _MAPPING_TYPES: frozenset[Any] = frozenset(
     {dict, defaultdict, OrderedDict, abc.Mapping, abc.MutableMapping}
 )
+_CALLABLE: Any = abc.Callable
 _LOOKED_INTO: frozenset[Any] = _COLLECTION_TYPES | _MAPPING_TYPES | {tuple}
 
 _type_of: Callable[[Any], type] = cast(Any, type)
@@ -390,6 +392,8 @@ class Matcher:
             return False
         if origin is None or expected is _BARE_TUPLE:
             return True
+        if origin is _CALLABLE:
+            return what_is_wrong(value, expected) is None
         return self._contents_fit(value, origin, get_args(expected))
 
     def all_fit(self, items: Collection[Any], expected: Any) -> bool:
