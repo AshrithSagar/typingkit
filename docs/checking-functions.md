@@ -159,6 +159,28 @@ named.name(["a"])  # Raises: SizeError
 Model3().fit(np.ones(4))  # Raises: DimensionError
 ```
 
+### `Self`
+
+A method that says it returns `Self` has to return an object of the same class as the instance:
+
+```python
+from typing import Self
+
+class Shape:
+    @enforce_types
+    def copy(self) -> Self:
+        return Shape()  # Should be type(self)()
+
+class Square(Shape): ...
+
+Shape().copy()  # Passes
+Square().copy()  # Raises: AnnotationError, as it expected a Square
+```
+
+For a `@classmethod`, that is the class it is called on.
+Other parameters may be of any class that extends the one with the method, `Shape` here.
+If there is such a parameter, that goes for the result too, as the method may return it.
+
 ### Which values
 
 A type can also say which values are allowed, as in `rate: Positive` or `Annotated[int, Gt(0)]`.

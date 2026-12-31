@@ -166,7 +166,9 @@ It checks what a function is given and returns, but not:
   So `shape: tuple[*Batch, N]` takes any numbers.
 - Whether an `int` is the size in `Add[N, Literal[1]]` or `AtMost[Literal[3]]`.
   A parameter with such an annotation takes any `int`.
-- `Self`, `P.args` and `P.kwargs`.
+- `P.args` and `P.kwargs`.
+- `Self` in the field of a dataclass, or in `check_type`.
+  In the annotations of a [method](checking-functions.md#self), it is checked.
 - `SizedSequence` and `SizedMapping`, which are for type checkers.
 - The sizes of arrays and containers inside a `TypedDict`.
   A plain array is refused there, so make it a `TypedNDArray`.

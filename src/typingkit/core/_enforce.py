@@ -53,6 +53,7 @@ from typingkit.core._plain import (
 )
 from typingkit.core._quick import Parameter, quick_function
 from typingkit.core._running import Running, codes_with_checks
+from typingkit.core._self import mentions_self, replace_in_method
 from typingkit.core._sizes import class_sizes, method_sizes
 from typingkit.core.generics import (
     is_unpacked,
@@ -113,6 +114,7 @@ class Function:
         "body_types",
         "result_type",
         "scope",
+        "uses_self",
     )
 
     def __init__(
@@ -123,7 +125,11 @@ class Function:
         names: dict[str, Any] | None = None,
         report: Callable[[Exception], None] | None = None,
         is_checked: bool = True,
+        owner: Any = UNSET,
     ) -> None:
+        # Whether there is a Self in the annotations. Then this is only for methods of the
+        # class of ``owner``, the first argument
+        self.uses_self: bool = False
         # Given the error of an annotation that can't be read. Else that is raised
         self.report: Callable[[Exception], None] | None = report
         # The parameters whose annotations can't be read
@@ -147,9 +153,6 @@ class Function:
         # The annotation of the result, for a generator
         self.result_type: Any = Any
         self.scope: Scope = Scope({}, {})
-        self.name: str
-        hints: dict[str, Checked]
-        self.name, hints = self._read(func) if is_checked else ("", {})
         # The module, and the name of the class there, if it is a method
         path: str = getattr(func, "__qualname__", "")
         self.defined_in: tuple[str, str] = (
@@ -157,6 +160,9 @@ class Function:
             getattr(func, "__module__", None) or "builtins",
             path.rpartition(".")[0],
         )
+        self.name: str
+        hints: dict[str, Checked]
+        self.name, hints = self._read(func, owner) if is_checked else ("", {})
         parameters = signature_of(func).parameters.values()
         self.positional: tuple[str, ...] = tuple(
             p.name
@@ -217,20 +223,22 @@ class Function:
             map(self.expected.get, self.positional)
         )
 
-    def _read(self, func: Callable[..., Any]) -> tuple[str, dict[str, Checked]]:
+    def _read(
+        self, func: Callable[..., Any], owner: Any
+    ) -> tuple[str, dict[str, Checked]]:
         # The same function that the settings are for
         defined = defined_function(func)
         name: str = getattr(func, "__name__", None) or defined.__name__
         try:
             with outside_constructors():
-                return name, self._read_hints(func, defined)
+                return name, self._read_hints(func, defined, owner)
         except NameError as error:
             error.add_note(f"In the annotations of {name}(...)")
             if error.name:
                 error.add_note(_how_to_define(error.name))
             raise
 
-    def _read_hints(self, func: Any, defined: Any) -> dict[str, Checked]:
+    def _read_hints(self, func: Any, defined: Any, owner: Any) -> dict[str, Checked]:
         # Its own type parameters hide other names, which the first ones of 3.12 forget
         type_params = by_name(getattr(defined, "__type_params__", ()))
         names = {**self.names, **type_params}
@@ -246,6 +254,17 @@ class Function:
             # returns in another way
             hints.pop("return", None)
 
+        parameters = signature_of(func).parameters
+        if (
+            owner is not UNSET
+            and parameters
+            and any(map(mentions_self, hints.values()))
+        ):
+            first = next(iter(parameters))
+            replaced = replace_in_method(hints, first, owner, self.defined_in)
+            if replaced is not None:
+                hints, self.uses_self = replaced, True
+
         annotations = Annotations(
             Scope(
                 {**getattr(defined, "__globals__", {}), **self.names},
@@ -254,7 +273,6 @@ class Function:
         )
         self.result_type, self.scope = hints.get("return", Any), annotations.scope
         checked: dict[str, Checked] = {}
-        parameters = signature_of(func).parameters
         for name, hint in hints.items():
             kind = parameters[name].kind if name in parameters else None
             where = f"parameter `{name}`" if name in parameters else "return value"
@@ -478,19 +496,32 @@ def _own_signature(func: Any) -> inspect.Signature | None:
 def _with_checks(
     func: Callable[P, R],
     read: Callable[[tuple[Any, ...]], Function],
+    is_for_one_class: bool = False,
 ) -> Callable[P, R]:
     """
     Wrap ``func``, so that calls are checked by what ``read`` gives for the arguments of
     the first one. Nothing is checked while ``RuntimeOptions`` has ``validate=False``.
+
+    What uses ``Self`` is read for each class, unless ``is_for_one_class`` says that the
+    first argument always has the same one.
     """
     checks: Function | None = None
+    by_class: dict[type, Function] = {}
 
-    def start(args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[Call, Function]:
-        """Check the arguments of a call."""
+    def checks_for(args: tuple[Any, ...]) -> Function:
         # Read on the first call, as annotations may refer to names defined later
         nonlocal checks
         if checks is None:
             checks = read(args)
+            if checks.uses_self:
+                by_class[_class_of(args)] = checks
+        if not checks.uses_self or is_for_one_class or not args:
+            return checks
+        return _for_class(by_class, _class_of(args), lambda: read(args))
+
+    def start(args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[Call, Function]:
+        """Check the arguments of a call."""
+        checks = checks_for(args)
         owner = args[0] if checks.is_method and args else None
         call = Call(checks.name, owner, checks.defined_in)
         call.checker = checks.backend
@@ -556,7 +587,9 @@ def _with_checks(
             result: R = quick(*args, **kwargs)
             return result
         result = slowly(*args, **kwargs)
-        if calls <= _quick.CALLS_BEFORE and checks is not None:
+        if checks is not None and checks.uses_self and not is_for_one_class:
+            quick = _for_each_class(func, read)
+        elif calls <= _quick.CALLS_BEFORE and checks is not None:
             calls += 1
             if calls == _quick.CALLS_BEFORE:
                 quick = checks.quick(slowly, finish)
@@ -568,6 +601,7 @@ def _with_checks(
         if (
             checks is not None
             and checks.is_simple
+            and (is_for_one_class or not checks.uses_self)
             # The function may make arrays, to which sizes around it must not apply, but
             # those of the instance do
             and not method_sizes.get()
@@ -590,6 +624,41 @@ def _with_checks(
         return result
 
     return wrapper
+
+
+_MOST_CLASSES = 256  # In case a new one is made each time
+
+
+def _class_of(args: tuple[Any, ...]) -> type:
+    """That of the first argument, or itself if it is one, as for a class method."""
+    first: Any = args[0] if args else None
+    found: Any = first if isinstance(first, type) else type(first)
+    return found  # type: ignore[no-any-return]
+
+
+def _for_class[T](known: dict[type, T], cls: type, make: Callable[[], T]) -> T:
+    found = known.get(cls)
+    if found is None:
+        found = make()
+        if len(known) >= _MOST_CLASSES:
+            known.clear()
+        known[cls] = found
+    return found
+
+
+def _for_each_class(
+    func: Callable[P, R], read: Callable[[tuple[Any, ...]], Function]
+) -> Callable[P, R]:
+    """``func`` with checks of its own for each class that ``Self`` stands for."""
+    by_class: dict[type, Callable[P, R]] = {}
+
+    def make() -> Callable[P, R]:
+        return _with_checks(func, read, is_for_one_class=True)
+
+    def call(*args: P.args, **kwargs: P.kwargs) -> R:
+        return _for_class(by_class, _class_of(args), make)(*args, **kwargs)
+
+    return call
 
 
 class _Decorator(Protocol):
@@ -661,7 +730,8 @@ def enforce_types(
         names = NamesAround(defined_function(func))
 
         def read(args: tuple[Any, ...]) -> Function:
-            return Function(func, checker, rules, names.get(args))
+            owner = args[0] if args else UNSET
+            return Function(func, checker, rules, names.get(args), owner=owner)
 
         return _with_checks(func, read)
 
@@ -703,7 +773,8 @@ def checked_if_readable(
 
     def read(args: tuple[Any, ...]) -> Function:
         try:
-            return Function(func, checker, rules, names.get(args), report)
+            owner = args[0] if args else UNSET
+            return Function(func, checker, rules, names.get(args), report, owner=owner)
         except ConfigError:
             raise
         except Exception as error:
