@@ -31,6 +31,7 @@ Shaped[2, 3](np.zeros((3, 2)))  # Raises: DimensionError
 | Operator                              | Size                                                 |
 | ------------------------------------- | ---------------------------------------------------- |
 | `Add[A, B]`, `Sub[A, B]`, `Mul[A, B]` | `A + B`, `A - B`, `A * B`                            |
+| `FloorDiv[A, B]`                      | `A // B`                                             |
 | `Pow[A, B]`, `Squared[A]`, `Cubed[A]` | `A ** B`, `A ** 2`, `A ** 3`                         |
 | `Log[A, B]`, `Log2[A]`, `Log10[A]`    | The logarithm of `A`, which has to be a whole number |
 | `Neg[A]`, `PlusOne[A]`, `MinusOne[A]` | `-A`, `A + 1`, `A - 1`                               |

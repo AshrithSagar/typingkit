@@ -45,6 +45,38 @@ Mypy's message mentions `ndarray[tuple[Never, ...]]`, but means that the sizes d
 A size that is an `int` could be any, so it is never reported.
 Where Python's type system can't express the result, the types say less rather than guess.
 
+## Shapes of Pyrefly (experimental)
+
+[Pyrefly](https://pyrefly.org/en/docs/tensor-shapes/) can compute with sizes, in annotations of its own.
+It does so without running the code, and `enforce_types` checks the same annotations at runtime:
+
+```py
+from __future__ import annotations
+
+import numpy as np
+from shape_extensions import Int, IntVar
+
+from typingkit.core import enforce_types
+
+@enforce_types
+def windows[N: IntVar, K: IntVar](x: np.ndarray[[N]], k: Int[K]) -> np.ndarray[[N - K + 1, K]]:
+    return np.lib.stride_tricks.sliding_window_view(x, k)
+```
+
+Install `pyrefly-numpy-stubs`, which has `shape_extensions` too.
+Only Pyrefly knows this syntax: other type checkers report an error for it.
+
+- `N * 2` needs `from __future__ import annotations`, or Python 3.14.
+  Else write `IntVar[N] * 2`.
+- `*S`, for an `S: IntTuple`, always needs the former.
+  Else write `*Elements[S]`.
+- Only NumPy arrays are checked.
+  `shape_extensions` drops the shape from `Tensor[[N, 3]]` and `jax.Array[[N, 3]]` at runtime, so typingkit can't see it.
+- `check_type`, and the fields of a `TypedDataclass`, don't know them yet.
+- An `Int[N * 2]` takes any `int`, while `Int[N]` is compared to `N`.
+- With `pyrefly-numpy-stubs`, Pyrefly loses the dtype of a new `TypedNDArray`.
+  So use one style or the other in a project for now.
+
 ## Mypy plugin (experimental)
 
 `typingkit.mypy_plugin` evaluates the [operators for dimensions](arrays.md#computed-dimensions) in mypy.

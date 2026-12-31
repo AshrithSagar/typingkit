@@ -83,6 +83,15 @@ class Mul(BinaryOp[Arg1, Arg2]):
         return args[0] * args[1]
 
 
+class FloorDiv(BinaryOp[Arg1, Arg2]):
+    @override
+    @classmethod
+    def expr(cls, args: tuple[Arg1, Arg2], /) -> int:
+        if args[1] == 0:
+            raise TypeError("Invalid dimension. Divided by zero.")
+        return args[0] // args[1]
+
+
 class Pow(BinaryOp[Arg1, Arg2]):
     @override
     @classmethod

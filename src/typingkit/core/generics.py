@@ -698,7 +698,13 @@ def typevar_bound(typevar: Any) -> Any:
     """The types that a TypeVar can be, as one annotation. ``Any`` if it has no limit."""
     if typevar.__constraints__:
         return cast(Any, Union)[typevar.__constraints__]  # pyright: ignore[reportDeprecated]
-    return Any if typevar.__bound__ is None else typevar.__bound__
+    bound = typevar.__bound__
+    if bound is None:
+        return Any
+    shapes = sys.modules.get("shape_extensions")
+    if shapes is not None and bound is getattr(shapes, "IntVar", None):
+        return int  # As in def f[N: IntVar], for Pyrefly
+    return bound
 
 
 def check_bounds(info: AliasInfo) -> None:

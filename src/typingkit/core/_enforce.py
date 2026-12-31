@@ -25,6 +25,7 @@ from typing import (
 from typing_extensions import TypeVar
 
 import typingkit.core._generators as _generators
+import typingkit.core._pyrefly as _pyrefly
 import typingkit.core._quick as _quick
 from typingkit._compat import signature_of
 from typingkit._environment import IS_DISABLED
@@ -245,13 +246,19 @@ class Function:
         # Its own type parameters hide other names, which the first ones of 3.12 forget
         type_params = by_name(getattr(defined, "__type_params__", ()))
         names = {**self.names, **type_params}
+        source = defined
+        if symbols := _pyrefly.symbols_for(defined, names):
+            names = {**names, **symbols}
+            source = _pyrefly.with_annotations_of(defined)
         try:
-            hints = read_annotations(defined, include_extras=True, names=names)
+            hints = read_annotations(source, include_extras=True, names=names)
         except Exception as error:
             if self.report is None:
                 raise
             self.report(error)
-            hints, self.unread = readable_annotations(defined, names)
+            hints, self.unread = readable_annotations(source, names)
+        if _pyrefly.shape_extensions() is not None:
+            hints = {n: _pyrefly.without_pyrefly(hint) for n, hint in hints.items()}
         if any(is_kind(func) != is_kind(defined) for is_kind in _KINDS):
             # Says what is awaited or yielded, which a wrapper such as contextmanager
             # returns in another way

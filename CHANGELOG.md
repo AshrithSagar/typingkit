@@ -3,6 +3,12 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
+## Unreleased
+
+- Experimental: `enforce_types` checks [the shapes of Pyrefly](https://ashrithsagar.github.io/typingkit/type-checkers/#shapes-of-pyrefly-experimental), as in `np.ndarray[[N, 4 * M]]`, which it ignored or couldn't read before.
+  Pyrefly follows them without running the code, and typingkit checks the same annotation at runtime.
+- Add `FloorDiv` to `typingkit.numpy.dims`.
+
 ## 0.6.6
 
 - **Breaking**: a TypeVar for a dtype, as in `np.dtype[F]`, has to be [the same dtype](https://ashrithsagar.github.io/typingkit/arrays/#the-same-dtype) in all arrays of a call, and in the result.

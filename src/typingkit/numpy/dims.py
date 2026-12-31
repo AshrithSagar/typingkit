@@ -30,6 +30,7 @@ __all__ = [
     "Broadcast",
     "Cubed",
     "DimExpr",
+    "FloorDiv",
     "Log",
     "Log2",
     "Log10",
@@ -48,6 +49,7 @@ if TYPE_CHECKING:
     type Add[A, B] = Any
     type Sub[A, B] = Any
     type Mul[A, B] = Any
+    type FloorDiv[A, B] = Any
     type Pow[A, B] = Any
     type Log[A, B] = Any
     type Log2[A] = Any
@@ -60,6 +62,7 @@ else:
     from typingkit.core._dimexpr import (
         Add,
         Cubed,
+        FloorDiv,
         Log,
         Log2,
         Log10,

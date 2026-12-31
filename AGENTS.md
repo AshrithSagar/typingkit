@@ -86,6 +86,7 @@ uv run --with torch --with jax basedpyright --warnings src tests/other_libraries
 | `src/typingkit/core/_array_values.py`      | The rules about every number in an array, for all libraries                               |
 | `src/typingkit/values.py`                  | `Positive` and others, which do need it                                                   |
 | `src/typingkit/core/_dimexpr.py`           | Dimension operators, and how they are evaluated                                           |
+| `src/typingkit/core/_pyrefly.py`           | Replaces the shapes of Pyrefly, as in `np.ndarray[[N, 4]]`, by types of typingkit         |
 | `src/typingkit/core/_check_type.py`        | `check_type` and `fits_type`, which check a value inside of a function                    |
 | `src/typingkit/core/_generators.py`        | Checks generators, whose body runs after the call                                         |
 | `src/typingkit/core/_tree.py`              | `PyTree`: what is in one, and its structure. `_binding.py` checks them                    |
