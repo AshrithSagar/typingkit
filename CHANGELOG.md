@@ -3,7 +3,7 @@
 Everything in typingkit is experimental for now, so any release may change behaviour.
 Changes that may break code are marked with **Breaking**.
 
-## Unreleased
+## 0.6.7
 
 - Rename the setting `checker` to [`runtime-type-checker`](https://ashrithsagar.github.io/typingkit/checking-functions/#settings-for-a-project), in settings files and as `configure(..., runtime_type_checker=...)`.
   The old name still works, with a warning, and will be removed in 0.7.0.
