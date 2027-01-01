@@ -21,7 +21,7 @@ import pytest
 
 from typingkit.checkers import ConfigError, Rules, _settings, configure
 from typingkit.checkers._backends import Backend, make_backend
-from typingkit.checkers._settings import UNSET, backend_for, type_checker_for
+from typingkit.checkers._settings import UNSET, backend_for, static_type_checker_for
 from typingkit.core import enforce_types
 
 type Function = Callable[..., Any]
@@ -79,7 +79,7 @@ def settings_of(func: Function) -> Backend | None:
 # For tests that change the settings of a module again and again
 CONFIGURES_LATE = pytest.mark.filterwarnings("ignore:Functions of")
 
-CHECKER = '[tool.typingkit]\nchecker = "{}"\n'
+CHECKER = '[tool.typingkit]\nruntime-type-checker = "{}"\n'
 RULES = "[tool.typingkit.rules]\n"
 
 
@@ -115,7 +115,7 @@ def test_files_are_not_merged(name: str, tmp_path: Path, load: Load) -> None:
 
 
 def test_own_file(tmp_path: Path, load: Load) -> None:
-    write(tmp_path, 'checker = "beartype"\n', "typingkit.toml")
+    write(tmp_path, 'runtime-type-checker = "beartype"\n', "typingkit.toml")
     assert settings_of(load(tmp_path / "a" / "b.py")) == backend("beartype")
 
     # Wins in the same folder, without looking at the other
@@ -185,7 +185,7 @@ def test_partial_uses_the_file_of_its_function(
     nested = partial(wrapper)
     for each in (partial(func), partial(partial(func)), wrapper, nested):
         assert settings_of(each) == backend("beartype")
-    configure("a", checker="builtin")
+    configure("a", runtime_type_checker="builtin")
     assert settings_of(nested) == backend("builtin")
 
 
@@ -340,7 +340,7 @@ def test_order(tmp_path: Path, load: Load) -> None:
     assert settings_of(func) == backend("builtin")
     write(tmp_path, CHECKER.format("beartype"))
     assert settings_of(func) == backend("beartype")
-    configure("a", checker="typeguard")
+    configure("a", runtime_type_checker="typeguard")
     assert settings_of(func) == backend("typeguard")
     assert backend_for(func, "builtin", None) == backend("builtin")
 
@@ -350,7 +350,7 @@ def test_none_is_no_checker(tmp_path: Path, load: Load) -> None:
     func = load(tmp_path / "b.py")
     write(tmp_path, CHECKER.format("beartype"))
     assert backend_for(func, None, None) is None
-    configure("a", checker=None)
+    configure("a", runtime_type_checker=None)
     assert settings_of(func) is None
     configure("a")  # Replaces the one before
     assert settings_of(func) == backend("beartype")
@@ -376,7 +376,7 @@ def test_each_rule_by_itself(tmp_path: Path, load: Load) -> None:
 
 @CONFIGURES_LATE
 def test_configure_covers_subpackages(tmp_path: Path, load: Load) -> None:
-    configure("a", checker="beartype", rules=Rules(bool_as_int=False))
+    configure("a", runtime_type_checker="beartype", rules=Rules(bool_as_int=False))
     file = tmp_path / "b.py"
     expected = make_backend("beartype", Rules(bool_as_int=False))
     assert settings_of(load(file, "a")) == expected
@@ -389,7 +389,7 @@ def test_configure_covers_subpackages(tmp_path: Path, load: Load) -> None:
         "beartype", Rules(int_as_float=True, bool_as_int=False)
     )
     assert settings_of(load(file, "a.c")) == expected
-    configure("a.b", checker="builtin", rules=Rules(bool_as_int=True))
+    configure("a.b", runtime_type_checker="builtin", rules=Rules(bool_as_int=True))
     assert settings_of(load(file, "a.b")) == make_backend(
         "builtin", Rules(bool_as_int=True)
     )
@@ -403,7 +403,7 @@ def test_configure_covers_a_module_that_is_run(name: str, tmp_path: Path) -> Non
     code = f"""
 from typingkit.checkers import configure
 from typingkit.checkers._settings import UNSET, backend_for
-configure({name}, checker=None)
+configure({name}, runtime_type_checker=None)
 def func(): ...
 print(__name__, func.__module__, backend_for(func, UNSET, None))
 """
@@ -426,7 +426,7 @@ def test_configure_covers_the_main_module_of_a_worker(
     func = load(tmp_path / "b.py")
     monkeypatch.setitem(sys.modules, "__mp_main__", sys.modules["a.b"])
     func.__module__ = "__mp_main__"
-    configure("a", checker=None)
+    configure("a", runtime_type_checker=None)
     assert settings_of(func) is None
 
 
@@ -441,7 +441,7 @@ def test_rules_with_own_function(checker: Any, tmp_path: Path, load: Load) -> No
 
     # Weaker rules are left out
     assert backend_for(func, checker, None) == alone
-    configure("a", checker=checker)
+    configure("a", runtime_type_checker=checker)
     assert settings_of(func) == alone
 
     # Those of the same level or a stronger one aren't
@@ -449,7 +449,7 @@ def test_rules_with_own_function(checker: Any, tmp_path: Path, load: Load) -> No
         backend_for(func, checker, rules)
     with pytest.raises(ConfigError, match="rules"):
         backend_for(func, UNSET, rules)
-    configure("a", checker=checker, rules=rules)
+    configure("a", runtime_type_checker=checker, rules=rules)
     with pytest.raises(ConfigError, match="rules"):
         settings_of(func)
 
@@ -474,7 +474,7 @@ def test_unknown_checker_in_file(tmp_path: Path, load: Load) -> None:
     func = load(tmp_path / "b.py")
     with pytest.raises(ConfigError, match="Did you mean 'beartype'") as info:
         settings_of(func)
-    assert info.value.__notes__ == [f"Also used from {file}: checker"]
+    assert info.value.__notes__ == [f"Also used from {file}: runtime-type-checker"]
     # The file has no part in this one
     with pytest.raises(ConfigError) as info:
         backend_for(func, "typegard", None)
@@ -487,8 +487,16 @@ def test_unknown_checker_in_file(tmp_path: Path, load: Load) -> None:
         (RULES + "bool-as-imt = true", "Did you mean 'bool-as-int'"),
         (RULES + "bool_as_int = true", "Did you mean 'bool-as-int'"),
         (RULES + "x = true", "'int-as-float', 'bool-as-int', 'items'"),
-        ('[tool.typingkit]\ncheker = "none"', "Did you mean 'checker'"),
-        ("[tool.typingkit]\nx = 1", "'checker', 'rules'"),
+        (
+            '[tool.typingkit]\nruntime-type-cheker = "none"',
+            "mean 'runtime-type-checker'",
+        ),
+        ("[tool.typingkit]\nx = 1", "'runtime-type-checker', 'static-type-checker'"),
+        # Neither of the two
+        (
+            '[tool.typingkit]\ntype-checker = "pyrefly"',
+            "Unknown setting 'type-checker'",
+        ),
     ],
 )
 def test_unknown_name(text: str, message: str, tmp_path: Path, load: Load) -> None:
@@ -503,7 +511,10 @@ def test_unknown_name(text: str, message: str, tmp_path: Path, load: Load) -> No
     [
         (RULES + 'bool-as-int = "no"', "bool-as-int has to be true or false"),
         (RULES + "items = 1", "items has to be"),
-        ("[tool.typingkit]\nchecker = false", "checker has to be a string"),
+        (
+            "[tool.typingkit]\nruntime-type-checker = false",
+            "runtime-type-checker has to be a string",
+        ),
         ("[tool.typingkit]\nrules = true", "rules has to be a table"),
         ("[tool]\ntypingkit = 1", "typingkit has to be a table"),
         ("tool = 1", "tool has to be a table"),
@@ -554,9 +565,11 @@ def test_unset_is_readable() -> None:
 )
 def test_wrong_settings_in_code(settings: Any, message: str) -> None:
     with pytest.raises(ConfigError, match=message):
-        configure("a", **settings)
-    with pytest.raises(ConfigError, match=message):
         enforce_types(**settings)(json.dumps)
+    if "checker" in settings:
+        settings = {"runtime_type_checker": settings["checker"]}
+    with pytest.raises(ConfigError, match=message):
+        configure("a", **settings)
     assert not _settings._configured
 
 
@@ -565,7 +578,7 @@ def test_configure_imports_no_checker() -> None:
 import sys
 from typingkit.checkers import configure
 for name in ("beartype", "typeguard", "missing:function"):
-    configure("a", checker=name)
+    configure("a", runtime_type_checker=name)
 print({"beartype", "typeguard"} & sys.modules.keys())
 """
     result = subprocess.run(
@@ -581,7 +594,7 @@ class TestConfiguredLate:
     def test_warns(self, package: str, tmp_path: Path, load: Load) -> None:
         settings_of(load(tmp_path / "b.py"))
         with pytest.warns(RuntimeWarning, match=f"Functions of '{package}'") as caught:
-            configure(package, checker=None)
+            configure(package, runtime_type_checker=None)
         assert [warning.filename for warning in caught] == [__file__]
         # It still helps those that come later
         assert settings_of(load(tmp_path / "b.py")) is None
@@ -589,9 +602,9 @@ class TestConfiguredLate:
     def test_same_settings(
         self, tmp_path: Path, load: Load, recwarn: pytest.WarningsRecorder
     ) -> None:
-        configure("a", checker="beartype", rules=Rules(int_as_float=True))
+        configure("a", runtime_type_checker="beartype", rules=Rules(int_as_float=True))
         settings_of(load(tmp_path / "b.py"))
-        configure("a", checker="beartype", rules=Rules(int_as_float=True))
+        configure("a", runtime_type_checker="beartype", rules=Rules(int_as_float=True))
         configure("a.b")  # Says nothing
         assert not recwarn.list
 
@@ -600,7 +613,7 @@ class TestConfiguredLate:
     ) -> None:
         settings_of(load(tmp_path / "b.py"))
         for package in ("a.b.c", "a.bc", "b"):
-            configure(package, checker=None)
+            configure(package, runtime_type_checker=None)
         assert not recwarn.list
 
     def test_after_settings_that_failed(
@@ -608,10 +621,10 @@ class TestConfiguredLate:
     ) -> None:
         """They are read again on the next call, so nothing is kept."""
         func = load(tmp_path / "b.py")
-        configure("a", checker="missing:function")
+        configure("a", runtime_type_checker="missing:function")
         with pytest.raises(ConfigError):
             settings_of(func)
-        configure("a", checker=None)
+        configure("a", runtime_type_checker=None)
         assert settings_of(func) is None
         assert not recwarn.list
 
@@ -619,14 +632,14 @@ class TestConfiguredLate:
 @CONFIGURES_LATE
 def test_type_checker(tmp_path: Path, load: Load) -> None:
     func = load(tmp_path / "a" / "b.py")
-    assert type_checker_for(func) is None
-    write(tmp_path, '[tool.typingkit]\ntype-checker = "pyrefly"\n')
-    assert type_checker_for(func) == "pyrefly"
+    assert static_type_checker_for(func) is None
+    write(tmp_path, '[tool.typingkit]\nstatic-type-checker = "pyrefly"\n')
+    assert static_type_checker_for(func) == "pyrefly"
     assert settings_of(func) == backend("builtin")  # Says nothing about this
-    configure("a", checker="beartype")
-    assert type_checker_for(func) == "pyrefly"
-    configure("a.b", type_checker=None)
-    assert type_checker_for(func) is None
+    configure("a", runtime_type_checker="beartype")
+    assert static_type_checker_for(func) == "pyrefly"
+    configure("a.b", static_type_checker=None)
+    assert static_type_checker_for(func) is None
 
 
 @pytest.mark.parametrize(
@@ -640,6 +653,24 @@ def test_type_checker(tmp_path: Path, load: Load) -> None:
 def test_wrong_type_checker(
     tmp_path: Path, load: Load, value: str, message: str
 ) -> None:
-    write(tmp_path, f"[tool.typingkit]\ntype-checker = {value}\n")
+    write(tmp_path, f"[tool.typingkit]\nstatic-type-checker = {value}\n")
     with pytest.raises(ConfigError, match=message):
-        type_checker_for(load(tmp_path / "a" / "b.py"))
+        static_type_checker_for(load(tmp_path / "a" / "b.py"))
+
+
+def test_old_name_of_the_runtime_type_checker(tmp_path: Path, load: Load) -> None:
+    file = write(tmp_path, '[tool.typingkit]\nchecker = "beartype"\n')
+    func = load(tmp_path / "a" / "b.py")
+    with pytest.warns(FutureWarning, match="is now runtime-type-checker"):
+        assert settings_of(func) == backend("beartype")
+    with pytest.warns(DeprecationWarning, match="is now runtime_type_checker") as seen:
+        configure("c", checker="typeguard")
+    assert seen[0].filename == __file__
+    assert settings_of(made_with_exec("c")) == backend("typeguard")
+
+    with pytest.raises(ConfigError, match="old name"):
+        configure("c", checker=None, runtime_type_checker=None)
+    _settings._read.cache_clear()
+    file.write_text(file.read_text() + 'runtime-type-checker = "beartype"\n')
+    with pytest.raises(ConfigError, match="old name"):
+        settings_of(func)

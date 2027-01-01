@@ -34,8 +34,8 @@ from typingkit.numpy import (  # noqa: E402
     TypedNDArray,
 )
 
-configure(__name__, type_checker="pyrefly")
-configure("evaluated", type_checker="pyrefly")
+configure(__name__, static_type_checker="pyrefly")
+configure("evaluated", static_type_checker="pyrefly")
 
 F64 = np.dtype[np.float64]
 LN = IntVar("LN")
@@ -315,7 +315,7 @@ def test_only_with_the_setting() -> None:
     code = _CODE.format(double="IntVar[N] * 2")
     names: dict[str, Any] = {"__name__": "not_configured"}
     exec(compile(code, "x", "exec", dont_inherit=True), names)
-    with pytest.warns(RuntimeWarning, match='type-checker = "pyrefly"'):
+    with pytest.warns(RuntimeWarning, match='static-type-checker = "pyrefly"'):
         names["same"](ones(3), ones(4))  # Not checked
 
 
@@ -334,7 +334,7 @@ import sys, types
 sys.modules["shape_extensions"] = types.ModuleType("shape_extensions")
 from typingkit.checkers import ConfigError, configure
 from typingkit.core import enforce_types
-configure("__main__", type_checker={type_checker!r})
+configure("__main__", static_type_checker={type_checker!r})
 
 @enforce_types
 def f(x: int) -> None: ...

@@ -3,7 +3,7 @@ Adapters
 =======
 Some type checkers have annotations of their own, which others don't know. An adapter reads
 those of one, and gives typingkit's types for them. The rest of typingkit knows only this
-file, and uses an adapter only for code whose settings have its ``type-checker``.
+file, and uses an adapter only for code whose settings have its ``static-type-checker``.
 """
 # src/typingkit/core/_adapters.py
 
@@ -14,7 +14,7 @@ from importlib import import_module
 from typing import Any, NamedTuple, Protocol
 
 from typingkit.checkers._rules import ConfigError
-from typingkit.checkers._settings import type_checker_for
+from typingkit.checkers._settings import static_type_checker_for
 
 __all__ = ["Adapter", "adapter_for"]
 
@@ -58,12 +58,12 @@ def adapter_for(
     for type_checker, place in _PLACES.items():
         if place.needs not in sys.modules:
             continue  # So this takes no time for those who don't use it
-        if type_checker_for(func) == type_checker:
+        if static_type_checker_for(func) == type_checker:
             try:
                 return _load(place)
             except (ImportError, AttributeError) as error:
                 raise ConfigError(
-                    f'type-checker = "{type_checker}" doesn\'t work with this version of'
+                    f'static-type-checker = "{type_checker}" doesn\'t work with this version of'
                     + f" {place.needs}: {error}"
                 ) from error
         try:
@@ -74,7 +74,7 @@ def adapter_for(
             name = getattr(defined, "__qualname__", defined)
             warnings.warn(
                 f"{name}(...) has annotations that are for {type_checker} only, so they"
-                + f' may not be checked. Set type-checker = "{type_checker}" in the'
+                + f' may not be checked. Set static-type-checker = "{type_checker}" in the'
                 + " settings of typingkit to do so",
                 RuntimeWarning,
                 stacklevel=2,

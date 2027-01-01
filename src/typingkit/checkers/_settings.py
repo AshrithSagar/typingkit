@@ -31,7 +31,7 @@ __all__ = [
     "check_arguments",
     "defined_function",
     "backend_for",
-    "type_checker_for",
+    "static_type_checker_for",
 ]
 
 
@@ -56,11 +56,14 @@ class _Settings(NamedTuple):
     checker: Checker | str | None = UNSET
     rules: Rules = Rules()
     path: Path | None = None  # Of the file
-    type_checker: str | None = UNSET
+    static_type_checker: str | None = UNSET
 
 
-TYPE_CHECKERS = ("pyrefly",)
+STATIC_TYPE_CHECKERS = ("pyrefly",)
 """Those with annotations of their own, which typingkit can read if it is told to."""
+
+_RUNTIME = "runtime-type-checker"
+_OLD_RUNTIME = "checker"  # Deprecated since 0.6.7
 
 _OWN_FILE = "typingkit.toml"
 _FILES = (_OWN_FILE, "pyproject.toml")  # The first of them in a folder is used
@@ -77,25 +80,26 @@ def check_arguments(checker: Any, rules: Any) -> None:
         raise ConfigError(f"rules has to be a Rules, got {rules!r}")
 
 
-def _check_type_checker(name: Any) -> None:
-    if name is UNSET or name is None or name in TYPE_CHECKERS:
+def _check_static(name: Any) -> None:
+    if name is UNSET or name is None or name in STATIC_TYPE_CHECKERS:
         return
     if name == "mypy":
         raise ConfigError(
-            "type-checker isn't needed for mypy. Add typingkit.mypy_plugin to the"
+            "static-type-checker isn't needed for mypy. Add typingkit.mypy_plugin to the"
             + " plugins in the settings of mypy instead"
         )
     if not isinstance(name, str):
-        raise ConfigError(f"type-checker has to be a string, got {name!r}")
-    raise unknown("type-checker", name, TYPE_CHECKERS)
+        raise ConfigError(f"static-type-checker has to be a string, got {name!r}")
+    raise unknown("static-type-checker", name, STATIC_TYPE_CHECKERS)
 
 
 def configure(
     package: str,
     *,
-    checker: Checker | str | None = UNSET,
+    runtime_type_checker: Checker | str | None = UNSET,
+    static_type_checker: str | None = UNSET,
     rules: Rules | None = None,
-    type_checker: str | None = UNSET,
+    checker: Checker | str | None = UNSET,
 ) -> None:
     """
     Choose the checker and the rules for all functions of a package.
@@ -107,18 +111,32 @@ def configure(
     - Wins over settings files, but not over the arguments of a decorator
     - Replaces what an earlier call set for the same ``package``
 
-    ``checker`` is ``"builtin"``, ``"beartype"``, ``"typeguard"``, a function that takes
-    a value and a type, its name as ``"package.module:function"``, or None to check
-    only typingkit's own types.
+    ``runtime_type_checker`` checks values while the code runs. It is ``"builtin"``,
+    ``"beartype"``, ``"typeguard"``, a function that takes a value and a type, its name as
+    ``"package.module:function"``, or None to check only typingkit's own types.
 
-    ``type_checker`` is ``"pyrefly"`` to also read the annotations that only Pyrefly
-    knows, or None not to. It doesn't change which ``checker`` is used.
+    ``static_type_checker`` is what you check the code with, without running it. Set it to
+    ``"pyrefly"`` to also read the annotations that only Pyrefly knows.
+
+    ``checker`` is the old name of ``runtime_type_checker``, and deprecated.
     """
-    check_arguments(checker, rules)
-    _check_type_checker(type_checker)
+    if checker is not UNSET:
+        if runtime_type_checker is not UNSET:
+            raise ConfigError(
+                "checker is the old name of runtime_type_checker. Use one"
+            )
+        warnings.warn(
+            "The argument checker of configure is now runtime_type_checker,"
+            + " and the old name will be removed in 0.7.0",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        runtime_type_checker = checker
+    check_arguments(runtime_type_checker, rules)
+    _check_static(static_type_checker)
     before = _configured.get(package, _Settings())
     settings = _configured[package] = _Settings(
-        checker, rules or Rules(), type_checker=type_checker
+        runtime_type_checker, rules or Rules(), static_type_checker=static_type_checker
     )
     # Copied, as another thread may add to it
     if settings != before and any(
@@ -171,16 +189,29 @@ def _read(file: Path) -> _Settings | None:
             if "typingkit" not in tool:
                 return None
             table = _subtable(tool, "typingkit")
-        _check_names("setting", table, ("checker", "rules", "type-checker"))
-        checker = table.get("checker", UNSET)
+        if _OLD_RUNTIME in table:
+            if _RUNTIME in table:
+                raise ConfigError(
+                    f"{_OLD_RUNTIME} is the old name of {_RUNTIME}. Use one"
+                )
+            warnings.warn(
+                f"{file}: the setting {_OLD_RUNTIME} is now {_RUNTIME},"
+                + " and the old name will be removed in 0.7.0",
+                FutureWarning,  # Shown by default, unlike a DeprecationWarning
+                stacklevel=2,
+            )
+            table = dict(table)
+            table[_RUNTIME] = table.pop(_OLD_RUNTIME)
+        _check_names("setting", table, (_RUNTIME, "static-type-checker", "rules"))
+        checker = table.get(_RUNTIME, UNSET)
         if checker is not UNSET and not isinstance(checker, str):
-            raise ConfigError(f"checker has to be a string, got {checker!r}")
-        type_checker = table.get("type-checker", UNSET)
-        _check_type_checker(type_checker)
+            raise ConfigError(f"{_RUNTIME} has to be a string, got {checker!r}")
+        static_type_checker = table.get("static-type-checker", UNSET)
+        _check_static(static_type_checker)
         rules = _subtable(table, "rules")
         _check_names("rule", rules, _RULES)
         values = {_RULES[name]: value for name, value in rules.items()}
-        return _Settings(checker, Rules(**values), file, type_checker)
+        return _Settings(checker, Rules(**values), file, static_type_checker)
     except ValueError as error:  # A ConfigError, or invalid TOML or UTF-8
         raise ConfigError(f"{file}: {error}") from error
 
@@ -272,7 +303,7 @@ def backend_for(
         del levels[chosen + 1 :]
 
     # What the file has a part in, to say so in an error
-    used = ["checker"] if levels[chosen] is file else []
+    used = [_RUNTIME] if levels[chosen] is file else []
     merged: dict[str, Any] = {}
     for name, field in _RULES.items():
         for level in levels:
@@ -292,12 +323,12 @@ def backend_for(
     return backend
 
 
-def type_checker_for(func: Callable[..., Any]) -> str | None:
+def static_type_checker_for(func: Callable[..., Any]) -> str | None:
     """The type checker whose own annotations ``func`` may have. None if not set."""
     defined = defined_function(func)
     for name in _names_of(defined):
         for level in _configured_for(name):
-            if level.type_checker is not UNSET:
-                return level.type_checker
-    found = _from_file(defined).type_checker
+            if level.static_type_checker is not UNSET:
+                return level.static_type_checker
+    found = _from_file(defined).static_type_checker
     return None if found is UNSET else found

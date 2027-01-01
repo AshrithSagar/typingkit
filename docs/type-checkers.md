@@ -51,13 +51,13 @@ Everything above works in every type checker, and is what typingkit recommends.
 Some can do more with shapes, but in a way that others don't understand.
 typingkit works with these too, if you choose to:
 
-|                                     | Pyrefly                                                   | Mypy                                                  |
-| ----------------------------------- | --------------------------------------------------------- | ----------------------------------------------------- |
-| What you get                        | Sizes such as `N * 4`, which Pyrefly and typingkit check  | `Add[N, Literal[1]]` and others are evaluated by mypy |
-| Install                             | `typingkit[pyrefly]`                                      | `typingkit[mypy]`                                     |
-| Turn on                             | `type-checker = "pyrefly"` in the settings of typingkit   | `plugins` in the settings of mypy                     |
-| In other type checkers              | Errors for these annotations                              | These sizes are `Any`, as without the plugin          |
-| Checked at runtime                  | NumPy arrays, in functions with `enforce_types`           | Yes, also without the plugin                          |
+|                        | Pyrefly                                                        | Mypy                                                  |
+| ---------------------- | -------------------------------------------------------------- | ----------------------------------------------------- |
+| What you get           | Sizes such as `N * 4`, which Pyrefly and typingkit check       | `Add[N, Literal[1]]` and others are evaluated by mypy |
+| Install                | `typingkit[pyrefly]`                                           | `typingkit[mypy]`                                     |
+| Turn on                | `static-type-checker = "pyrefly"` in the settings of typingkit | `plugins` in the settings of mypy                     |
+| In other type checkers | Errors for these annotations                                   | These sizes are `Any`, as without the plugin          |
+| Checked at runtime     | NumPy arrays, in functions with `enforce_types`                | Yes, also without the plugin                          |
 
 Both are experimental, and may change or be removed in any release.
 Installing an extra turns nothing on.
@@ -70,10 +70,10 @@ With this setting, `enforce_types` checks the same annotations at runtime:
 
 ```toml
 [tool.typingkit]
-type-checker = "pyrefly"
+static-type-checker = "pyrefly"
 ```
 
-A published library calls `configure("my_library", type_checker="pyrefly")` instead, as for [other settings](checking-functions.md#in-a-library).
+A published library calls `configure("my_library", static_type_checker="pyrefly")` instead, as for [other settings](checking-functions.md#in-a-library).
 
 ```py
 from __future__ import annotations

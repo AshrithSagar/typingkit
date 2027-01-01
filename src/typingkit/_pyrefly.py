@@ -9,7 +9,7 @@ names from ``shape_extensions``. This replaces them by types that typingkit know
     Int[N]                    N
 
 Experimental, as those annotations are. This is an adapter, see ``core/_adapters.py``, and
-only used with the setting ``type-checker = "pyrefly"``. It is imported after
+only used with the setting ``static-type-checker = "pyrefly"``. It is imported after
 ``shape_extensions``, which a function needs for these annotations.
 """
 # src/typingkit/_pyrefly.py

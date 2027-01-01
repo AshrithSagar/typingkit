@@ -5,7 +5,10 @@ Changes that may break code are marked with **Breaking**.
 
 ## Unreleased
 
-- Experimental: add the setting [`type-checker = "pyrefly"`](https://ashrithsagar.github.io/typingkit/type-checkers/#support-for-one-type-checker), also as `configure(..., type_checker="pyrefly")`.
+- Rename the setting `checker` to [`runtime-type-checker`](https://ashrithsagar.github.io/typingkit/checking-functions/#settings-for-a-project), in settings files and as `configure(..., runtime_type_checker=...)`.
+  The old name still works, with a warning, and will be removed in 0.7.0.
+  The argument of `enforce_types` is still `checker`.
+- Experimental: add the setting [`static-type-checker = "pyrefly"`](https://ashrithsagar.github.io/typingkit/type-checkers/#support-for-one-type-checker), also as `configure(..., static_type_checker="pyrefly")`.
   `enforce_types` then checks the annotations that only Pyrefly knows, as in `np.ndarray[[N, 4 * M]]`.
 - Add the extras `typingkit[pyrefly]`, and `typingkit[mypy]` for the mypy plugin.
 - Add `FloorDiv` to `typingkit.numpy.dims`.

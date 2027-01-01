@@ -419,7 +419,7 @@ Put them in `pyproject.toml` to use them for all of your functions:
 
 ```toml
 [tool.typingkit]
-checker = "beartype" # Or "builtin", "typeguard", "none" or "package.module:name"
+runtime-type-checker = "beartype" # Or "builtin", "typeguard", "none" or "package.module:name"
 
 [tool.typingkit.rules]
 int-as-float = true
@@ -429,13 +429,14 @@ bool-as-int = false
 Or in a `typingkit.toml`, without `tool.typingkit`:
 
 ```toml
-checker = "beartype"
+runtime-type-checker = "beartype"
 
 [rules]
 bool-as-int = false
 ```
 
-There is also `type-checker`, for the [annotations of one type checker](type-checkers.md#support-for-one-type-checker).
+`runtime-type-checker` is what checks values while your code runs, like the `checker` of `enforce_types`.
+There is also `static-type-checker`, for the [annotations of one type checker](type-checkers.md#support-for-one-type-checker).
 
 They apply to the code of your project only.
 For each function, typingkit looks for these files in the folders above its file, and uses the nearest one with settings:
@@ -460,7 +461,7 @@ A published library has to call `configure` in its `__init__.py` instead:
 
 ```python
 # my_library/__init__.py, where you can write __name__ for the name
-configure("my_library", checker="beartype", rules=Rules(int_as_float=True))
+configure("my_library", runtime_type_checker="beartype", rules=Rules(int_as_float=True))
 ```
 
 This covers the subpackages too, and only affects functions of that package.
