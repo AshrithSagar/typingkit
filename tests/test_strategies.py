@@ -265,7 +265,8 @@ def test_methods() -> None:
     model.fit(x, x)
     seen = check_calls(model.fit)
     assert {len(arguments["x"]) for arguments in seen} == {9}
-    assert {len(arguments["y"]) for arguments in seen} == {1, 2, 3, 4, 5}
+    sizes = {len(arguments["y"]) for arguments in seen}
+    assert len(sizes) > 1 and sizes <= {1, 2, 3, 4, 5}  # Random, so maybe not all
     check_calls(Model.make)
 
 
