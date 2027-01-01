@@ -34,6 +34,8 @@ debug = ["rich>=15.0.0"]
 beartype = ["beartype>=0.23.1"]
 typeguard = ["typeguard>=4.4"]
 annotated-types = ["annotated-types>=0.7"]
+pyrefly = ["numpy>=2.2", "pyrefly-shape-extensions"] # See "Type checkers" in the docs
+mypy = ["mypy>=2.5.0"] # For typingkit.mypy_plugin
 hypothesis = ["hypothesis>=6.100"]
 
 [project.entry-points.pytest11]
@@ -59,6 +61,7 @@ lint = ["ruff>=0.17.8", "rumdl>=0.4.4"]
 test = [
     "beartype>=0.23.1",
     "hypothesis>=6.179.0",
+    "pyrefly-shape-extensions",
     "pytest>=9.2.0",
     "pytest-memray>=1.11.0",
     "typeguard>=4.4",

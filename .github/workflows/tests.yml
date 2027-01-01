@@ -100,7 +100,7 @@ jobs:
       # Not in the lock file, as few need them. This PyTorch has no GPU libraries.
       - run: |
           uv pip install torch --index-url https://download.pytorch.org/whl/cpu
-          uv pip install jax jaxtyping pyrefly-shape-extensions
+          uv pip install jax jaxtyping
 
       - run: uv run --no-sync pytest tests/other_libraries tests/test_docs.py
 

@@ -31,6 +31,7 @@ __all__ = [
     "check_arguments",
     "defined_function",
     "backend_for",
+    "type_checker_for",
 ]
 
 
@@ -55,7 +56,11 @@ class _Settings(NamedTuple):
     checker: Checker | str | None = UNSET
     rules: Rules = Rules()
     path: Path | None = None  # Of the file
+    type_checker: str | None = UNSET
 
+
+TYPE_CHECKERS = ("pyrefly",)
+"""Those with annotations of their own, which typingkit can read if it is told to."""
 
 _OWN_FILE = "typingkit.toml"
 _FILES = (_OWN_FILE, "pyproject.toml")  # The first of them in a folder is used
@@ -72,11 +77,25 @@ def check_arguments(checker: Any, rules: Any) -> None:
         raise ConfigError(f"rules has to be a Rules, got {rules!r}")
 
 
+def _check_type_checker(name: Any) -> None:
+    if name is UNSET or name is None or name in TYPE_CHECKERS:
+        return
+    if name == "mypy":
+        raise ConfigError(
+            "type-checker isn't needed for mypy. Add typingkit.mypy_plugin to the"
+            + " plugins in the settings of mypy instead"
+        )
+    if not isinstance(name, str):
+        raise ConfigError(f"type-checker has to be a string, got {name!r}")
+    raise unknown("type-checker", name, TYPE_CHECKERS)
+
+
 def configure(
     package: str,
     *,
     checker: Checker | str | None = UNSET,
     rules: Rules | None = None,
+    type_checker: str | None = UNSET,
 ) -> None:
     """
     Choose the checker and the rules for all functions of a package.
@@ -91,10 +110,16 @@ def configure(
     ``checker`` is ``"builtin"``, ``"beartype"``, ``"typeguard"``, a function that takes
     a value and a type, its name as ``"package.module:function"``, or None to check
     only typingkit's own types.
+
+    ``type_checker`` is ``"pyrefly"`` to also read the annotations that only Pyrefly
+    knows, or None not to. It doesn't change which ``checker`` is used.
     """
     check_arguments(checker, rules)
+    _check_type_checker(type_checker)
     before = _configured.get(package, _Settings())
-    settings = _configured[package] = _Settings(checker, rules or Rules())
+    settings = _configured[package] = _Settings(
+        checker, rules or Rules(), type_checker=type_checker
+    )
     # Copied, as another thread may add to it
     if settings != before and any(
         name == package or name.startswith(f"{package}.") for name in _used.copy()
@@ -146,14 +171,16 @@ def _read(file: Path) -> _Settings | None:
             if "typingkit" not in tool:
                 return None
             table = _subtable(tool, "typingkit")
-        _check_names("setting", table, ("checker", "rules"))
+        _check_names("setting", table, ("checker", "rules", "type-checker"))
         checker = table.get("checker", UNSET)
         if checker is not UNSET and not isinstance(checker, str):
             raise ConfigError(f"checker has to be a string, got {checker!r}")
+        type_checker = table.get("type-checker", UNSET)
+        _check_type_checker(type_checker)
         rules = _subtable(table, "rules")
         _check_names("rule", rules, _RULES)
         values = {_RULES[name]: value for name, value in rules.items()}
-        return _Settings(checker, Rules(**values), file)
+        return _Settings(checker, Rules(**values), file, type_checker)
     except ValueError as error:  # A ConfigError, or invalid TOML or UTF-8
         raise ConfigError(f"{file}: {error}") from error
 
@@ -263,3 +290,14 @@ def backend_for(
         raise
     _used.update(_names_of(defined))
     return backend
+
+
+def type_checker_for(func: Callable[..., Any]) -> str | None:
+    """The type checker whose own annotations ``func`` may have. None if not set."""
+    defined = defined_function(func)
+    for name in _names_of(defined):
+        for level in _configured_for(name):
+            if level.type_checker is not UNSET:
+                return level.type_checker
+    found = _from_file(defined).type_checker
+    return None if found is UNSET else found

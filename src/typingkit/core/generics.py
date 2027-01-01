@@ -694,6 +694,11 @@ def satisfies_bound(arg: Any, bound: Any) -> bool:
     return True
 
 
+# Classes that type checkers have for the bound of a TypeVar, and what they stand for.
+# Adapters add theirs, see ``_adapters.py``
+replaced_bounds: dict[type, Any] = {}
+
+
 def typevar_bound(typevar: Any) -> Any:
     """The types that a TypeVar can be, as one annotation. ``Any`` if it has no limit."""
     if typevar.__constraints__:
@@ -701,10 +706,7 @@ def typevar_bound(typevar: Any) -> Any:
     bound = typevar.__bound__
     if bound is None:
         return Any
-    shapes = sys.modules.get("shape_extensions")
-    if shapes is not None and bound is getattr(shapes, "IntVar", None):
-        return int  # As in def f[N: IntVar], for Pyrefly
-    return bound
+    return replaced_bounds.get(bound, bound) if isinstance(bound, type) else bound
 
 
 def check_bounds(info: AliasInfo) -> None:

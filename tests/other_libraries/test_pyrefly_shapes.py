@@ -13,6 +13,7 @@ Shapes of Pyrefly
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from typing import Any
 
@@ -24,6 +25,7 @@ pytest.importorskip("shape_extensions")
 from shape_extensions import Elements, Int, IntTuple, IntVar  # noqa: E402
 from shape_extensions import TypeVar as ShapeVar  # noqa: E402
 
+from typingkit.checkers import configure  # noqa: E402
 from typingkit.core import SizeError, enforce_types  # noqa: E402
 from typingkit.numpy import (  # noqa: E402
     DimensionError,
@@ -31,6 +33,9 @@ from typingkit.numpy import (  # noqa: E402
     RankError,
     TypedNDArray,
 )
+
+configure(__name__, type_checker="pyrefly")
+configure("evaluated", type_checker="pyrefly")
 
 F64 = np.dtype[np.float64]
 LN = IntVar("LN")
@@ -304,3 +309,43 @@ def test_arithmetic_in_lazy_annotations() -> None:
         names[name](ones(3), ones(6))
         with pytest.raises(DimensionError):
             names[name](ones(3), ones(4))
+
+
+def test_only_with_the_setting() -> None:
+    code = _CODE.format(double="IntVar[N] * 2")
+    names: dict[str, Any] = {"__name__": "not_configured"}
+    exec(compile(code, "x", "exec", dont_inherit=True), names)
+    with pytest.warns(RuntimeWarning, match='type-checker = "pyrefly"'):
+        names["same"](ones(3), ones(4))  # Not checked
+
+
+def test_nothing_changes_for_other_functions(recwarn: pytest.WarningsRecorder) -> None:
+    names: dict[str, Any] = {"__name__": "not_configured", "enforce": enforce_types}
+    exec("@enforce\ndef f[N: int](x: N, y: list[N]) -> None: ...", names)
+    names["f"](3, [3])
+    assert not recwarn.list
+
+
+@pytest.mark.parametrize("type_checker", ["pyrefly", None])
+def test_other_version_of_shape_extensions(type_checker: str | None) -> None:
+    # In another process, as what is imported stays
+    code = f"""
+import sys, types
+sys.modules["shape_extensions"] = types.ModuleType("shape_extensions")
+from typingkit.checkers import ConfigError, configure
+from typingkit.core import enforce_types
+configure("__main__", type_checker={type_checker!r})
+
+@enforce_types
+def f(x: int) -> None: ...
+
+try:
+    f(1)
+except ConfigError as error:
+    print(error)
+"""
+    done = subprocess.run(
+        [sys.executable, "-W", "error", "-c", code], capture_output=True, text=True
+    )
+    assert done.returncode == 0, done.stderr
+    assert ("doesn't work with this version" in done.stdout) == bool(type_checker)

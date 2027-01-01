@@ -8,10 +8,11 @@ names from ``shape_extensions``. This replaces them by types that typingkit know
     np.ndarray[[*S, N]]       np.ndarray[tuple[*S, N]], where S is a TypeVarTuple
     Int[N]                    N
 
-Experimental, as those annotations are. Nothing is imported for it: a function can only
-use them if ``shape_extensions`` is there already.
+Experimental, as those annotations are. This is an adapter, see ``core/_adapters.py``, and
+only used with the setting ``type-checker = "pyrefly"``. It is imported after
+``shape_extensions``, which a function needs for these annotations.
 """
-# src/typingkit/core/_pyrefly.py
+# src/typingkit/_pyrefly.py
 
 # pyright: reportPrivateUsage = false
 
@@ -20,6 +21,7 @@ import __future__
 import sys
 import typing
 from collections.abc import Callable, Mapping
+from importlib import import_module
 from itertools import zip_longest
 from types import FunctionType
 from typing import (
@@ -39,9 +41,14 @@ from typing_extensions import TypeVar
 from typingkit._compat import subscript_origin
 from typingkit.core._dimexpr import Add, FloorDiv, Mul, Pow, Sub
 from typingkit.core._names import _names_in, _strings_of
-from typingkit.core.generics import _ALIAS_TYPES, _build_mapping, _substitute
+from typingkit.core.generics import (
+    _ALIAS_TYPES,
+    _build_mapping,
+    _substitute,
+    replaced_bounds,
+)
 
-__all__ = ["shape_extensions", "symbols_for", "with_annotations_of", "without_pyrefly"]
+__all__ = ["is_used_in", "prepare", "replace"]
 
 _LITERAL: Any = Literal
 _ANY_SHAPE: Any = tuple[int, ...]
@@ -58,9 +65,16 @@ _several: WeakKeyDictionary[Any, TypeVarTuple] = WeakKeyDictionary()
 _single: WeakKeyDictionary[Any, TypeVar] = WeakKeyDictionary()
 
 
-def shape_extensions() -> Any:
-    """The module, or None if nothing has imported it."""
-    return sys.modules.get("shape_extensions")
+_shapes: Any = import_module("shape_extensions")
+# All that is used of it, to find out at once if a version lacks one
+_ = (
+    _shapes.Elements,
+    _shapes.Int,
+    _shapes.IntTuple,
+    _shapes.IntVar,
+    _shapes.SymbolicArithExpr,
+    _shapes.TypeVar,
+)
 
 
 def _is_bound_to(value: Any, bound: Any) -> bool:
@@ -77,30 +91,49 @@ def _is_bound_to(value: Any, bound: Any) -> bool:
 # ── Before reading annotations ────────────────────────────────────────────────
 
 
-def symbols_for(func: Any, names: Mapping[str, Any]) -> dict[str, Any]:
+def is_used_in(func: Any, names: dict[str, Any]) -> bool:
+    if _symbols_for(func, names):
+        return True
+    if sys.version_info >= (3, 14):  # Else this would evaluate them
+        return False
+    annotations: dict[str, Any] = getattr(  # pyright: ignore[reportUnreachable]
+        func, "__annotations__", {}
+    )
+    return any(replace(tp) is not tp for tp in annotations.values())
+
+
+def prepare(func: Any, names: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+    # For the TypeVars of def f[N: IntVar], which stand for a size
+    replaced_bounds[_shapes.IntVar] = int
+    symbols = _symbols_for(func, names)
+    if not symbols:
+        return func, names
+    return _with_annotations_of(func), {**names, **symbols}
+
+
+def _symbols_for(func: Any, names: Mapping[str, Any]) -> dict[str, Any]:
     """
     The names in the annotations of ``func`` that are for sizes, with what can be computed
     with: ``N * 2`` raises an error for a TypeVar, and is just ``N`` for an
-    ``IntVar("N")``. ``names`` are those around it, before those of the module.
+    ``IntVar("N")``. ``names`` are those around it, before those of the _shapes.
     """
-    module = shape_extensions()
-    if module is None or not isinstance(func, FunctionType):
+    if not isinstance(func, FunctionType):
         return {}
     around = {**func.__globals__, **names}
     found: dict[str, Any] = {}
     for name in _names_in(_strings_of(func)):
         value = around.get(name)
-        if type(value) is module.IntVar or _is_bound_to(value, module.IntVar):
-            found[name] = module.IntVar[value]
-        elif _is_bound_to(value, module.IntTuple):
-            found[name] = module.Elements[value]
+        if type(value) is _shapes.IntVar or _is_bound_to(value, _shapes.IntVar):
+            found[name] = _shapes.IntVar[value]
+        elif _is_bound_to(value, _shapes.IntTuple):
+            found[name] = _shapes.Elements[value]
     return found
 
 
-def with_annotations_of(func: Any) -> Any:
+def _with_annotations_of(func: Any) -> Any:
     """
     A function with only the annotations of ``func``, to read them with the names from
-    ``symbols_for``. For one that has type parameters, Python puts those before any other
+    ``_symbols_for``. For one that has type parameters, Python puts those before any other
     names. They are strings if Python has yet to evaluate them, for the same reason.
     """
     if (
@@ -124,20 +157,19 @@ def with_annotations_of(func: Any) -> Any:
 # ── After that ────────────────────────────────────────────────────────────────
 
 
-def without_pyrefly(tp: Any) -> Any:
+def replace(tp: Any) -> Any:
     """``tp`` with the types of typingkit instead. The same object if there are none."""
     return _replace(tp, ())
 
 
 def _replace(tp: Any, aliases: tuple[Any, ...]) -> Any:
-    module = shape_extensions()
-    if isinstance(tp, module.SymbolicArithExpr):
+    if isinstance(tp, _shapes.SymbolicArithExpr):
         return _size(tp)
-    if type(tp) is module.IntVar:
+    if type(tp) is _shapes.IntVar:
         # Not from a string, where it would be a SymbolicArithExpr. This may have been
         # N * 2, which is the same object as N, so nothing is known about the size
         return int
-    if tp is module.IntTuple:
+    if tp is _shapes.IntTuple:
         return _ANY_SHAPE
     origin = get_origin(tp)
     if isinstance(tp, _ALIAS_TYPES) or isinstance(origin, _ALIAS_TYPES):
@@ -152,7 +184,7 @@ def _replace(tp: Any, aliases: tuple[Any, ...]) -> Any:
         return _substitute(replaced, _arguments(alias.__type_params__, args))
     if origin is None or origin is Literal:
         return tp
-    if origin is module.Int:
+    if origin is _shapes.Int:
         return _size(get_args(tp)[0])
     if origin is Annotated:
         inside = _replace(tp.__origin__, aliases)
@@ -184,7 +216,7 @@ def _arguments(params: tuple[Any, ...], args: tuple[Any, ...]) -> dict[Any, Any]
             )
         elif arg is not None:
             mapping[param] = arg
-        elif _is_bound_to(param, shape_extensions().IntVar):
+        elif _is_bound_to(param, _shapes.IntVar):
             mapping[param] = int
     return mapping
 
@@ -214,14 +246,13 @@ def _shape(shape: Any, aliases: tuple[Any, ...]) -> Any:
 
 def _size(dim: Any) -> Any:
     """What typingkit has for one item of a shape."""
-    module = shape_extensions()
     if isinstance(dim, int):
         return _LITERAL[int(dim)]
-    if isinstance(dim, module.SymbolicArithExpr):
+    if isinstance(dim, _shapes.SymbolicArithExpr):
         if dim.op != "var":
             return _OPERATORS[dim.op][tuple(map(_size, dim.args))]
         (inside,) = dim.args
-        if type(inside) is module.IntVar:
+        if type(inside) is _shapes.IntVar:
             return _once(_single, inside, _make_size)
         return _size(inside)
     if (several := _several_for(dim)) is not None:
@@ -231,10 +262,9 @@ def _size(dim: Any) -> Any:
 
 def _several_for(shape: Any) -> TypeVarTuple | None:
     """The TypeVarTuple for a variable that stands for a whole shape, if it is one."""
-    module = shape_extensions()
-    while isinstance(shape, module.Elements):
+    while isinstance(shape, _shapes.Elements):
         shape = shape.shape
-    is_whole = type(shape) is module.TypeVar or _is_bound_to(shape, module.IntTuple)
+    is_whole = type(shape) is _shapes.TypeVar or _is_bound_to(shape, _shapes.IntTuple)
     return _once(_several, shape, TypeVarTuple) if is_whole else None
 
 

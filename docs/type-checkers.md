@@ -45,10 +45,35 @@ Mypy's message mentions `ndarray[tuple[Never, ...]]`, but means that the sizes d
 A size that is an `int` could be any, so it is never reported.
 Where Python's type system can't express the result, the types say less rather than guess.
 
-## Shapes of Pyrefly (experimental)
+## Support for one type checker
+
+Everything above works in every type checker, and is what typingkit recommends.
+Some can do more with shapes, but in a way that others don't understand.
+typingkit works with these too, if you choose to:
+
+|                                     | Pyrefly                                                   | Mypy                                                  |
+| ----------------------------------- | --------------------------------------------------------- | ----------------------------------------------------- |
+| What you get                        | Sizes such as `N * 4`, which Pyrefly and typingkit check  | `Add[N, Literal[1]]` and others are evaluated by mypy |
+| Install                             | `typingkit[pyrefly]`                                      | `typingkit[mypy]`                                     |
+| Turn on                             | `type-checker = "pyrefly"` in the settings of typingkit   | `plugins` in the settings of mypy                     |
+| In other type checkers              | Errors for these annotations                              | These sizes are `Any`, as without the plugin          |
+| Checked at runtime                  | NumPy arrays, in functions with `enforce_types`           | Yes, also without the plugin                          |
+
+Both are experimental, and may change or be removed in any release.
+Installing an extra turns nothing on.
+
+### Pyrefly
 
 [Pyrefly](https://pyrefly.org/en/docs/tensor-shapes/) can compute with sizes, in annotations of its own.
-It does so without running the code, and `enforce_types` checks the same annotations at runtime:
+It does so without running the code.
+With this setting, `enforce_types` checks the same annotations at runtime:
+
+```toml
+[tool.typingkit]
+type-checker = "pyrefly"
+```
+
+A published library calls `configure("my_library", type_checker="pyrefly")` instead, as for [other settings](checking-functions.md#in-a-library).
 
 ```py
 from __future__ import annotations
@@ -63,8 +88,8 @@ def windows[N: IntVar, K: IntVar](x: np.ndarray[[N]], k: Int[K]) -> np.ndarray[[
     return np.lib.stride_tricks.sliding_window_view(x, k)
 ```
 
-Install `pyrefly-numpy-stubs`, which has `shape_extensions` too.
-Only Pyrefly knows this syntax: other type checkers report an error for it.
+For Pyrefly itself to follow the shapes, also install `pyrefly-numpy-stubs` where you run it.
+Without the setting, `enforce_types` warns about a function with sizes such as `N: IntVar`.
 
 - `N * 2` needs `from __future__ import annotations`, or Python 3.14.
   Else write `IntVar[N] * 2`.
@@ -77,11 +102,10 @@ Only Pyrefly knows this syntax: other type checkers report an error for it.
 - With `pyrefly-numpy-stubs`, Pyrefly loses the dtype of a new `TypedNDArray`.
   So use one style or the other in a project for now.
 
-## Mypy plugin (experimental)
+### Mypy
 
 `typingkit.mypy_plugin` evaluates the [operators for dimensions](arrays.md#computed-dimensions) in mypy.
 Avoid it unless your project uses mypy only: other type checkers can't do the same, so they won't agree with it.
-It may change or be removed in any release.
 
 ```toml
 [tool.mypy]

@@ -38,18 +38,19 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 Requires Python 3.12+.
 Each part that needs another library has an extra, which installs a version that works:
 
-| Install                      | For                                                                                        |
-| ---------------------------- | ------------------------------------------------------------------------------------------ |
-| `typingkit[numpy]`           | `typingkit.numpy`: `TypedNDArray`                                                          |
-| `typingkit[torch]`           | `typingkit.torch`: `TypedTensor`                                                           |
-| `typingkit[jax]`             | `typingkit.jax`: `TypedArray`                                                              |
-| `typingkit[tensorflow]`      | `typingkit.tensorflow`: `TypedTensor`                                                      |
-| `typingkit[mlx]`             | `typingkit.mlx`: `TypedArray`                                                              |
-| `typingkit[annotated-types]` | `typingkit.values`: `Positive`, `Probability` and others                                   |
-| `typingkit[hypothesis]`      | `typingkit.strategies`: random values from types, for tests                                |
-| `typingkit[beartype]`        | `enforce_types(checker="beartype")`                                                        |
-| `typingkit[typeguard]`       | `enforce_types(checker="typeguard")`                                                       |
-| `typingkit`                  | `typingkit.core`: `SizedList` and other containers, `enforce_types`, and your own generics |
+| Install                                 | For                                                                                                                                                  |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `typingkit[numpy]`                      | `typingkit.numpy`: `TypedNDArray`                                                                                                                    |
+| `typingkit[torch]`                      | `typingkit.torch`: `TypedTensor`                                                                                                                     |
+| `typingkit[jax]`                        | `typingkit.jax`: `TypedArray`                                                                                                                        |
+| `typingkit[tensorflow]`                 | `typingkit.tensorflow`: `TypedTensor`                                                                                                                |
+| `typingkit[mlx]`                        | `typingkit.mlx`: `TypedArray`                                                                                                                        |
+| `typingkit[annotated-types]`            | `typingkit.values`: `Positive`, `Probability` and others                                                                                             |
+| `typingkit[hypothesis]`                 | `typingkit.strategies`: random values from types, for tests                                                                                          |
+| `typingkit[beartype]`                   | `enforce_types(checker="beartype")`                                                                                                                  |
+| `typingkit[typeguard]`                  | `enforce_types(checker="typeguard")`                                                                                                                 |
+| `typingkit[pyrefly]`, `typingkit[mypy]` | [More static checks](https://ashrithsagar.github.io/typingkit/type-checkers/#support-for-one-type-checker), for those who use only this type checker |
+| `typingkit`                             | `typingkit.core`: `SizedList` and other containers, `enforce_types`, and your own generics                                                           |
 
 ```shell
 # Using uv

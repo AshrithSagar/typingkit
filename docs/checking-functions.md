@@ -435,6 +435,8 @@ checker = "beartype"
 bool-as-int = false
 ```
 
+There is also `type-checker`, for the [annotations of one type checker](type-checkers.md#support-for-one-type-checker).
+
 They apply to the code of your project only.
 For each function, typingkit looks for these files in the folders above its file, and uses the nearest one with settings:
 

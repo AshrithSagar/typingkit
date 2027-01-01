@@ -21,7 +21,7 @@ import pytest
 
 from typingkit.checkers import ConfigError, Rules, _settings, configure
 from typingkit.checkers._backends import Backend, make_backend
-from typingkit.checkers._settings import UNSET, backend_for
+from typingkit.checkers._settings import UNSET, backend_for, type_checker_for
 from typingkit.core import enforce_types
 
 type Function = Callable[..., Any]
@@ -614,3 +614,32 @@ class TestConfiguredLate:
         configure("a", checker=None)
         assert settings_of(func) is None
         assert not recwarn.list
+
+
+@CONFIGURES_LATE
+def test_type_checker(tmp_path: Path, load: Load) -> None:
+    func = load(tmp_path / "a" / "b.py")
+    assert type_checker_for(func) is None
+    write(tmp_path, '[tool.typingkit]\ntype-checker = "pyrefly"\n')
+    assert type_checker_for(func) == "pyrefly"
+    assert settings_of(func) == backend("builtin")  # Says nothing about this
+    configure("a", checker="beartype")
+    assert type_checker_for(func) == "pyrefly"
+    configure("a.b", type_checker=None)
+    assert type_checker_for(func) is None
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ('"pyrefli"', "Did you mean 'pyrefly'"),
+        ('"mypy"', "typingkit.mypy_plugin"),
+        ("3", "has to be a string"),
+    ],
+)
+def test_wrong_type_checker(
+    tmp_path: Path, load: Load, value: str, message: str
+) -> None:
+    write(tmp_path, f"[tool.typingkit]\ntype-checker = {value}\n")
+    with pytest.raises(ConfigError, match=message):
+        type_checker_for(load(tmp_path / "a" / "b.py"))

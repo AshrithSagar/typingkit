@@ -1802,6 +1802,15 @@ wheels = [
 ]
 
 [[package]]
+name = "pyrefly-shape-extensions"
+version = "1.5.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/9a/78/37e8283d26055b7dd9b413a1a27c139fc0fcdd818e7ed43fb9307328e752/pyrefly_shape_extensions-1.5.3.tar.gz", hash = "sha256:dac4847b48669e5f219eff70a37aac43b44e741644330f2210ec071158381044", size = 15000, upload-time = "2026-12-08T21:06:18.785Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c2/bc/6378bd4d433ca27ffae7d4f4577da13b808a45521059212acf1ac5b55f9e/pyrefly_shape_extensions-1.5.3-py3-none-any.whl", hash = "sha256:78bcdbe5dcb147ba0d7d6205f7429720ecd05fd6fc47ecf664360d364da4c54a", size = 17853, upload-time = "2026-12-08T21:06:13.724Z" },
+]
+
+[[package]]
 name = "pyright"
 version = "1.1.414"
 source = { registry = "https://pypi.org/simple" }
@@ -2316,8 +2325,15 @@ mlx = [
     { name = "mlx" },
     { name = "numpy" },
 ]
+mypy = [
+    { name = "mypy" },
+]
 numpy = [
     { name = "numpy" },
+]
+pyrefly = [
+    { name = "numpy" },
+    { name = "pyrefly-shape-extensions" },
 ]
 tensorflow = [
     { name = "numpy" },
@@ -2348,6 +2364,7 @@ lint = [
 test = [
     { name = "beartype" },
     { name = "hypothesis" },
+    { name = "pyrefly-shape-extensions" },
     { name = "pytest" },
     { name = "pytest-memray" },
     { name = "typeguard" },
@@ -2369,18 +2386,21 @@ requires-dist = [
     { name = "hypothesis", marker = "extra == 'hypothesis'", specifier = ">=6.100" },
     { name = "jax", marker = "extra == 'jax'", specifier = ">=0.5" },
     { name = "mlx", marker = "extra == 'mlx'", specifier = ">=0.28" },
+    { name = "mypy", marker = "extra == 'mypy'", specifier = ">=2.5.0" },
     { name = "numpy", marker = "extra == 'jax'", specifier = ">=2.2" },
     { name = "numpy", marker = "extra == 'mlx'", specifier = ">=2.2" },
     { name = "numpy", marker = "extra == 'numpy'", specifier = ">=2.2" },
+    { name = "numpy", marker = "extra == 'pyrefly'", specifier = ">=2.2" },
     { name = "numpy", marker = "extra == 'tensorflow'", specifier = ">=2.2,<2.6" },
     { name = "numpy", marker = "extra == 'torch'", specifier = ">=2.2" },
+    { name = "pyrefly-shape-extensions", marker = "extra == 'pyrefly'" },
     { name = "rich", marker = "extra == 'debug'", specifier = ">=15.0.0" },
     { name = "tensorflow", marker = "extra == 'tensorflow'", specifier = ">=2.20" },
     { name = "torch", marker = "extra == 'torch'", specifier = ">=2.7" },
     { name = "typeguard", marker = "extra == 'typeguard'", specifier = ">=4.4" },
     { name = "typing-extensions", specifier = ">=4.13" },
 ]
-provides-extras = ["numpy", "torch", "jax", "tensorflow", "mlx", "debug", "beartype", "typeguard", "annotated-types", "hypothesis"]
+provides-extras = ["numpy", "torch", "jax", "tensorflow", "mlx", "debug", "beartype", "typeguard", "annotated-types", "pyrefly", "mypy", "hypothesis"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -2399,6 +2419,7 @@ lint = [
 test = [
     { name = "beartype", specifier = ">=0.23.1" },
     { name = "hypothesis", specifier = ">=6.179.0" },
+    { name = "pyrefly-shape-extensions" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-memray", specifier = ">=1.11.0" },
     { name = "typeguard", specifier = ">=4.4" },

@@ -5,8 +5,9 @@ Changes that may break code are marked with **Breaking**.
 
 ## Unreleased
 
-- Experimental: `enforce_types` checks [the shapes of Pyrefly](https://ashrithsagar.github.io/typingkit/type-checkers/#shapes-of-pyrefly-experimental), as in `np.ndarray[[N, 4 * M]]`, which it ignored or couldn't read before.
-  Pyrefly follows them without running the code, and typingkit checks the same annotation at runtime.
+- Experimental: add the setting [`type-checker = "pyrefly"`](https://ashrithsagar.github.io/typingkit/type-checkers/#support-for-one-type-checker), also as `configure(..., type_checker="pyrefly")`.
+  `enforce_types` then checks the annotations that only Pyrefly knows, as in `np.ndarray[[N, 4 * M]]`.
+- Add the extras `typingkit[pyrefly]`, and `typingkit[mypy]` for the mypy plugin.
 - Add `FloorDiv` to `typingkit.numpy.dims`.
 
 ## 0.6.6
